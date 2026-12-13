@@ -1,0 +1,41 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy: INTO_CLUSTER enforcement via SchemaRegistryEnforce.
+# Produce traffic goes to localhost:9093; the proxy forwards to Kafka on localhost:9092.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: http://localhost:8081
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: SchemaRegistryEnforce
+                config:
+                  service: registry
+                  members: [value]
