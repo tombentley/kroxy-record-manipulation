@@ -37,6 +37,10 @@
         </dependency>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+            <artifactId>manipulation-schema-registry</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-test-plugins</artifactId>
         </dependency>
         <dependency>

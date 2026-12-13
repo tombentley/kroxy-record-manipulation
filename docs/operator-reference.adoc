@@ -48,11 +48,17 @@ already ships):
 * `manipulation-records`, `manipulation-spi`, `manipulation-budget` — the engine, the plugin SPIs and the memory budget
 * `manipulation-plugins` — `InjectHeader` and `OnError`
 * `manipulation-format-json` — `JsonRemoveProperties` and `JsonApplyPatch` (only if used)
+* `manipulation-schema-registry` — `SchemaRegistryEnforce`, the Confluent Schema Registry
+  enforcement step (only if used)
 
 The JSON plugins additionally need `com.jayway.jsonpath:json-path`,
 `com.flipkart.zjsonpatch:zjsonpatch` (and their transitive dependencies, such as
 `json-smart`) on the classpath; these are not shaded. The proxy already provides Jackson 2
 and SLF4J.
+
+The schema registry enforcement step additionally needs `org.apache.avro:avro`,
+`com.networknt:json-schema-validator` and their transitive dependencies (such as
+`commons-compress`, `itu` and `jackson-dataformat-yaml`) on the classpath.
 
 IMPORTANT: The filter consumes Kroxylicious's *internal* record model
 (`io.kroxylicious.kafka.common.record.internal.*`) and the generated message classes. There
@@ -450,6 +456,61 @@ specifies.
 * A payload that is not JSON fails the step with a message beginning `payload is not JSON`.
 * A net-zero patch (e.g. replacing a value with itself) changes nothing and preserves the
   no-re-encode fast path.
+
+=== SchemaRegistryEnforce
+
+Enforces that records carry Confluent Schema Registry-framed payloads that conform to the
+registered schema. Typical use is an `INTO_CLUSTER` manipulation with `onError: { policy: respond }`
+(or `fail`): non-conforming records are rejected instead of written to the cluster. Used with a
+named service that creates the registry client shared by the step:
+
+[source,yaml]
+----
+services:
+  - name: registry
+    type: SchemaRegistryClientFactory
+    config:
+      url: https://kafka-schema-registry.example.com   # required, http or https
+      basicAuthUserInfo: "key:secret"                  # optional; HTTP Basic (e.g. Confluent Cloud key:secret)
+      requestTimeoutMs: 2000                           # optional (default 2000)
+      maxCacheEntries: 1024                            # optional; LRU bound on cached schemas (default 1024)
+      negativeCacheTtlMs: 30000                        # optional; cache "id not registered" (default 30000; 0 disables)
+manipulations:
+  - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+    then:
+      steps:
+        - plugin: SchemaRegistryEnforce
+          config:
+            service: registry          # required; name of the named service above
+            members: [value]           # optional; subset of [key, value] (default [value])
+            absent: skip               # optional; skip (default) | fail
+----
+
+* What is checked, per configured member: the member carries the Confluent wire framing (one
+  magic byte `0x00`, a big-endian 32-bit schema id, then the payload); the schema id is
+  registered; the payload conforms. For `AVRO` the payload is decoded against the schema;
+  for `JSON` it is parsed and validated against the schema (the dialect named by the schema's
+  `$schema` keyword is honoured — drafts 4, 6, 7, 2019-09 and 2020-12 — defaulting to 2020-12).
+* Schemas are fetched once per id and cached for the life of the service; validators are
+  compiled at fetch time, never per record. Fetched schemas are immutable in the registry and
+  cached without a TTL, bounded by `maxCacheEntries`. `"schema id not registered"` responses
+  are cached for `negativeCacheTtlMs` so records referencing an unknown id do not hit the
+  registry once per record. Errors other than 404 are never cached.
+* The step never rewrites the record; on success it keeps it unchanged.
+* Failure categories: missing framing, non-conformance, an id the registry does not know, an
+  unsupported schema type (e.g. `PROTOBUF`), and `absent: fail` all fail the step with a
+  permanent failure — under produce `respond` the client sees `INVALID_RECORD`. The registry
+  being unreachable, returning an error response, or serving a schema that cannot be parsed or
+  compiled fails the step with a dependency failure — under produce `respond` the client sees
+  retriable `UNKNOWN_SERVER_ERROR`. The record is not at fault when the registry is down.
+* Enforcement is by schema id only; steps cannot see the record's topic, so the plugin cannot
+  check that a schema is registered under the topic's subject.
+* Tombstones (absent member) pass through with `absent: skip` (the default); with
+  `absent: fail` they fail the record permanently.
+* `basicAuthUserInfo` is the only auth surface; custom TLS trust stores use the proxy JVM's
+  SSL configuration (e.g. `-Djavax.net.ssl.trustStore`), not plugin configuration.
+* `PROTOBUF` schema types are currently unsupported and fail the step permanently, by design
+  (fail-closed).
 
 [#error-handling]
 == Error handling

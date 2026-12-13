@@ -1,0 +1,303 @@
+/*
+ * Copyright Record Manipulation Contributors.
+ *
+ * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
+import org.apache.avro.generic.GenericDatumReader;
+import org.apache.avro.io.BinaryDecoder;
+import org.apache.avro.io.DecoderFactory;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.networknt.schema.ValidationMessage;
+
+import io.kroxylicious.proxy.plugin.Plugin;
+import io.kroxylicious.proxy.plugin.PluginConfigurationException;
+
+import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
+
+/**
+ * Enforces that records carry Confluent Schema Registry-framed payloads that conform to the registered schema.
+ * The typical use is an {@code INTO_CLUSTER} manipulation whose terminal {@code onError} policy is
+ * {@code respond} or {@code fail}: non-conforming records are rejected (or the connection is dropped)
+ * instead of written to the cluster.
+ *
+ * <p>What is checked, per configured record member:</p>
+ * <ul>
+ *   <li>the member carries the Confluent wire framing — one magic byte ({@code 0x00}), a big-endian
+ *       32-bit schema id, then the serialized payload;</li>
+ *   <li>the schema id is registered in the configured registry;</li>
+ *   <li>the payload conforms to that schema. For {@code AVRO} schemas the payload is decoded with the
+ *       schema; a payload that does not decode fails the check. For {@code JSON} schemas the payload is
+ *       parsed as JSON and validated against the schema (the dialect declared by the schema's
+ *       {@code $schema} keyword is honoured, defaulting to draft 2020-12).</li>
+ * </ul>
+ *
+ * <p>Schema ids do not carry a subject, and steps do not see the record's topic, so the plugin cannot
+ * check that a schema is registered under the topic's subject; enforcement is by id only.</p>
+ *
+ * <p>The check never changes the record: on success the configured step keeps the record unchanged.
+ * On failure the step completes with an exceptional stage, which the pipeline folds into a
+ * step failure attributed to this plugin, and the filter's {@code onError} policy then applies: a payload
+ * problem (framing, conformance, an id the registry does not know, an unsupported schema type) fails the
+ * step with a {@linkplain PermanentTransformException permanent} failure; a registry failure
+ * (unreachable, error response, unparsable schema stored in the registry) fails the step with a
+ * {@linkplain TemporaryTransformException dependency} failure, which the filter maps to
+ * {@code UNKNOWN_SERVER_ERROR} rather than {@code INVALID_RECORD} on produce-side {@code respond}.</p>
+ *
+ * <p>Schemas are fetched once per id and cached by the shared
+ * {@code SchemaRegistryClient} service; validators are compiled at fetch time, not per record.
+ * The schema cache is bounded — see the {@code SchemaRegistryClientFactory} configuration.</p>
+ *
+ * <p>Avro payloads are decoded, not materialized: decoding discards values as it goes, so the check costs
+ * one decode pass per member. JSON payloads are parsed and validated in memory. Tombstone records
+ * (absent member) pass through per the {@code absent} policy; note that an absent value is the only
+ * member absence the filter can deliver, and both key and value are checked independently.</p>
+ *
+ * <p>Configuration:</p>
+ * <pre>{@code
+ * - plugin: SchemaRegistryEnforce
+ *   config:
+ *     service: registry          # required; name of the named service (SchemaRegistryClientFactory) to check against
+ *     members: [value]           # optional; subset of [key, value] (default [value])
+ *     absent: skip               # optional; skip | fail — what to do when a configured member is absent (default skip)
+ * }</pre>
+ *
+ * <p>The configured transform is thread-safe.</p>
+ */
+@Plugin(configType = SchemaRegistryEnforce.Config.class)
+public final class SchemaRegistryEnforce implements RecordTransformService<SchemaRegistryEnforce.Config> {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /**
+     * Creates the plugin.
+     */
+    public SchemaRegistryEnforce() {
+        // created by the plugin framework
+    }
+
+    /**
+     * Configuration for the plugin.
+     * @param service the name of the {@code SchemaRegistryClientFactory} named service to check against (required)
+     * @param members which record members to check, a subset of {@code key} and {@code value} (default {@code [value]})
+     * @param absent {@code skip} (default) or {@code fail} — what to do when a configured member is absent from the record
+     */
+    public record Config(@JsonProperty String service, @JsonProperty List<String> members, @JsonProperty String absent) {
+
+        /** Defensive copy, so neither the caller's list nor the stored one can be mutated afterwards. */
+        public Config {
+            members = members == null ? null : List.copyOf(members);
+        }
+    }
+
+    @Override
+    public RecordTransform configure(Config config, TransformInitializationContext context) {
+        Objects.requireNonNull(config, "config must not be null");
+        Objects.requireNonNull(context, "context must not be null");
+        String serviceName = requireService(config.service());
+        List<Member> members = parseMembers(config.members());
+        AbsentPolicy absent = parseAbsent(config.absent());
+
+        final SchemaRegistryClient client;
+        try {
+            client = context.serviceClient(SchemaRegistryClient.class, serviceName);
+        }
+        catch (PluginConfigurationException e) {
+            throw e;
+        }
+        catch (RuntimeException e) {
+            throw new PluginConfigurationException(
+                    "could not obtain the schema registry service '" + serviceName + "': " + e, e);
+        }
+        if (client == null) {
+            throw new PluginConfigurationException(
+                    "the schema registry service '" + serviceName + "' resolved to null");
+        }
+
+        return input -> transform(input, client, members, absent);
+    }
+
+    private static CompletionStage<StepOutcome> transform(StageInput input, SchemaRegistryClient client,
+                                                          List<Member> members, AbsentPolicy absent) {
+        StepOutcome pending = input.pending();
+        if (pending instanceof StepFailure) {
+            return CompletableFuture.completedFuture(pending);
+        }
+        if (((StepEdit) pending).edit().isDrop()) {
+            return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
+        }
+        try {
+            var resolved = input.resolved();
+            for (Member member : members) {
+                ByteBuffer buffer = member == Member.KEY ? resolved.key() : resolved.value();
+                if (buffer == null) {
+                    if (absent == AbsentPolicy.FAIL) {
+                        throw new PermanentTransformException(
+                                "record has no " + member.configName() + " but absent: fail");
+                    }
+                    continue;
+                }
+                check(member, buffer, client);
+            }
+            return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
+        }
+        catch (TransformException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private static void check(Member member, ByteBuffer buffer, SchemaRegistryClient client) {
+        String what = "record " + member.configName();
+        ConfluentWireFormat.Frame frame = ConfluentWireFormat.read(buffer);
+        if (frame == null) {
+            throw new PermanentTransformException(
+                    what + " is not in Confluent wire format (expected magic byte 0x00 and a 4-byte schema id)");
+        }
+        final SchemaEntry entry;
+        try {
+            entry = client.schemaForId(frame.schemaId());
+        }
+        catch (SchemaNotFoundException e) {
+            throw new PermanentTransformException(what + " references schema id " + frame.schemaId() + ", " + e.getMessage(), e);
+        }
+        catch (RegistryUnavailableException e) {
+            throw new TemporaryTransformException(what + " could not be checked against the schema registry: " + e.getMessage(), e);
+        }
+        switch (entry.type()) {
+            case AVRO -> checkAvro(what, entry, frame.payload());
+            case JSON -> checkJson(what, entry, frame.payload());
+            case UNSUPPORTED -> throw new PermanentTransformException(
+                    what + " references schema id " + frame.schemaId() + " of type " + entry.rawSchemaType()
+                            + ", which this plugin does not support (supported: AVRO, JSON)");
+        }
+    }
+
+    private static void checkAvro(String what, SchemaEntry entry, ByteBuffer payload) {
+        BinaryDecoder decoder = DecoderFactory.get().binaryDecoder(toBytes(payload), null);
+        try {
+            GenericDatumReader<Object> reader = new GenericDatumReader<>(entry.avroSchema());
+            reader.read(null, decoder);
+        }
+        catch (IOException | RuntimeException e) {
+            throw new PermanentTransformException(
+                    what + " does not conform to AVRO schema id " + entry.schemaId() + ": " + rootMessage(e), e);
+        }
+    }
+
+    private static void checkJson(String what, SchemaEntry entry, ByteBuffer payload) {
+        byte[] bytes = toBytes(payload);
+        final JsonNode document;
+        try {
+            document = MAPPER.readTree(bytes);
+        }
+        catch (IOException | UncheckedIOException e) {
+            throw new PermanentTransformException(what + " is not JSON: " + rootMessage(e), e);
+        }
+        if (document == null) {
+            throw new PermanentTransformException(what + " is not JSON (empty document)");
+        }
+        List<ValidationMessage> errors = List.copyOf(entry.jsonSchema().validate(document));
+        if (!errors.isEmpty()) {
+            String detail = errors.stream().limit(3).map(ValidationMessage::getMessage).reduce((a, b) -> a + "; " + b).orElse("");
+            throw new PermanentTransformException(
+                    what + " does not conform to JSON schema id " + entry.schemaId() + ": " + detail
+                            + (errors.size() > 3 ? " (and " + (errors.size() - 3) + " more)" : ""));
+        }
+    }
+
+    private static byte[] toBytes(ByteBuffer buffer) {
+        ByteBuffer dup = buffer.duplicate();
+        byte[] bytes = new byte[dup.remaining()];
+        dup.get(bytes);
+        return bytes;
+    }
+
+    private static String rootMessage(Throwable e) {
+        String message = e.getMessage();
+        return message != null ? message : e.getClass().getSimpleName();
+    }
+
+    private static String requireService(String service) {
+        if (service == null || service.isBlank()) {
+            throw new PluginConfigurationException(
+                    "service must be configured, naming the SchemaRegistryClientFactory service to check against");
+        }
+        return service.trim();
+    }
+
+    private static List<Member> parseMembers(List<String> members) {
+        List<String> requested = members == null ? List.of("value") : members;
+        if (requested.isEmpty()) {
+            throw new PluginConfigurationException("members must name at least one of key or value");
+        }
+        return requested.stream()
+                .map(name -> {
+                    if (name == null) {
+                        throw new PluginConfigurationException("members entries must not be null");
+                    }
+                    return switch (name.trim().toLowerCase(Locale.ROOT)) {
+                        case "key" -> Member.KEY;
+                        case "value" -> Member.VALUE;
+                        default -> throw new PluginConfigurationException(
+                                "members entries must be 'key' or 'value', got: " + name);
+                    };
+                })
+                .distinct()
+                .toList();
+    }
+
+    private static AbsentPolicy parseAbsent(String absent) {
+        if (absent == null) {
+            return AbsentPolicy.SKIP;
+        }
+        return switch (absent.trim().toLowerCase(Locale.ROOT)) {
+            case "skip" -> AbsentPolicy.SKIP;
+            case "fail" -> AbsentPolicy.FAIL;
+            default -> throw new PluginConfigurationException("absent must be 'skip' or 'fail', got: " + absent);
+        };
+    }
+
+    private enum Member {
+        KEY("key"),
+        VALUE("value");
+
+        private final String configName;
+
+        Member(String configName) {
+            this.configName = configName;
+        }
+
+        String configName() {
+            return configName;
+        }
+    }
+
+    private enum AbsentPolicy {
+        SKIP,
+        FAIL
+    }
+}

@@ -52,6 +52,7 @@
         <module>manipulation-plugins</module>
         <module>manipulation-format-json</module>
         <module>manipulation-framing-confluent</module>
+        <module>manipulation-schema-registry</module>
         <module>manipulation-test-plugins</module>
         <module>manipulation-it</module>
     </modules>
@@ -156,6 +157,16 @@
                 <groupId>com.flipkart.zjsonpatch</groupId>
                 <artifactId>zjsonpatch</artifactId>
                 <version>${zjsonpatch.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.avro</groupId>
+                <artifactId>avro</artifactId>
+                <version>${avro.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${json-schema-validator.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>
@@ -267,6 +278,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-framing-confluent</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>manipulation-schema-registry</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
