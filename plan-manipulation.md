@@ -864,16 +864,19 @@ Decisions made landing the phase:
 asciidoc). *Landed* — commit `7e1886c`. Semver policy for the three API modules (`manipulation-records`,
 `manipulation-spi`, `manipulation-payload-spi`): frozen at 0.1.0 except additive;
 `japicmp` gates in CI against the last released version; what counts as additive; how a
-release bumps the pin. CI wiring: a job resolves the last released version (git tag, or
-the published Maven metadata when no tag exists) and passes
-`-Dapi.compat.reference.version=…`; a no-op while no release exists; mandatory from
-0.1.0 onwards.
+release bumps the pin. CI wiring: a job resolves the last released version (git tag; else a
+published GitHub release, resolving the version from Maven Central; no Central call at all
+when neither exists) and passes `-Dapi.compat.reference.version=…`; a no-op while no release
+exists; mandatory from 0.1.0 onwards.
 
 Decisions made landing the phase:
 - The baseline is resolved dynamically, never pinned in the pom (as the phase always implied):
   the `api-compat-reference` CI job runs `etc/resolve-api-compat-reference-version.sh`
-  (strict-semver git tag, optional leading `v`, pre-releases ignored; else the published
-  Maven metadata for `manipulation-spi` on Central; tag wins over metadata). There is no pin
+  (strict-semver git tag, optional leading `v`, pre-releases ignored; else the GitHub
+  Releases API — no published, non-draft release means the gate is inert and Maven Central is
+  never consulted (so CI is green before the first release even if Central rate-limits); only
+  if a published release exists is the version resolved from the published Maven metadata for
+  `manipulation-spi` on Central). There is no pin
   to bump — cutting 0.1.0 (tag + publish) activates the gate for the next CI run by itself.
   Resolution failure once any release exists is fatal by design ("mandatory from 0.1.0
   onwards"), not a silent skip; only complete absence of a release yields a gate-free build.

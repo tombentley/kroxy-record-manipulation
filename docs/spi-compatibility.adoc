@@ -146,12 +146,16 @@ using `etc/resolve-api-compat-reference-version.sh`:
 
 . the latest strict-semver git tag (an optional leading `v` is stripped; pre-release tags are
   ignored), or
-. if no such tag exists, the published Maven metadata for `manipulation-spi` on Maven Central.
+. if no such tag exists, the GitHub Releases API for this repository. If no published
+  (non-draft) release exists, there is nothing to compare against: the gate stays inactive
+  and Maven Central is never consulted, or
+. only if a published GitHub release exists, the published Maven metadata for
+  `manipulation-spi` on Maven Central, to resolve the released version.
 
 The resolved version is passed to `mvn verify` as `-Dapi.compat.reference.version=…` on the
 three covered modules; every other module resolves the profile away. If a release exists
-(git tag or published metadata), resolution *must* succeed and the artifacts *must* be
-downloadable — otherwise CI fails rather than silently skipping the gate. Only the complete
+(git tag, or a published GitHub release), resolution *must* succeed and the artifacts *must*
+be downloadable — otherwise CI fails rather than silently skipping the gate. Only the complete
 absence of any release yields a green, gate-free build.
 
 [#what-the-gate-does-not-check]
@@ -196,7 +200,8 @@ Two rules:
 == How a release moves the baseline
 
 There is deliberately no `api.compat.reference.version` pinned in the pom. The baseline is
-whatever the resolve job finds at build time: a release tag, or the published metadata. In
+whatever the resolve job finds at build time: a release tag, or — when a published GitHub
+release exists — the published metadata. In
 consequence:
 
 * Cutting `0.1.0` — tagging and publishing to Maven Central — activates the gate for every
@@ -205,10 +210,11 @@ consequence:
 * Each subsequent release moves the baseline forward automatically. There is nothing to bump
   and nothing to forget; the release checklist is the mechanism, and the gate needs no
   per-release edit.
-* Until `0.1.0` exists, no tag or published metadata exists either, and the gate stays
-  inert: the resolve job finds nothing, prints that it found nothing, and the build proceeds
-  without the property. Once the first release exists, the gate can no longer be bypassed by
-  accident; a failure to resolve the reference version fails CI.
+* Until `0.1.0` exists, no tag or published GitHub release exists either, and the gate stays
+  inert: the resolve job finds nothing (without consulting Maven Central), prints that it
+  found nothing, and the build proceeds without the property. Once the first release exists,
+  the gate can no longer be bypassed by accident; a failure to resolve the reference version
+  fails CI.
 * The release workflow must therefore tag releases as `x.y.z` (or `vx.y.z`) and publish the
   artifacts before or when it tags. A tag whose artifacts never reach a resolvable repository
   makes CI red for every subsequent build, by design.

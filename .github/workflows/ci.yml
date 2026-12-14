@@ -35,6 +35,9 @@ jobs:
 
       - name: Resolve the last released version
         id: resolve
+        env:
+          # Used for the GitHub Releases API probe (see etc/resolve-api-compat-reference-version.sh)
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(etc/resolve-api-compat-reference-version.sh)
           echo "version=$version" >> "$GITHUB_OUTPUT"
