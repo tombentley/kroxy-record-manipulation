@@ -21,11 +21,12 @@ plugin kind to write, how to package and register it, and the handful of rules t
 plugin must obey. It is orientation, not a contract.
 
 The normative contract — the precise, binding statement of what a plugin must do, may do
-and must not assume — is the package-info javadoc of the two SPI modules:
+and must not assume — is the package-info javadoc of the two SPI packages, both published
+in `manipulation-spi`:
 
-* `io.github.tombentley.kroxylicious.manipulation.spi` (`manipulation-spi`) — the
+* `io.github.tombentley.kroxylicious.manipulation.spi` — the
   record-scope contract;
-* `io.github.tombentley.kroxylicious.manipulation.payload` (`manipulation-payload-spi`) —
+* `io.github.tombentley.kroxylicious.manipulation.payload` —
   the payload-scope contract.
 
 Where this guide and the javadoc differ, the javadoc wins, and that is a documentation
@@ -367,7 +368,7 @@ Complete, production examples of this shape live in-repo: `JsonRemoveProperties`
 validation, and no-op-preserves-bytes behaviour).
 
 The zero-marshalling rule — tag comparison, encoded-at-most-once, reuse vs honest
-re-encode — is summarised in the package-info javadoc of the payload-scope module, which
+re-encode — is summarised in the package-info javadoc of the payload-scope package, which
 is the normative statement of how `read`/`write` behave on both paths. The essential
 operator-facing consequence: a well-formed codec-using plugin never pays for a
 re-encode it does not need, and never produces an incorrect payload either way.
@@ -394,7 +395,7 @@ If your plugin introduces a new payload format, you write a `PayloadCodec<T>`:
   they hand out are per-invocation and never shared between threads.
 
 Every codec must pass the conformance kit: `PayloadCodecConformanceTest<T>`, shipped in
-the `manipulation-payload-spi` test-jar and consumed as a `test`-scoped
+the `manipulation-spi` test-jar and consumed as a `test`-scoped
 `<type>test-jar</type>` dependency. It checks tag stability and well-formedness,
 read/write round trip under the tree's equality, tree-carry identity through
 `PayloadContext`, and (optionally, with golden wire bytes) exact encoding. Extend it with
@@ -471,7 +472,7 @@ reference-identical to the input when nothing changed is the cheapest way to pin
 [#stability]
 == Stability and compatibility
 
-The two SPI modules (`manipulation-spi`, `manipulation-payload-spi`) are the public
+The two SPI packages (both in `manipulation-spi`) are the public
 surface of this project. Within an SPI major version, evolution is additive: existing
 types, methods and contracts do not change incompatibly, and sealed outcome types do not
 gain or lose subtypes. Nothing is stable until the first release; after that, the release

@@ -25,7 +25,7 @@
     <dependencies>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-payload-spi</artifactId>
+            <artifactId>manipulation-spi</artifactId>
         </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>
@@ -68,10 +68,10 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The PayloadCodec conformance kit ships in the payload-spi test-jar -->
+        <!-- The PayloadCodec conformance kit ships in the manipulation-spi test-jar -->
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-payload-spi</artifactId>
+            <artifactId>manipulation-spi</artifactId>
             <version>${project.version}</version>
             <type>test-jar</type>
             <scope>test</scope>

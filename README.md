@@ -17,8 +17,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | Module | Description |
 |---|---|
 | `manipulation-records` | Core engine: batch/record views, edit model, byte-splicing encoder, async bounded-window driver (ported from Kroxylicious) |
-| `manipulation-spi` | Record-scope plugin SPI (a plugin transforms whole records) |
-| `manipulation-payload-spi` | Payload-scope plugin SPI (a plugin transforms one record member's bytes; self-contained) |
+| `manipulation-spi` | Plugin SPIs: record scope (a plugin transforms whole records) and payload scope (one record member's bytes; self-contained payload package) |
 | `manipulation-sdk` | SDK helpers for plugin authors |
 | `manipulation-budget` | Inflight byte-permit budget bounding record-processing memory |
 | `manipulation-filter` | The Kroxylicious filter plugin itself |
@@ -47,7 +46,7 @@ version must match (or be compatible with) the Kroxylicious deployment you run.
   payload-scope plugins: lifecycle, threading, error semantics, the zero-marshalling
   rule, packaging and testing.
 - [SPI compatibility policy](docs/spi-compatibility.adoc) — the semver policy for the
-  three published API modules, what counts as additive, and how the japicmp gate in CI
+  published API modules, what counts as additive, and how the japicmp gate in CI
   enforces it.
 - [Upgrading Kroxylicious](docs/upgrading-kroxylicious.adoc) — how to bump the
   `kroxylicious.version` pin: what drifts, how the testing artifacts are aligned, and

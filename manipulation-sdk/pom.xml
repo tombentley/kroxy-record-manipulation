@@ -25,7 +25,7 @@
     <dependencies>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-payload-spi</artifactId>
+            <artifactId>manipulation-spi</artifactId>
         </dependency>
     </dependencies>
 </project>

@@ -19,8 +19,8 @@
 
     <artifactId>manipulation-spi</artifactId>
 
-    <name>Record Manipulation — Record-scope Plugin SPI</name>
-    <description>Record-scope plugin SPI: RecordTransform, RecordTransformService, StepOutcome and the fold contract.</description>
+    <name>Record Manipulation — Plugin SPI</name>
+    <description>The plugin SPIs: record scope (RecordTransform, RecordTransformService, StepOutcome and the fold contract) and payload scope (Payload, PayloadCodec, CodecTag, PayloadContext).</description>
 
     <properties>
         <api.compat.skip>false</api.compat.skip>
@@ -31,10 +31,14 @@
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-records</artifactId>
         </dependency>
-        <!-- For PluginConfigurationException, thrown by configure() to fail startup fast -->
+        <!-- For PluginConfigurationException, thrown by configure() to fail startup fast.
+             Provided scope: compile-visible to plugins, supplied by the proxy at runtime,
+             and not exposed transitively to consumers. The payload-scope package stays free of
+             kroxylicious types regardless. -->
         <dependency>
             <groupId>io.kroxylicious</groupId>
             <artifactId>kroxylicious-api</artifactId>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>com.github.spotbugs</groupId>
@@ -52,4 +56,29 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The test suite ships a PayloadCodec conformance kit in a test-jar, consumed by the
+                 format modules' tests via <type>test-jar</type> <scope>test</scope>. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>test-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                        <configuration>
+                            <!-- Only the conformance kit is consumer API; the module's own tests are not -->
+                            <includes>
+                                <include>**/PayloadCodecConformanceTest.class</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

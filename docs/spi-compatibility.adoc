@@ -16,28 +16,35 @@
 [#what-this-page-is]
 == What this page is, and is not
 
-This page defines the compatibility policy for the published API of three modules:
+This page defines the compatibility policy for the published API of two modules:
 
 * `manipulation-records` — the engine types that appear in the plugin contracts (batch and
   record views, the edit model, `ResolvedRecord`, the batch ordinal);
-* `manipulation-spi` — the record-scope plugin contract;
-* `manipulation-payload-spi` — the payload-scope plugin contract.
+* `manipulation-spi` — the plugin contracts, as two packages:
+  `io.github.tombentley.kroxylicious.manipulation.spi` (the record-scope contract) and
+  `io.github.tombentley.kroxylicious.manipulation.payload` (the payload-scope contract).
 
-`manipulation-records` is included because its types appear in the signatures of the other
-two modules; freezing those without freezing `manipulation-records` would freeze nothing.
+The covered contract is the *packages*, not the module layout. The payload-scope contract
+was developed as the `manipulation-payload-spi` module and merged into `manipulation-spi`
+before the first release; the freeze attaches to the packages wherever they live, so a
+future re-packaging that moves no classes is not a breaking change.
+
+`manipulation-records` is included because its types appear in the signatures of the
+payload- and record-scope contracts; freezing those without freezing `manipulation-records`
+would freeze nothing.
 
 No other module in this repository is covered by this policy. The filter itself, the built-in
 plugins, the budget module, the JSON format module and the integration-test machinery are
 internal to the project: they may change in any release, including in ways that break plugins
 built against them. (The built-in plugins are configured, not linked against; nothing outside
-this repository consumes their Java types.) All three covered modules are published under the
+this repository consumes their Java types.) Both covered modules are published under the
 project's single version, which is set in the parent pom and stays the same across all modules
 in a release.
 
 [#policy-at-a-glance]
 == The policy at a glance
 
-* From the first release (`0.1.0`), the public API of the three covered modules is *frozen
+* From the first release (`0.1.0`), the public API of the covered modules is *frozen
   except for additive changes*. No member may be removed, renamed or have its signature
   changed in a backward-incompatible way.
 * Additive-only evolution applies within any major line, release to release. Breaking changes
@@ -122,14 +129,14 @@ is always additive-compatible in the MINOR position, even when it goes unnoticed
 == What the CI gate checks
 
 Every CI build compares the artifacts built from the branch against the project's last
-released artifacts for the three covered modules, using
+released artifacts for the covered modules, using
 (https://japicmp.github.io/japicmp/[japicmp]). The comparison is only active when a released
 version exists to compare against; until the first release, the gate is deliberately inert
 (see <<how-a-release-moves-the-baseline>>).
 
 Concretely, the `api-compat` Maven profile in the parent pom activates on
 `-Dapi.compat.reference.version=<last released>` and runs `japicmp:cmp` during `verify`, on
-the three covered modules only. It is configured with:
+the covered modules only. It is configured with:
 
 * `breakBuildOnBinaryIncompatibleModifications=true` — a binary-incompatible change fails the
   build, regardless of versions. This veto is unconditional: it applies during the `0.x` line,
@@ -153,7 +160,7 @@ using `etc/resolve-api-compat-reference-version.sh`:
   `manipulation-spi` on Maven Central, to resolve the released version.
 
 The resolved version is passed to `mvn verify` as `-Dapi.compat.reference.version=…` on the
-three covered modules; every other module resolves the profile away. If a release exists
+covered modules; every other module resolves the profile away. If a release exists
 (git tag, or a published GitHub release), resolution *must* succeed and the artifacts *must*
 be downloadable — otherwise CI fails rather than silently skipping the gate. Only the complete
 absence of any release yields a green, gate-free build.

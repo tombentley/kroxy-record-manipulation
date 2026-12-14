@@ -111,10 +111,12 @@ L1  manipulation-spi        Record scope, whole-record power, async: RecordTrans
                             (StepEdit | StepFailure). Signing, header injection, framing,
                             record encryption, per-record authz, fetch-side drop.
 
-L2  manipulation-payload-spi  One record member in, one out, bytes as the seam currency:
-                            PayloadTransform(Service), immutable self-describing Payload,
-                            PayloadCodec (+ zero-marshalling rule). Masking, record member
-                            encryption, redaction, format conversion.
+L2  manipulation-spi             (payload package)  One record member in, one out, bytes as the
+                            seam currency: PayloadTransform(Service), immutable self-describing
+                            Payload, PayloadCodec (+ zero-marshalling rule). Masking, record
+                            member encryption, redaction, format conversion. (Merged into
+                            `manipulation-spi` pre-0.1.0; the payload-scope package stays
+                            free of kroxylicious types.)
 ```
 
 Principles (carried from `../kroxy-dm/plan-spi-layers.md`):
@@ -231,7 +233,7 @@ Semantics (contract, enforced at the fold boundary and in review):
   `StepFailure` fails the partition atomically (subject to `onError`); attribution
   (step index + plugin name) travels on `StepFailure`.
 
-### 3.3 L2 — payload scope SPI (`manipulation-payload-spi`)
+### 3.3 L2 — payload scope SPI (`manipulation-spi`, payload package)
 
 ```java
 public interface PayloadTransform {
@@ -420,8 +422,8 @@ all kroxylicious artifacts.
 ```
 manipulation/                      parent pom (dependencyManagement, build, CI)
 ├── manipulation-records/          L0 engine: views, edits, encoder, driver, options
-├── manipulation-spi/              L1 record-scope SPI + TransformException + StepOutcome
-├── manipulation-payload-spi/      L2 payload-scope SPI: Payload, PayloadCodec, CodecTag
+├── manipulation-spi/              L1 record-scope SPI + L2 payload-scope SPI:
+│                                  RecordTransform/StepOutcome, Payload, PayloadCodec, CodecTag
 ├── manipulation-sdk/              SDK helpers (Framing, SchemaFingerprints) [phase P11+]
 ├── manipulation-budget/           InflightBudget: async byte-permit pool [P9]
 ├── manipulation-filter/           the Kroxylicious filter plugin (FilterFactory):
@@ -435,14 +437,15 @@ manipulation/                      parent pom (dependencyManagement, build, CI)
 └── manipulation-it/               integration tests: real proxy + real Kafka cluster
 ```
 
-Dependency direction (A ← B means B depends on A): `manipulation-payload-spi` is
-self-contained (published seam; no kroxylicious coupling, no `manipulation-records`);
-`manipulation-records` depends only on the pinned kroxylicious artifacts;
-`manipulation-spi` depends on `manipulation-records`; `manipulation-filter` depends on
-`records` + `spi` + `payload-spi` + `budget`; `manipulation-format-json` on
-`payload-spi` only; `manipulation-plugins` on `spi`; `manipulation-test-plugins` on
-`spi` (+ `payload-spi` for a test codec); `manipulation-it` depends on all. No module
-depends on anything kroxylicious beyond the pinned artifacts.
+Dependency direction (A ← B means B depends on A): the payload-scope package carried by
+`manipulation-spi` has no coupling of its own (published seam; no kroxylicious types in its
+contract); `manipulation-records` depends only on the pinned kroxylicious artifacts;
+`manipulation-spi` depends on `manipulation-records` (its own `kroxylicious-api` usage is
+provided scope); `manipulation-filter` depends on `records` + `spi` + `budget`;
+`manipulation-format-json` on `spi` only; `manipulation-plugins` on `spi`;
+`manipulation-test-plugins` on `spi` (+ the `spi` test-jar for a test codec);
+`manipulation-it` depends on all. No module depends on anything kroxylicious beyond the
+pinned artifacts.
 
 ### Phases
 
@@ -861,8 +864,8 @@ Decisions made landing the phase:
   a toolchain.
 
 **P18 — SPI compatibility policy + japicmp in CI** (`docs/spi-compatibility.adoc`,
-asciidoc). *Landed* — commit `7e1886c`. Semver policy for the three API modules (`manipulation-records`,
-`manipulation-spi`, `manipulation-payload-spi`): frozen at 0.1.0 except additive;
+asciidoc). *Landed* — commit `7e1886c`. Semver policy for the API modules (`manipulation-records`,
+`manipulation-spi`, the latter covering the record- and payload-scope packages): frozen at 0.1.0 except additive;
 `japicmp` gates in CI against the last released version; what counts as additive; how a
 release bumps the pin. CI wiring: a job resolves the last released version (git tag; else a
 published GitHub release, resolving the version from Maven Central; no Central call at all
@@ -968,8 +971,8 @@ above).
   latches and bounded `await`; budget behavior asserted, never timed loosely.
 - **Contract tests**: `manipulation-test-plugins` (RecordingPlugin capturing every
   `StageInput`, ScriptedFailurePlugin, LatencyPlugin) shared by unit tests and ITs.
-- **API stability**: `japicmp` on `manipulation-spi` / `manipulation-payload-spi` /
-  `manipulation-records` from 0.1.0; additive-only between minors.
+- **API stability**: `japicmp` on `manipulation-spi` / `manipulation-records` from 0.1.0;
+  additive-only between minors.
 - **Coverage**: engine ≥ 90% line/branch (it's the correctness core); SPI modules
   compile+lint only; filter ≥ 85%; `manipulation-it` covers the main flows end-to-end,
   not permutations.

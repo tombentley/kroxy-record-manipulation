@@ -46,7 +46,6 @@
     <modules>
         <module>manipulation-records</module>
         <module>manipulation-spi</module>
-        <module>manipulation-payload-spi</module>
         <module>manipulation-sdk</module>
         <module>manipulation-budget</module>
         <module>manipulation-filter</module>
@@ -111,7 +110,7 @@
         <skipTests>false</skipTests>
         <skipITs>${skipTests}</skipITs>
         <!-- api-compat profile: set to false only in the modules that publish a public API
-             (manipulation-records, manipulation-spi, manipulation-payload-spi). The reference
+             (manipulation-records, manipulation-spi). The reference
              version is resolved in CI (see .github/workflows/ci.yml and
              docs/spi-compatibility.adoc); it is deliberately not a property pinned in this pom. -->
         <api.compat.skip>true</api.compat.skip>
@@ -223,11 +222,6 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-spi</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-payload-spi</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -660,7 +654,7 @@
 
     <profiles>
         <!--
-            API-compatibility check for the published API modules (records, spi, payload-spi), against the last
+            API-compatibility check for the published API modules (records, spi), against the last
             released artifact. Activates only when -Dapi.compat.reference.version=<released-version> is passed;
             CI passes it whenever a release exists (see the api-compat-reference job in
             .github/workflows/ci.yml and docs/spi-compatibility.adoc). There is nothing to compare against
