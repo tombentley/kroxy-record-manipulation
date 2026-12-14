@@ -4,9 +4,11 @@
 
 **Governing constraint:** 0.1.0 (issue #12) has not been cut. The freeze in `docs/spi-compatibility.adoc` covers `manipulation-records`, `manipulation-spi`, `manipulation-payload-spi` from first release onward, enforced by the (currently inert) japicmp gate. Today is the only window in which any of the following is legal without a MAJOR.
 
-**Observed state of `main` (verified 2026-12-14):** `b9310df` — none of plan.md's Phase 1 commits have landed (no `refactor!` commits; only docs/CI since `cd44420`). The PR branch `schema-registry-enforcer` sits at `6f5edd5` on base `f1c260e`, in both `/tmp/pr13` and `/tmp/shared/kroxy-pr13` (detached). Everything here therefore lands on `main` **before** the rebase in `plan-validation.md`.
+**Observed state of `main` (verified 2026-12-14):** `b9310df` — none of plan.md's Phase 1 commits have landed (no `refactor(...)!:` commits; only docs/CI since `cd44420`). The PR branch `schema-registry-enforcer` sits at `6f5edd5` on base `f1c260e`, in both `/tmp/pr13` and `/tmp/shared/kroxy-pr13` (detached). Everything here therefore lands on `main` **before** the rebase in `plan-validation.md`.
 
 **Execution order (deliberate):** S1 (module merge) → S2 (sealed hierarchy + the two plan.md renames, adapted) → S3 (Class-based `CodecTag`) → S4 (exception propagation through `ApplyTo`/chain) → S5 (record context; skippable, see gate G1) → S6 (composite/chain payload plugin) → S7 (framing library module foundation). Each phase is a small number of green-per-commit steps on `main`; after all of them, `plan-validation.md` executes.
+
+**Commit style:** Conventional Commits with a scope — `<type>(<scope>)[!]: summary`. The scope is the module area (`spi`, `filter`, `sdk`, `plugins`, `records`, `format-confluent`, `schema-registry`, …); cross-cutting commits name the areas comma-separated (`sdk,filter`); pre-freeze changes to the SPI contract carry `!`.
 
 **Scope discipline:** everything below is SPI-or-below. No change to the record edit model, the fold's fold semantics, or the record-scope contract's shape (except: additive `StageInput` accessors in S5, if landed). The higher-level memo (#14) is **out of scope**; this plan deliberately makes it cheaper to decide later, not obsolete.
 
@@ -43,7 +45,7 @@ The #14 codec memo; recasting `SchemaRegistryEnforce` as a payload plugin (decid
 
 ## 2. Phases (landing order; each phase green on its own)
 
-### Phase S1 — `refactor!: merge manipulation-payload-spi into manipulation-spi`
+### Phase S1 — `refactor(spi)!: merge manipulation-payload-spi into manipulation-spi`
 
 - `manipulation-payload-spi` deleted; package `io.github.tombentley.kroxylicious.manipulation.payload` moves into `manipulation-spi` **unchanged**; test-jar (`PayloadCodecConformanceTest`) moves with it; consumers re-target (`manipulation-format-json`, `manipulation-sdk`, `manipulation-filter`, format/plugins modules).
 - `manipulation-spi` dependencies: `manipulation-records` (normal), `kroxylicious-api` (**→ provided**), spotbugs-annotations. Payload code keeps its "no kroxylicious types in contract" property (enforced by review; an ArchUnit-ish check is optional).
@@ -56,11 +58,11 @@ The #14 codec memo; recasting `SchemaRegistryEnforce` as a payload plugin (decid
 
 Exactly plan.md §2, adjusted for the merged module (paths under `manipulation-spi/.../spi/`), same three commits, same content, same docs sweep:
 
-- **S2a** `refactor!: sealed TransformException hierarchy` (H1) — files now in merged `spi` package; new classes `PermanentTransformException`/`TemporaryTransformException` **next to `TransformException`** (payload code in S4 will import them from there); all call-site rewrites as plan.md Commit 1 (filter `RecordManipulationFilter`, `ProduceShortCircuit`, `RecordFold`, `OnError`, `ApplyTo` — the `TransforException.permanent` calls in `viaFailure` become `new PermanentTransformException(...)` here; S4 replaces them again); metric label `temporary`; docs incl. `operator-reference`, `plugin-author-guide` error-semantics rewrite, `spi-compatibility` new bullet.
-- **S2b** `refactor!: rename ApplyTo config key absent → onAbsentMember` (unchanged scope).
-- **S2c** `refactor!: unify member-target grammar` (H2; `manipulation-sdk` gains `RecordMemberTarget`; `ApplyTo.to` → `recordMember`; `headersWithKey(<name>)`).
+- **S2a** `refactor(spi)!: sealed TransformException hierarchy` (H1) — files now in merged `spi` package; new classes `PermanentTransformException`/`TemporaryTransformException` **next to `TransformException`** (payload code in S4 will import them from there); all call-site rewrites as plan.md Commit 1 (filter `RecordManipulationFilter`, `ProduceShortCircuit`, `RecordFold`, `OnError`, `ApplyTo` — the `TransforException.permanent` calls in `viaFailure` become `new PermanentTransformException(...)` here; S4 replaces them again); metric label `temporary`; docs incl. `operator-reference`, `plugin-author-guide` error-semantics rewrite, `spi-compatibility` new bullet.
+- **S2b** `refactor(filter)!: rename ApplyTo config key absent → onAbsentMember` (unchanged scope).
+- **S2c** `refactor(sdk,filter)!: unify member-target grammar` (H2; `manipulation-sdk` gains `RecordMemberTarget`; `ApplyTo.to` → `recordMember`; `headersWithKey(<name>)`).
 
-### Phase S3 — `feat: CodecTag — class-typed identity`
+### Phase S3 — `feat(spi)!: CodecTag — class-typed identity`
 
 - `manipulation-spi/.../payload/CodecTag.java`: `public record CodecTag(Class<? extends PayloadCodec<?>> codec, @Nullable Object schemaKey)` — validation keeps `codecId`-equivalent invariants renamed (`codec` non-null; `schemaKey` unchecked identity contract documented), `toString` shows simple class name + schemaKey.
 - `Payload.as(...)`/backing reuse check: `tag.codec() == target.codec()` exact-class test (replaces `codecId().equals(...)`); `schemaKey` comparison unchanged; `treeType()` check unchanged.
@@ -68,7 +70,7 @@ Exactly plan.md §2, adjusted for the merged module (paths under `manipulation-s
 - Docs: payload `package-info.java` "What a caller must know" — replace the `CodecTag`/`schemaKey` bullet with the new identity rule + **shading rule**: *codecs and SPI-visible modules must not be shaded/relocated/relocated-and-re-packaged; the `Class` object is the identity — a shaded duplicate deopts every tag check, never corrupts*; codec-authoring section in `plugin-author-guide.adoc` updated (tag recipe for third parties: `tag()` returns `new CodecTag(getClass(), schemaKey)` — per-schema scoping shown for registry codecs); `spi-compatibility.adoc` note (CodecTag frozen signature, `Class` attribute, sealed/frozen bullets unchanged).
 - Release notes: `CodecTag` signature break (pre-freeze, noted for #12); `JsonCodec` tag change (invisible behaviourally — reuse still internally consistent).
 
-### Phase S4 — `feat: payload-scope failures propagate categorisation through ApplyTo`
+### Phase S4 — `feat(filter): payload-scope failures propagate categorisation through ApplyTo`
 
 - `ApplyTo.viaFailure` (`manipulation-filter`): case-preserving wrapper — recognized `PermanentTransformException`/`TemporaryTransformException` (any subclass) rethrown as the same case type with message `payload-scope plugin '<name>' failed for record member '<what>': <cause>` and the original as cause (attribute via message; fold attributes step index anyway). **Any other** exception ⇒ `new PermanentTransformException(..., cause)` (attribution wrapper) — unchanged default. The two `IllegalStateException` paths (null stage / null payload) stay permanent as-is. No new API types.
 - `RecordFold.failureFor`: unchanged (already `instanceof TransformException ? as-is : permanent(...)`); unchanged behaviour for record scope.
@@ -77,7 +79,7 @@ Exactly plan.md §2, adjusted for the merged module (paths under `manipulation-s
 - Release notes: behaviour change for nested payload failures (response code + absorb semantics + metric label); pre-freeze, for #12.
 - One-way door: after 0.1.0, reverting to always-permanent is a contract retraction (MAJOR). Landing this *against* zero released consumers is the safe side.
 
-### Phase S5 — `feat: record context on payload scope (topic / subject / folded headers)` — **skippable; gate G1**
+### Phase S5 — `feat(spi): record context on payload scope (topic / subject / folded headers)` — **skippable; gate G1**
 
 Decide before merging: **G1 — is issue D (header-carried schema id) or a subject-capture plugin in scope for 0.1.0/0.2.0?** If neither, skip the whole phase (additive default methods later = MINOR under any policy). If yes, land fully:
 
@@ -89,7 +91,7 @@ Decide before merging: **G1 — is issue D (header-carried schema id) or a subje
 - Docs + release-notes lines (additive, minor).
 - One-way door: `StageInput` surface frozen at 0.1.0 — this is the **most freeze-sensitive** item in this plan; that's why it's gated.
 
-### Phase S6 — `feat: Chain — composite payload-scope plugin`
+### Phase S6 — `feat(plugins): Chain — composite payload-scope plugin`
 
 - `manipulation-plugins`: `Chain implements PayloadTransformService<Chain.Config>` —
   `Config { List<Step> steps; record Step(@JsonProperty(required = true) @PluginImplName(PayloadTransformService.class) String plugin, Object config) {} }` — strict binding, plugin resolved at configure.
@@ -98,7 +100,7 @@ Decide before merging: **G1 — is issue D (header-carried schema id) or a subje
 - Docs: operator-reference (new Chain section with `ApplyTo(via: chain(...))` example; validation-first ordering guidance), plugin-author-guide (chain-link authoring: prefer returning tree-carried payloads so siblings reuse; reference-identity still means "unchanged"), release notes (new plugin).
 - Tests: order, short-circuit, attribution, null-child, cycle configure failure, config-binding strictness, reuse across two links (tag-compatible JSON path) — `ChainTest`.
 
-### Phase S7 — `feat: manipulation-format-confluent — framing library module foundation`
+### Phase S7 — `feat(format-confluent): framing library module foundation`
 
 New module (unfrozen, published with the project version), no consumers in `main` yet — fully self-contained:
 

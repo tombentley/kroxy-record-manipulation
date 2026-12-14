@@ -6,6 +6,8 @@
 
 **PR state (verified 2026-12-14):** #13 open; `schema-registry-enforcer` at `6f5edd5` (detached in `/tmp/pr13` and `/tmp/shared/kroxy-pr13`); base `main` now at `b9310df` **after S-phases land** (at writing: still `b9310df` — this plan assumes the rebased world). 36 tests green at `6f5edd5` per review1.
 
+**Commit style:** Conventional Commits with a scope — `<type>(<scope>)[!]: summary` (as `plan-spis.md`); scopes here are `schema-registry` (the PR module) and `format-confluent` (the framing module).
+
 **Execution order:** V1 rebase (mechanical) → V2 registry client/SchemaEntry move into the framing module + config renames → V3 failure split → V4 JSON strictness (in shared helpers) → V5 remote `$ref` → V6 async fetch → V7 docs → V8 tests → V9 PR replies. Phases 2.1–2.8 of plan.md map 1:1 onto these with two scope changes called out in §1.
 
 ---
@@ -33,11 +35,11 @@
 
 ## 2. Phases (each green per commit where feasible)
 
-### V1 — `chore: rebase onto post-SPI-redesign main`
+### V1 — `chore(schema-registry): rebase onto post-SPI-redesign main`
 
 `git rebase main` — expect conflicts in: `pom.xml`/`manipulation-it/pom.xml` (module list), `manipulation-schema-registry/pom.xml` (framing module dependency — trivial), `docs/operator-reference.adoc` (module list + renamed pages), `docs/spi-compatibility.adoc` (module→package bullets), any stale `manipulation-payload-spi` references. Resolution rule: keep `main`'s rewritten text re-applied with the PR's content edits; commit must contain *only* conflict resolution. `mvn -q verify` green before anything else.
 
-### V2 — `refactor!: consume framing module; Duration config keys; onAbsentMember; recordMembers` (was 2.1)
+### V2 — `refactor(schema-registry)!: consume framing module; Duration config keys; onAbsentMember; recordMembers` (was 2.1)
 
 - Delete from the PR module: `ConfluentWireFormat`, `SchemaEntry`, `RegistryUnavailableException`, `SchemaNotFoundException` (now framing-module types); add dependency on `manipulation-format-confluent`.
 - Registry client + cache: moved into `manipulation-format-confluent` (`…confluent.registry`) **unchanged in behaviour**, keeping `ServiceLoader` wiring from the PR's `META-INF/services` (`SchemaRegistryClientFactory` service stays discoverable from the same artifact users configure); the plugin consumes it via `serviceClient(SchemaRegistryClient.class, …)` exactly as today. (Move = git-friendly file move commit, then no other changes in the same commit.)
@@ -45,27 +47,27 @@
 - Plugin config keys: `absent` → **`onAbsentMember`**; **`members` → `recordMembers: List<RecordMemberTarget>`** (default `[recordValue]`), parsed via the shared `RecordMemberTarget` (H2); the hand-rolled `Member` enum / `parseMembers` switch is deleted; `HEADERS_WITH_KEY` rejected at configure time ("not yet supported — see issue D / SPI context gate", V-D4); `recordMembers: []` fails bind.
 - Demo docs, javadoc config blocks, operator-reference service + step examples — all spellings updated.
 
-### V3 — `fix: registry content failures are permanent; transport failures stay temporary` (was 2.2)
+### V3 — `fix(schema-registry): registry content failures are permanent; transport failures stay temporary` (was 2.2)
 
 Unchanged policy, now on shared types: **content** — 2xx body-not-JSON, missing/non-textual `schema` member, unparseable Avro, uncompilable JSON (incl. unrecognised `$schema`), non-404 4xx (D3) → `RegistryContentException extends PermanentTransformException`; **transport** — connect/timeout/IO/5xx → `RegistryUnavailableException extends TemporaryTransformException`; 404 → `SchemaNotFoundException` (permanent). `SchemaRegistryEnforce.check(...)` catch sites collapse to type-directed propagation. `RegistryUnavailableException` javadoc drops/qualifies "retrying later may succeed" (it carries transport semantics only). Poison-cache content failures (D1 approved): cached for `negativeCacheTtl`, count toward `maxCacheEntries`, LRU eviction unchanged, doc'd in failure bullets.
 
-### V4 — `fix: JSON dialect default 2020-12; trailing-garbage rejection` (was 2.3)
+### V4 — `fix(format-confluent): JSON dialect default 2020-12; trailing-garbage rejection` (was 2.3)
 
 Implemented **once** in `manipulation-format-confluent` validate helpers (F4) — not in this plugin only: `SchemaEntry.json` uses `SpecVersionDetector.detectOptionalVersion(node, false).orElse(SpecVersion.VersionFlag.V202012)` (a `$schema`-less schema is legal and must not fail every record); JSON parse with `FAIL_ON_TRAILING_TOKENS`; Avro payload must decode to exhaustion (`input.available() == 0`), else permanent "does not conform … trailing bytes". Plugin javadoc corrected (one decode pass; `GenericDatumReader` not thread-safe → constructed per call, per D6). Pin: `$schema`-absent schema passes; `{"a":1}garbage` fails; `valid+garbage` fails (was 2.7-2/3 — moved into module tests, reused here via dependency).
 
-### V5 — `fix: remote $ref is not resolved when compiling JSON schemas` (was 2.4)
+### V5 — `fix(format-confluent): remote $ref is not resolved when compiling JSON schemas` (was 2.4)
 
 Per D2: disallow-remote loader in the shared JSON-compile path (framing module); registry-served schemas with remote refs fail closed as **content** failures (permanent / `INVALID_RECORD`); zero outbound requests, pinned by test. Docs: operator-reference states the behaviour (not "default is allow"); behaviour change in release notes (D2 documented as deliberate). Allow-list path stays issue G.
 
-### V6 — `perf: schema fetch and compile on an internal executor; coalesced` (was 2.5)
+### V6 — `perf(format-confluent): schema fetch and compile on an internal executor; coalesced` (was 2.5)
 
 Per D4/R6, inside the client (framing module now): fetch+compile on the client's internal executor; per-id `CompletableFuture<SchemaEntry>` in the LRU map (negative/poison entries unchanged); N concurrent records on one uncached id ⇒ exactly one HTTP fetch + one compile; failures complete exceptionally and evict (subject to negative/poison caching); the step never blocks the assembly thread (plugin-author-guide contract); `synchronized` stopgap only as documented fallback if the async version is cut. Concurrency smoke test (was 2.7-7) lands in the module's test suite.
 
-### V7 — `docs: caching clarity; Apicurio ccompat; header-framing limitation; auth note; README; base-path` (was 2.6)
+### V7 — `docs(schema-registry): caching clarity; Apicurio ccompat; header-framing limitation; auth note; README; base-path` (was 2.6)
 
 Caching bullet rewrite (compiled validators per id, no TTL, LRU-bounded, 404s negative-cached, non-404 errors never cached, negative+poison count toward `maxCacheEntries`); Apicurio ccompat (`url: …/apis/ccompat/v7`, `Accept` header, `schemaType` absent ⇒ treated as AVRO, 2xx/404 split survives, verify 404 + `schemaType` pass-through with MockRegistry ITs before claiming support; Basic auth only); `SchemaRegistryClientFactory` javadoc "Confluent ccompat-compatible registries, including Apicurio"; **header-framing limitation now references the context gate** (X1 / issue D) — "not in Confluent wire format" fails closed today; base-path prefix documented + tested; `basicAuthUserInfo` plaintext note; `on: permanent`/temporary behaviour for nested failures documented only in terms of this plugin's *record-scope* position (nesting semantics unchanged for this plugin; see S4 for the nested case); durations in every example; demo README reworded per T2 (client hand-frames — verbatim).
 
-### V8 — `test: close the gap list` (was 2.7)
+### V8 — `test(schema-registry): close the gap list` (was 2.7)
 
 Unchanged substance; re-homed: module-level tests in `manipulation-format-confluent` (factory validation incl. base-path URL, dialect table, trailing garbage, remote-`$ref`, concurrency smoke — these largely *moved* with V2/V6); plugin-level tests here: content-vs-transport arms (500→temporary, refused→temporary, timeout→temporary, body-not-JSON→permanent, unparseable Avro→permanent, uncompilable JSON→permanent, poison-cache behaviour + LRU interplay), binding tests ("`to:` now fails at startup", unknown-key strictness, `recordMembers: []` rejected), IT gaps (mixed batch `recordErrors` indices, `recordMembers: [recordKey]` end-to-end, tombstone + `onAbsentMember: fail` rejection, reject-vs-respond on header-framed bytes documents the limitation), `negativeCacheTtl: 0`, TTL expiry refetch, `SchemaRegistryEnforceIT` `"temporary"` fixture per S2. Keep in-process MockRegistry; no Docker.
 
