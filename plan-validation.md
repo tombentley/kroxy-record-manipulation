@@ -1,5 +1,7 @@
 # Plan — PR #13 (Schema registry enforcer) on the revised SPI
 
+**Namespaces after the 2026-12-15 restructure (supersedes references below):** the contracts were nested — `spi.record`, `spi.payload`, `spi.error`; `HeaderView` lives in `manipulation.records` (unified header type); the engine's `RecordTransform` is now `RecordEditor`. Where this plan names an old path or type, read it against that layout.
+
 **Status:** proposed; nothing implemented. Supersedes `plan.md` §3 (Phase 2) and §5 (Phase 4 replies). Valid **only after** `plan-spis.md` phases S1–S7 are landed on `main` — the phases there are its direct dependencies. `plan-post.md` carries everything deliberately *not* done here.
 
 **Governing constraint:** 0.1.0 not yet cut (S-phases land pre-freeze); this plan makes zero further SPI/library changes beyond what `plan-spis.md` authorises. The framing module (`manipulation-framing-confluent`) is unfrozen; everything in it may still be reshuffled while this PR is open.

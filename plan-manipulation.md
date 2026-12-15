@@ -98,6 +98,8 @@ as below. Renaming later is mechanical.
 
 ## 3. Design summary (what the SPIs look like)
 
+**Namespaces after the 2026-12-15 restructure (supersedes references below):** the contracts were nested — `io.github.tombentley.kroxylicious.manipulation.spi.record` (L1), `io.github.tombentley.kroxylicious.manipulation.spi.payload` (L2) and `io.github.tombentley.kroxylicious.manipulation.spi.error` (the sealed failure model); `HeaderView` (the `ResolvedRecord` header element) lives in `manipulation.records` and is used by the engine and both scopes; the engine's `RecordTransform` is now `RecordEditor`. Where this document names an old path, read it against that layout.
+
 Two layers with deliberately asymmetric SPIs, plus an internal L0 engine. Everything is
 the edit model — **views in, edits out** — so byte-splicing of unedited records, the
 pristine whole-batch copy, and header-only rewrites all fall out for free.
@@ -106,18 +108,21 @@ pristine whole-batch copy, and header-only rewrites all fall out for free.
 L0  manipulation-records    views & edits, encoder, async bounded-window driver.
                             Framework-owned. Ported engine + fixes.
 
-L1  manipulation-spi        Record scope, whole-record power, async: RecordTransformService
-                            + RecordTransform returning the StepOutcome union
-                            (StepEdit | StepFailure). Signing, header injection, framing,
-                            record encryption, per-record authz, fetch-side drop.
+L1  manipulation-spi        (spi.record pkg)  Record scope, whole-record power, async:
+                            RecordTransformService + RecordTransform returning
+                            the StepOutcome union (StepEdit | StepFailure).
+                            Signing, header injection, framing, record
+                            encryption, per-record authz, fetch-side drop.
 
-L2  manipulation-spi             (payload package)  One record member in, one out, bytes as the
-                            seam currency: PayloadTransform(Service), immutable self-describing
-                            Payload, PayloadCodec (+ zero-marshalling rule). Masking, record
-                            member encryption, redaction, format conversion. (Merged into
-                            `manipulation-spi` pre-0.1.0; the payload-scope package references
-                            exactly one kroxylicious type — `io.kroxylicious.identity.Subject`,
-                            added in S5.)
+L2  manipulation-spi        (spi.payload pkg)  One record member in, one out, bytes as
+                            the seam currency: PayloadTransform(Service),
+                            immutable self-describing Payload, PayloadCodec
+                            (+ zero-marshalling rule). Masking, record member
+                            encryption, redaction, format conversion.
+                            (Merged into `manipulation-spi` pre-0.1.0;
+                            references Subject — one kroxylicious type,
+                            added in S5 — and manipulation.records.HeaderView,
+                            the unified header type, in-project.)
 ```
 
 Principles (carried from `../kroxy-dm/plan-spi-layers.md`):
@@ -164,6 +169,8 @@ Changes relative to the investigation code, applied during the port (phase P2/P3
 
 - **Delete** the synchronous `RecordTransform` interface and `apply*` terminals.
   Synchronous = `completedFuture`; the driver already streams completed stages inline.
+  (The surviving async engine interface is now named `RecordEditor`; it is *not* the SPI
+  step type — see the namespace note above.)
 - **Issue-gate fix**: `step()` gates opening a new batch on `issued - emitted >= window`
   but issues records of an *open* batch unconditionally; gate per-record issuing too.
   After this, W is a real bound on in-flight transforms rather than "W + whole batch".
@@ -201,8 +208,10 @@ public interface StageInput {
 }
 
 public record ResolvedRecord(@Nullable ByteBuffer key, @Nullable ByteBuffer value,
-                             Header[] headers, long timestamp) {}
-// (illustrative; lives in manipulation-records as RecordEdit.resolve()'s return type)
+                             List<HeaderView> headers, long timestamp) {}
+// (illustrative; lives in manipulation-records as RecordEdit.resolve()'s return type;
+//  HeaderView likewise lives in manipulation-records and is the one header type used
+//  by the engine and both SPI scopes)
 
 public sealed interface StepOutcome permits StepEdit, StepFailure {}
 public record StepEdit(RecordEdit edit) implements StepOutcome {}
@@ -234,7 +243,7 @@ Semantics (contract, enforced at the fold boundary and in review):
   `StepFailure` fails the partition atomically (subject to `onError`); attribution
   (step index + plugin name) travels on `StepFailure`.
 
-### 3.3 L2 — payload scope SPI (`manipulation-spi`, payload package)
+### 3.3 L2 — payload scope SPI (`manipulation-spi`, `spi.payload` package)
 
 ```java
 public interface PayloadTransform {
@@ -424,7 +433,9 @@ all kroxylicious artifacts.
 manipulation/                      parent pom (dependencyManagement, build, CI)
 ├── manipulation-records/          L0 engine: views, edits, encoder, driver, options
 ├── manipulation-spi/              L1 record-scope SPI + L2 payload-scope SPI:
-│                                  RecordTransform/StepOutcome, Payload, PayloadCodec, CodecTag
+│                                  RecordTransform/StepOutcome (spi.record), Payload,
+│                                  PayloadCodec, CodecTag (spi.payload), sealed
+│                                  TransformException hierarchy (spi.error)
 ├── manipulation-sdk/              SDK helpers (Framing, SchemaFingerprints) [phase P11+]
 ├── manipulation-budget/           InflightBudget: async byte-permit pool [P9]
 ├── manipulation-filter/           the Kroxylicious filter plugin (FilterFactory):
@@ -439,8 +450,8 @@ manipulation/                      parent pom (dependencyManagement, build, CI)
 ```
 
 Dependency direction (A ← B means B depends on A): the payload-scope package carried by
-`manipulation-spi` has no coupling of its own (published seam; no kroxylicious types in its
-contract); `manipulation-records` depends only on the pinned kroxylicious artifacts;
+`manipulation-spi` references only our own types (`Subject`, and — since the header
+unification — `manipulation.records.HeaderView`); `manipulation-records` depends only on the pinned kroxylicious artifacts;
 `manipulation-spi` depends on `manipulation-records` (its own `kroxylicious-api` usage is
 provided scope); `manipulation-filter` depends on `records` + `spi` + `budget`;
 `manipulation-format-json` on `spi` only; `manipulation-plugins` on `spi`;
