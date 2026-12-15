@@ -127,6 +127,16 @@ class SchemaRegistryClientTest {
     }
 
     @Test
+    void bodyWithTrailingGarbageIsContentFailureAndIsPoisonCached() {
+        registry.registerRaw(16, 200, "{\"schema\":\"{}\",\"schemaType\":\"AVRO\"} garbage");
+        try (SchemaRegistryClient client = client()) {
+            Assertions.assertThatThrownBy(() -> client.schemaForId(16)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThatThrownBy(() -> client.schemaForId(16)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThat(registry.requestCount()).isEqualTo(1);
+        }
+    }
+
+    @Test
     void clientErrorIsPermanentAndIsPoisonCached() {
         registry.registerRaw(14, 401, "{\"error_code\":401}");
         try (SchemaRegistryClient client = client()) {
