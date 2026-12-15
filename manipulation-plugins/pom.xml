@@ -59,5 +59,17 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- For the YAML binding tests (the same ConfigParser the deployed proxy uses) -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-runtime</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- For the tag-compatible JSON reuse tests (JsonCodec) and the realistic two-link chain -->
+        <dependency>
+            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+            <artifactId>manipulation-format-json</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

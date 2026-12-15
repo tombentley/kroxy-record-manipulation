@@ -86,8 +86,10 @@ public record ApplyToConfig(@JsonProperty(required = true) RecordMemberTarget re
     }
 
     /**
-     * The nested payload-scope step to apply to the targeted member. L2 plugins are never addressed directly
-     * from a manipulation's {@code steps}; they are nested here, one level deep, and no further.
+     * The nested payload-scope step to apply to the targeted member. Payload-scope plugins are never addressed
+     * directly from a manipulation's {@code steps}; they are nested here, one level deep, and no further. To
+     * apply an ordered sequence of payload-scope steps, name the {@code Chain} plugin — it composes its configured
+     * sequence on the member and counts as one nested step; a chain cannot nest a chain.
      *
      * @param plugin the payload-scope plugin implementation name (never null nor empty); resolved at startup
      * @param config the payload-scope plugin's own configuration; bound at configuration-parse time against

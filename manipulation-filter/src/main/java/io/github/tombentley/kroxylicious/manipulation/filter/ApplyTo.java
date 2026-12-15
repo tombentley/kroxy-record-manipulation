@@ -58,9 +58,10 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *       an absent key or value is left alone, and for {@code headersWithKey(<name>)} every header with the name (including
  *       any with null values) is removed. A header with a null value carries no bytes, so it is treated as absent
  *       by this step.</li>
- *   <li><b>Nesting.</b> {@code via} names exactly one payload-scope step, resolved and configured at startup;
- *       anything that is not a payload-scope step is rejected at startup. An incoming {@link StepFailure} is
- *       returned unchanged; this step does not absorb failures. A nested step that fails signals permanent vs
+ *   <li><b>Nesting.</b> {@code via} names exactly one payload-scope step — {@code Chain} to compose an
+ *       ordered sequence of several; resolved and configured at startup; anything that is not a
+ *       payload-scope step is rejected at startup. An incoming {@link StepFailure} is returned
+ *       unchanged; this step does not absorb failures. A nested step that fails signals permanent vs
  *       temporary by throwing {@link PermanentTransformException} / {@link TemporaryTransformException} (or any
  *       subclass): the categorisation is preserved, wrapped for attribution (plugin and member named, the
  *       original as cause). Any other exception type is permanent.</li>

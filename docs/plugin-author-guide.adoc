@@ -64,7 +64,7 @@ There are two plugin scopes, deliberately asymmetric:
 | What it sees | The whole record: its batch, its bytes as read from the wire, and the folded outcome of the steps before it | One record member of one record: its bytes (or a parsed tree of them), and nothing else — no batch, no topic, no direction, no other members
 | What it returns | A `StepOutcome`: the edit to apply (`StepEdit`) or a failure with attribution (`StepFailure`) | The member's payload: possibly unchanged, possibly rewritten
 | Typical uses | Header injection, signing, per-record authorization, framing, record encryption, failing or (on fetch) dropping records | Masking, redaction, member-level encryption, format conversion
-| In configuration | Directly in `steps:` | Never directly; nested in an `ApplyTo` step's `via:`
+| In configuration | Directly in `steps:` | Never directly; nested in an `ApplyTo` step's `via:` (directly, or as its `via:`'s plugin `Chain` to compose several)
 |===
 
 Rules of composition, short version (the normative version is the javadoc):
@@ -80,8 +80,10 @@ Rules of composition, short version (the normative version is the javadoc):
 * Payload-scope steps are never addressed from `steps:`. They are nested one level deep in
   the framework's own `ApplyTo` record-scope step, which extracts one member (key, value,
   or every header with an exact name), hands it to the payload-scope step, and splices the
-  result back. Payload-scope steps are extensible; record-scope and payload-scope steps are
-  not interchangeable.
+  result back. To apply several payload-scope steps to one member, nest one plugin: a
+  `Chain` (see <<chain-links>>), which runs its configured sequence on the member.
+  Payload-scope steps are extensible; record-scope and payload-scope steps are not
+  interchangeable.
 
 Which should you write? If your plugin needs to know anything about the record other than
 the bytes of one member — its batch, its other members, whether an earlier step added a
@@ -434,6 +436,45 @@ Complete, production examples of this shape live in-repo: `JsonRemoveProperties`
 `JsonApplyPatch` in `manipulation-format-json` (both with change detection, startup path
 validation, and no-op-preserves-bytes behaviour).
 
+[#chain-links]
+=== Writing a link of a Chain
+
+A `Chain` (see the operator reference) applies an ordered sequence of payload-scope steps
+to one member; to the steps before and after the chain, the chain is one step. Chain links
+are ordinary payload-scope plugins — no special interface, no registration beyond the
+`PayloadTransformService` your plugin already is — but they are composed more densely than
+any other deployment, so the following rules are load-bearing:
+
+* **Return tree-carried payloads; let siblings reuse them.** A link whose output is a
+  tree-carried payload lets the next link read the tree without a re-encode or re-parse,
+  provided their codecs are tag-compatible (same codec class — `==`, never a string — and
+  same `schemaKey`). An incompatible link silently deopts to re-encode+parse: correct,
+  just slower. Reuse is an optimisation, never a correctness assumption — do not write
+  links whose behaviour depends on it.
+* **Reference-identity still means "no change".** If your link changed nothing, return the
+  payload it was passed, reference-identical. If every link does this, the chain hands the
+  original payload back to `ApplyTo` untouched and no bytes are spliced.
+* **Do not resolve plugins or clients at record time.** Resolution happens once, at
+  startup, in `configure`. A chain link that calls `pluginInstance` from `apply` defeats
+  the startup-only composition model (and fails: the per-invocation seam has no registry).
+* **Never build "half a chain" yourself.** A link cannot nest — a chain cannot nest a
+  chain, so a link cannot smuggle a sequence in. If your plugin needs a fixed sequence of
+  sibling transformations, ship the sequence itself as a plugin whose `configure` creates
+  the children (an inline `Chain`, or your own composite — mind your own cycle story and
+  close children in reverse dependency order, as `Chain` does).
+* **Failure case travels, attribution has your name and index.** Signal permanent vs
+  temporary with `PermanentTransformException` / `TemporaryTransformException` (or a
+  subclass) like everywhere else; the chain wraps your failure as
+  `chain step <k> ('<your plugin>') failed: …` preserving the case. Steps after you do not
+  run, and edits from steps before you are discarded. Links that may reject the payload
+  belong first in any configured sequence; links that mutate belong last.
+
+The zero-marshalling rule — tag comparison, encoded-at-most-once, reuse vs honest
+re-encode — is summarised in the package-info javadoc of the payload-scope package, which
+is the normative statement of how `read`/`write` behave on both paths. The essential
+operator-facing consequence: a well-formed codec-using plugin never pays for a
+re-encode it does not need, and never produces an incorrect payload either way.
+
 The zero-marshalling rule — tag comparison, encoded-at-most-once, reuse vs honest
 re-encode — is summarised in the package-info javadoc of the payload-scope package, which
 is the normative statement of how `read`/`write` behave on both paths. The essential
@@ -497,9 +538,10 @@ the record's failure, not the pipeline's.
 == Configuration surface and plugin names
 
 Plugin names resolve from the class's simple name, or its fully-qualified name — the
-simple name is what operators will type, so keep it unambiguous. Nested payload-scope
-steps in an `ApplyTo`'s `via:` resolve the same way, and must be payload-scope plugins;
-anything else fails startup.
+simple name is what operators will type, so keep it unambiguous. Payload-scope steps nested
+in an `ApplyTo`'s `via:` — including the links of a `Chain` and the chain itself — resolve
+the same way, and must be payload-scope plugins; anything else fails startup, as does a
+chain nested (transitively) in a chain.
 
 Configuration records are bound by the proxy's strict Jackson-YAML binder: unknown keys,
 unknown enum values and malformed durations fail startup. `@JsonProperty("name")` names the

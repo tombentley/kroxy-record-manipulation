@@ -300,8 +300,9 @@ clearing the value of a record that cannot be parsed.
 === ApplyTo
 
 Applies a payload-scope step to one record member inside an otherwise record-scope pipeline.
-Payload-scope plugins (currently the JSON plugins) are never addressed directly from
-`steps:`; they are nested in `ApplyTo`, one level deep.
+Payload-scope plugins (the JSON plugins, `Chain`) are never addressed directly from
+`steps:`; they are nested in `ApplyTo`, one level deep. To compose several payload-scope
+steps on the member, nest a `Chain` (see <<chain>>).
 
 [source,yaml]
 ----
@@ -325,7 +326,8 @@ Payload-scope plugins (currently the JSON plugins) are never addressed directly 
 * `via`: the nested plugin must be a payload-scope step; anything else is rejected at
   startup. `via.config` is bound against the nested plugin's config type at startup;
   absent means the plugin is configured with a null configuration.
-* Nesting is one level deep: a `via:` plugin cannot itself carry a `via:`.
+* Nesting is one level deep: a `via:` plugin cannot itself carry a `via:` (and a chain
+  cannot nest a chain either).
 * A nested step that returns its argument unchanged leaves the record untouched.
 * A nested step that fails permanently fails the record with a message naming the nested
   plugin and the member; under the `respond` policy the partition is answered with
@@ -335,6 +337,59 @@ Payload-scope plugins (currently the JSON plugins) are never addressed directly 
   the retriable `UNKNOWN_SERVER_ERROR`, an `OnError` step with `on: permanent` does **not**
   absorb the failure, and the `manipulation.errors{category}` metric counts it as
   `temporary`. Any other exception type from the nested step is permanent.
+
+[#chain]
+=== Chain
+
+A composite payload-scope step that applies a configured, ordered sequence of payload-scope
+plugins to the member. Used as the `via:` of an `ApplyTo` step when one member needs several
+payload transformations — redact, then patch, say:
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:                      # compose several payload-scope steps on one member
+      plugin: Chain
+      config:
+        steps:                # required: at least one step, applied in configured order
+          - plugin: JsonRemoveProperties
+            config: { remove: ["$.card.cvv"] }
+          - plugin: JsonApplyPatch
+            config:
+              patch:
+                - { op: replace, path: /card/token, value: "***" }
+----
+
+* `steps`: each entry names a payload-scope plugin and binds its configuration against that
+  plugin's config type at startup — the same binding rule as `via`. Anything that is not a
+  payload-scope step, or that fails to configure, fails startup with a message naming the
+  step's 1-based index and plugin.
+* The steps run in configured order, sequentially with respect to the member. Steps for
+  different members or records may run concurrently, as with any payload-scope step.
+* **Ordering matters.** The first failing step aborts the chain: steps after it do not run,
+  the member fails, and any edits earlier steps made are discarded with the member's failure.
+  Put steps that can reject the payload (validators) before steps that mutate it.
+* Failure case is preserved, exactly as for `via`: a step failing with a
+  `TemporaryTransformException` (or subclass) fails the member as temporary, anything else
+  fails it as permanent. The failure attribution is `chain step <k> ('<plugin>') failed: …` —
+  `<k>` is the step's 1-based index; when the chain is nested in `ApplyTo`, the message is
+  wrapped with the member name by the `ApplyTo` wrapper. An `OnError` step with `on:
+  permanent` does not absorb a temporary failure from a chain link, and under `respond` the
+  partition is answered with `UNKNOWN_SERVER_ERROR`.
+* A link returning a null stage, or completing with a null payload, fails the member as
+  permanent with the same chain-step attribution.
+* **A chain cannot nest inside a chain** — directly or transitively: configuring a chain from
+  within a chain's startup fails with an error. Flatten nested sequences into one `steps`
+  list.
+* The payload threads through the sequence as-is: a tree-carried payload written by one link
+  is read by the next without re-encoding, provided their codecs are tag-compatible (same
+  codec class, same schema key). A link reading with an incompatible codec re-encodes+parses —
+  correct, just slower. Links that return their argument unchanged keep the fast path; if no
+  link writes, the chain returns the member's payload reference-identical.
+* Steps are resolved and configured at startup only; no plugin resolution happens at record
+  time.
 
 === JsonRemoveProperties
 
@@ -611,7 +666,8 @@ binding) is rejected for, among other things:
   closed before startup fails);
 * a step whose plugin is unknown, fails to configure, or returns a null transform;
 * an `ApplyTo` step whose `via` plugin is not a payload-scope step (record-scope plugins cannot be
-  nested) or whose `via.plugin` is unknown;
+  nested) or whose `via.plugin` is unknown; a `Chain` step whose plugin is not a payload-scope step, whose
+  plugin is unknown, or that nests (transitively) a chain;
 * `headersWithKey(<name>)` targets that are empty, nested, or malformed; `recordMember`/`onAbsentMember` spellings
   other than the documented enums;
 * plugin-specific validation, e.g. `InjectHeader`'s missing `key`/`value` or unknown
