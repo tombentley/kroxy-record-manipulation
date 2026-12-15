@@ -252,6 +252,51 @@ unspecified; do not build back-pressure or batching decisions on it. The permitt
 subtypes of `StepOutcome` are fixed for the lifetime of an SPI major version. Behaviour
 the javadoc does not specify is unspecified on purpose, and may change without notice.
 
+[#record-context]
+== The record context (topic, partition, subject, headers)
+
+Both scopes expose where the record being processed is and on whose behalf it is being
+processed. At record scope these are `StageInput` accessors, always present in a managed
+pipeline; at payload scope they are `PayloadContext` default methods, present whenever the
+step is nested in a managed pipeline and absent out-of-band:
+
+[cols="1,1,1",options="header"]
+|===
+| Accessor | Record scope (`StageInput`) | Payload scope (`PayloadContext`)
+| `topic()` | `String topic()` — the topic name, already resolved for id-referenced topics; never null | `String topic()` — the same; null out-of-band
+| `partition()` | `int partition()` — the 0-based partition index, as carried by the message | `Integer partition()` — the same; null out-of-band (boxed so partition 0 is distinguishable from absent)
+| `subject()` | `io.kroxylicious.identity.Subject subject()` — the client on whose behalf the record is processed; never null | `io.kroxylicious.identity.Subject subject()` — the same; null out-of-band
+| `headers()` | via `resolved()` / `original()` | `List<HeaderView> headers()` — folded as of this step; empty out-of-band
+|===
+
+Semantics that are the same on both scopes:
+
+* *Direction-dependent subject.* INTO_CLUSTER, the subject is the producer the proxy is
+  speaking for; OUT_OF_CLUSTER, the consumer. Anonymous clients see an anonymous subject
+  (empty principals), never null. `Subject` is the stable kroxylicious identity model —
+  the non-deprecated record; `principals()` and the `uniquePrincipalOfType`/
+  `allPrincipalsOfType` helpers come with it. It is the one type in the payload-scope
+  contract that lives outside this project.
+* *Folded-as-of-this-step headers.* At payload scope, `headers()` presents the headers
+  as folded as of the position of the step that nested the payload step — the same view
+  `resolved()` presents at record scope: edits from steps before it are visible (including
+  headers added by an earlier `InjectHeader`-style step), edits from steps after it are
+  not. You never see the raw wire headers unless no earlier step touched them.
+* *`HeaderView`.* `headers()` yields `HeaderView(String name, ByteBuffer value)` — your
+  own small record from the payload-scope package, not a kroxylicious type. `name` is the
+  header's name (Kafka's "key"), never null; a null `value` is a null-valued header,
+  mirroring record scope. The value is a read-only view sharing memory with the record
+  block.
+* *Validity window.* The views, and the buffers inside them, are valid only until the
+  enclosing record's processing completes — the same window as `resolved()` and the wire
+  views. Do not retain them, do not mutate them, do not hand them to another thread.
+
+Out-of-band (tests, `PayloadContext.simple()`, embedding the seam outside a managed
+pipeline) the payload-scope accessors are absent on purpose: `topic()`, `partition()` and
+`subject()` return null and `headers()` returns the empty list. If your plugin needs the
+record context, drive it through a managed pipeline (or stub the accessors in tests) —
+the defaults are the deferral, not a promise to back-fill later.
+
 [#errors]
 == Errors and failure semantics
 

@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
+import io.kroxylicious.identity.Subject;
+
 import io.github.tombentley.kroxylicious.manipulation.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
@@ -119,6 +121,21 @@ class TestPluginsTest {
      * and {@code resolved()} throw unsupported.
      */
     private record FakeStageInput(StepOutcome pending) implements StageInput {
+
+        @Override
+        public String topic() {
+            return "test-topic";
+        }
+
+        @Override
+        public int partition() {
+            return 0;
+        }
+
+        @Override
+        public Subject subject() {
+            return Subject.anonymous();
+        }
 
         @Override
         public BatchView batch() {

@@ -31,13 +31,21 @@
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-records</artifactId>
         </dependency>
-        <!-- For PluginConfigurationException, thrown by configure() to fail startup fast.
-             Provided scope: compile-visible to plugins, supplied by the proxy at runtime,
-             and not exposed transitively to consumers. The payload-scope package stays free of
-             kroxylicious types regardless. -->
+        <!-- For PluginConfigurationException, thrown by configure() to fail startup fast (the
+             record-scope package). Provided scope: compile-visible to plugins, supplied by the proxy
+             at runtime, and not exposed transitively to consumers. -->
         <dependency>
             <groupId>io.kroxylicious</groupId>
             <artifactId>kroxylicious-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- For the Subject type exposed by StageInput#subject() and PayloadContext#subject().
+             Provided scope: compile-visible to plugins, supplied by the proxy at runtime,
+             deliberately NOT the deprecated io.kroxylicious.identity.Identity bridge —
+             Subject is the stable kroxylicious identity model. -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-identity-api</artifactId>
             <scope>provided</scope>
         </dependency>
         <dependency>

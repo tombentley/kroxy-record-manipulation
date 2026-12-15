@@ -6,6 +6,10 @@
 
 package io.github.tombentley.kroxylicious.manipulation.filter;
 
+import java.util.Objects;
+
+import io.kroxylicious.identity.Subject;
+
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
@@ -26,12 +30,33 @@ final class StageInputImpl implements StageInput {
     private final BatchView batch;
     private final RecordView original;
     private final StepOutcome pending;
+    private final String topic;
+    private final int partition;
+    private final Subject subject;
     private @Nullable ResolvedRecord resolved;
 
-    StageInputImpl(BatchView batch, RecordView original, StepOutcome pending) {
+    StageInputImpl(BatchView batch, RecordView original, StepOutcome pending, String topic, int partition, Subject subject) {
         this.batch = batch;
         this.original = original;
         this.pending = pending;
+        this.topic = Objects.requireNonNull(topic, "topic must not be null");
+        this.partition = partition;
+        this.subject = Objects.requireNonNull(subject, "subject must not be null");
+    }
+
+    @Override
+    public String topic() {
+        return topic;
+    }
+
+    @Override
+    public int partition() {
+        return partition;
+    }
+
+    @Override
+    public Subject subject() {
+        return subject;
     }
 
     @Override

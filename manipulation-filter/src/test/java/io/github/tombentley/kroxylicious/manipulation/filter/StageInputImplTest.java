@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.header.Header;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
@@ -28,6 +29,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@code resolved()}. Uses hand-built views; the engine integration is covered by {@code RecordFoldTest}.
  */
 class StageInputImplTest {
+
+    private static final String TOPIC = "test-topic";
+    private static final int PARTITION = 3;
+    private static final Subject SUBJECT = Subject.anonymous();
 
     private static RecordView fakeRecord() {
         return new RecordView() {
@@ -79,8 +84,17 @@ class StageInputImplTest {
     }
 
     @Test
+    void exposesTheTopicPartitionAndSubject() {
+        StageInputImpl input = new StageInputImpl(null, fakeRecord(), new StepEdit(RecordEdit.keep()), TOPIC, PARTITION, SUBJECT);
+
+        assertThat(input.topic()).isEqualTo(TOPIC);
+        assertThat(input.partition()).isEqualTo(PARTITION);
+        assertThat(input.subject()).isSameAs(SUBJECT);
+    }
+
+    @Test
     void resolvedMemoizesTheResolvedViewForTheStep() {
-        StageInputImpl input = new StageInputImpl(null, fakeRecord(), new StepEdit(RecordEdit.keep()));
+        StageInputImpl input = new StageInputImpl(null, fakeRecord(), new StepEdit(RecordEdit.keep()), TOPIC, PARTITION, SUBJECT);
 
         assertThat(input.resolved()).isSameAs(input.resolved());
     }
@@ -88,7 +102,7 @@ class StageInputImplTest {
     @Test
     void resolvedSeesEditsFromEarlierSteps() {
         ByteBuffer replacement = ByteBuffer.wrap("masked".getBytes(StandardCharsets.UTF_8));
-        StageInputImpl input = new StageInputImpl(null, fakeRecord(), new StepEdit(RecordEdit.value(replacement)));
+        StageInputImpl input = new StageInputImpl(null, fakeRecord(), new StepEdit(RecordEdit.value(replacement)), TOPIC, PARTITION, SUBJECT);
 
         ByteBuffer value = input.resolved().value();
         byte[] out = new byte[value.remaining()];
@@ -99,7 +113,7 @@ class StageInputImplTest {
     @Test
     void resolvedThrowsWhenThePendingOutcomeIsAFailure() {
         StepFailure failure = new StepFailure(new PermanentTransformException("boom"), 2, "some-plugin");
-        StageInputImpl input = new StageInputImpl(null, fakeRecord(), failure);
+        StageInputImpl input = new StageInputImpl(null, fakeRecord(), failure, TOPIC, PARTITION, SUBJECT);
 
         assertThatThrownBy(input::resolved)
                 .isInstanceOf(IllegalStateException.class)
@@ -109,7 +123,7 @@ class StageInputImplTest {
 
     @Test
     void resolvedThrowsWhenThePendingEditDropsTheRecord() {
-        StageInputImpl input = new StageInputImpl(null, fakeRecord(), new StepEdit(RecordEdit.drop()));
+        StageInputImpl input = new StageInputImpl(null, fakeRecord(), new StepEdit(RecordEdit.drop()), TOPIC, PARTITION, SUBJECT);
 
         assertThatThrownBy(input::resolved)
                 .isInstanceOf(IllegalStateException.class)
@@ -120,7 +134,7 @@ class StageInputImplTest {
     void batchAndOriginalAreTheViewsPassedAtConstruction() {
         BatchView batch = null;
         RecordView original = fakeRecord();
-        StageInputImpl input = new StageInputImpl(batch, original, new StepEdit(RecordEdit.keep()));
+        StageInputImpl input = new StageInputImpl(batch, original, new StepEdit(RecordEdit.keep()), TOPIC, PARTITION, SUBJECT);
 
         assertThat(input.batch()).isSameAs(batch);
         assertThat(input.original()).isSameAs(original);

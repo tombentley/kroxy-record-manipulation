@@ -15,13 +15,16 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
+import io.github.tombentley.kroxylicious.manipulation.payload.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
@@ -63,6 +66,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializatio
  *       temporary by throwing {@link PermanentTransformException} / {@link TemporaryTransformException} (or any
  *       subclass): the categorisation is preserved, wrapped for attribution (plugin and member named, the
  *       original as cause). Any other exception type is permanent.</li>
+ *   <li><b>Record context.</b> The nested step sees the topic, partition index and client subject of the record
+ *       it is working on, and the headers as folded as of this step — never the raw wire headers. They are
+ *       built fresh for each invocation ({@code PayloadContext.topic()/partition()/subject()/headers()}).</li>
  *   <li><b>Identity.</b> A payload-scope step that returns its argument unchanged leaves the record untouched;
  *       if nothing changes, this step emits an edit equivalent to {@code RecordEdit.keep()}.</li>
  * </ul>
@@ -176,7 +182,6 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         private final String viaPlugin;
         private final PayloadTransformService<Object> viaService;
         private final PayloadTransform via;
-        private final PayloadContext payloadContext = PayloadContext.simple();
 
         private ApplyToTransform(RecordMemberTarget target, Absent onAbsentMember, String viaPlugin,
                                  PayloadTransformService<Object> viaService, PayloadTransform via) {
@@ -198,18 +203,39 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                 return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
             }
             ResolvedRecord resolved = input.resolved();
+            PayloadContext payloadContext = recordContext(input, resolved);
             return switch (target.kind()) {
-                case KEY -> applyScalar(resolved, true);
-                case VALUE -> applyScalar(resolved, false);
-                case HEADERS_WITH_KEY -> applyHeader(resolved);
+                case KEY -> applyScalar(resolved, true, payloadContext);
+                case VALUE -> applyScalar(resolved, false, payloadContext);
+                case HEADERS_WITH_KEY -> applyHeader(resolved, payloadContext);
             };
+        }
+
+        /**
+         * Builds the per-invocation context for the nested payload-scope step: the topic, partition index and
+         * client subject of the record being processed, plus the headers as folded as of this step (the resolved
+         * view this bridge already resolved — never the raw wire headers). Built fresh per invocation; the
+         * underlying read/write behaviour is the stateless pass-through of {@link PayloadContext#simple()}.
+         */
+        private static PayloadContext recordContext(StageInput input, ResolvedRecord resolved) {
+            return new RecordContext(input.topic(), input.partition(), input.subject(), headerViews(resolved));
+        }
+
+        private static List<HeaderView> headerViews(ResolvedRecord resolved) {
+            Header[] headers = resolved.headers();
+            List<HeaderView> views = new ArrayList<>(headers.length);
+            for (Header header : headers) {
+                byte[] value = header.value();
+                views.add(new HeaderView(header.key(), value == null ? null : ByteBuffer.wrap(value).asReadOnlyBuffer()));
+            }
+            return List.copyOf(views);
         }
 
         private void close() {
             viaService.close(via);
         }
 
-        private CompletionStage<StepOutcome> applyScalar(ResolvedRecord resolved, boolean key) {
+        private CompletionStage<StepOutcome> applyScalar(ResolvedRecord resolved, boolean key, PayloadContext payloadContext) {
             ByteBuffer member = key ? resolved.key() : resolved.value();
             MemberKind kind = key ? MemberKind.KEY : MemberKind.VALUE;
             String what = key ? "key" : "value";
@@ -217,7 +243,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                 return onAbsentMemberOutcome(what, kind);
             }
             Payload in = Payload.ofBytes(member);
-            return viaCall(in, what).thenApply(out -> {
+            return viaCall(in, what, payloadContext).thenApply(out -> {
                 if (out == in) {
                     return new StepEdit(RecordEdit.keep());
                 }
@@ -229,7 +255,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             });
         }
 
-        private CompletionStage<StepOutcome> applyHeader(ResolvedRecord resolved) {
+        private CompletionStage<StepOutcome> applyHeader(ResolvedRecord resolved, PayloadContext payloadContext) {
             String name = Objects.requireNonNull(target.headerName());
             Header[] headers = resolved.headers();
             List<Integer> targets = new ArrayList<>();
@@ -262,7 +288,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                 // header values are non-null here (null-valued occurrences were filtered out)
                 Payload payload = Payload.ofBytes(ByteBuffer.wrap(headers[index].value()));
                 inputs.add(payload);
-                calls.add(viaCall(payload, what));
+                calls.add(viaCall(payload, what, payloadContext));
             }
             return CompletableFuture.allOf(calls.toArray(new CompletableFuture[0])).thenApply(ignored -> {
                 Header[] resultHeaders = headers.clone();
@@ -298,7 +324,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         }
 
         @edu.umd.cs.findbugs.annotations.SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null stages at runtime; fail with a legible message
-        private CompletionStage<Payload> viaCall(Payload member, String what) {
+        private CompletionStage<Payload> viaCall(Payload member, String what, PayloadContext payloadContext) {
             final CompletionStage<Payload> stage;
             try {
                 stage = via.apply(member, payloadContext);
@@ -333,6 +359,35 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                 return new TemporaryTransformException(message, cause);
             }
             return new PermanentTransformException(message, cause);
+        }
+
+        /**
+         * The per-invocation record context handed to the nested payload-scope step: the topic, partition
+         * index and client subject of the record being processed, and the headers as folded as of this step.
+         * Read/write delegate to the stateless pass-through of {@link PayloadContext#simple()}.
+         */
+        private record RecordContext(String topic, Integer partition, Subject subject,
+                                     List<HeaderView> headers)
+                implements PayloadContext {
+
+            private static final PayloadContext DELEGATE = PayloadContext.simple();
+
+            @Override
+            public List<HeaderView> headers() {
+                // the stored list is already an unmodifiable copy (built by headerViews); hand out another
+                // List.copyOf view so the internal representation never leaks
+                return List.copyOf(headers);
+            }
+
+            @Override
+            public <T> T read(Payload payload, PayloadCodec<T> codec) {
+                return DELEGATE.read(payload, codec);
+            }
+
+            @Override
+            public <T> Payload write(PayloadCodec<T> codec, T tree) {
+                return DELEGATE.write(codec, tree);
+            }
         }
     }
 }

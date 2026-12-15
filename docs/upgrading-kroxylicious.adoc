@@ -65,7 +65,7 @@ Compile (`main`) dependencies:
 | Module | Artifact(s) | Used for
 
 | `manipulation-records` | `kroxylicious-api` | The engine: it is built directly on Kroxylicious's vendored Kafka record model (`io.kroxylicious.kafka.common.record.internal.*`) and shared utilities. This module is where the coupling concentrates — see <<where-the-binding-lives>>.
-| `manipulation-spi` | `kroxylicious-api` (provided) | `PluginConfigurationException`, thrown from the public `RecordTransformService.configure` signature. Part of this project's published API. `provided` scope: the proxy supplies it at runtime, and it does not reach consumers transitively (it arrives via `manipulation-records`, which stays a normal dependency).
+| `manipulation-spi` | `kroxylicious-api` (provided), `kroxylicious-identity-api` (provided) | `PluginConfigurationException`, thrown from the public `RecordTransformService.configure` signature, and `io.kroxylicious.identity.Subject`, exposed by `StageInput.subject()` / `PayloadContext.subject()`. Part of this project's published API. `provided` scope: the proxy supplies them at runtime, and they do not reach consumers transitively (they arrive via `manipulation-records`, which stays a normal dependency, or via the BOM). The SPI deliberately references the stable `Subject`, not the deprecated `Identity` bridge.
 | `manipulation-filter` | `kroxylicious-api`, `kroxylicious-identity-api` | The proxy filter interfaces (`ProduceRequestFilter`, `FetchResponseFilter`, `ShareFetchResponseFilter`, `FilterFactory`, …), the plugin/config annotations, the generated message classes (`ProduceRequestData`, `FetchResponseData`, `ShareFetchResponseData`, `ProduceResponseData`, and `Errors`), `TopicNameMapping` for topic-id resolution, and the `Identity`/`Principal` types matched by the `clientSubject` predicate.
 | `manipulation-plugins`, `manipulation-format-json`, `manipulation-test-plugins` | `kroxylicious-api` | The plugin annotations (`@Plugin`, `@PluginImpl`, `@PluginImplConfig`).
 | `manipulation-sdk`, `manipulation-budget` | — | No direct Kroxylicious dependency. `manipulation-sdk` references no Kroxylicious types either (the `kroxylicious-api` on its compile classpath arrives transitively via `manipulation-spi` → `manipulation-records`).
@@ -154,7 +154,10 @@ when something there moves, the fix is mechanical and localized.
 `clientSubject` predicate, and they are deprecated for removal in 0.25.x; this project
 compiles against them with `@SuppressWarnings("removal")`. **Check this on every upgrade**:
 when the bridge is removed, the predicate needs to move to whatever replaces it, and that
-is a real change to `CompiledManipulation`/`RecordManipulation`, not a version bump.
+is a real change to `CompiledManipulation`/`RecordManipulation`, not a version bump. The
+plugin SPIs are insulated from this: they expose `io.kroxylicious.identity.Subject`, the
+stable identity model (`kroxylicious-identity-api`, `provided` scope), and the filter
+converts at the seam (`new Subject(identity.principals())`), so bridge removal⪲ moves only the predicate and the conversion, never the frozen SPI.
 
 [#where-the-binding-lives]
 == Where the binding lives, and why `manipulation-records` is the blast radius

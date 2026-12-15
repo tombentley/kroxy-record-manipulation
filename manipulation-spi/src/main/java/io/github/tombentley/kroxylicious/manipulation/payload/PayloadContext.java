@@ -6,6 +6,12 @@
 
 package io.github.tombentley.kroxylicious.manipulation.payload;
 
+import java.util.List;
+
+import io.kroxylicious.identity.Subject;
+
+import edu.umd.cs.findbugs.annotations.Nullable;
+
 /**
  * The seam a payload-scope transform uses to decode a record member's payload and to re-encode one, handed to
  * every invocation of {@link PayloadTransform#apply}.
@@ -13,6 +19,12 @@ package io.github.tombentley.kroxylicious.manipulation.payload;
  * <p>The implementation handed to a transform inside a managed pipeline may observe these calls — for example,
  * to count transcodes — and behaves exactly as specified here. {@link #simple()} provides the same behaviour
  * without observation, for tests and embeddings outside a pipeline.</p>
+ *
+ * <p>A managed pipeline also hands a transform the <em>record context</em> of the member it is working on —
+ * {@link #topic()}, {@link #partition()}, {@link #subject()} and {@link #headers()}. Out-of-band (tests, or
+ * through {@link #simple()}) those are absent: null, null, null and the empty list. Of these, only
+ * {@link #subject()} references a type outside this contract: {@code io.kroxylicious.identity.Subject}, the
+ * stable kroxylicious identity model, supplied by the proxy at run time.</p>
  */
 public interface PayloadContext {
 
@@ -43,9 +55,67 @@ public interface PayloadContext {
     <T> Payload write(PayloadCodec<T> codec, T tree);
 
     /**
+     * The topic of the partition the record being processed belongs to, or {@code null} when this context is
+     * consulted out-of-band — in tests, or through {@link #simple()} — where there is no enclosing record.
+     *
+     * <p>Inside a managed pipeline the value is the name of the topic the partition belongs to (already resolved
+     * for id-referenced topics); it is read-only and valid for the duration of the record's processing.</p>
+     *
+     * @return the topic name, or null out-of-band
+     */
+    @Nullable
+    default String topic() {
+        return null;
+    }
+
+    /**
+     * The 0-based index of the partition the record being processed belongs to, or {@code null} when this
+     * context is consulted out-of-band — in tests, or through {@link #simple()} — where there is no enclosing
+     * record.
+     *
+     * <p>Inside a managed pipeline the value is the partition's index within the topic, exactly as carried by
+     * the message. Boxed so that "absent out-of-band" is distinguishable from partition {@code 0}.</p>
+     *
+     * @return the partition index, or null out-of-band
+     */
+    @Nullable
+    default Integer partition() {
+        return null;
+    }
+
+    /**
+     * The subject of the client on whose behalf the record is being processed, or {@code null} when this context
+     * is consulted out-of-band — in tests, or through {@link #simple()} — where there is no enclosing record.
+     *
+     * <p>Which client this is depends on the direction of the flow the step runs in: INTO_CLUSTER, the subject of
+     * the producer the proxy is speaking for; OUT_OF_CLUSTER, the subject of the consumer. Anonymous clients see
+     * an anonymous subject (empty principals), never null. The value is read-only.</p>
+     *
+     * @return the client subject, or null out-of-band
+     */
+    @Nullable
+    default Subject subject() {
+        return null;
+    }
+
+    /**
+     * The record's headers, as folded as of this step — the same view {@code StageInput.resolved()} presents at
+     * record scope: edits from steps before this one are visible, edits from steps after it are not. A
+     * null-valued header appears with a null {@link HeaderView#value()}. The list and the views' buffers are
+     * valid only until the enclosing record's processing completes.
+     *
+     * @return the folded headers (never null; empty out-of-band, in tests or through {@link #simple()})
+     */
+    default List<HeaderView> headers() {
+        return List.of();
+    }
+
+    /**
      * Returns a minimal payload context: {@link #read} behaves as {@link Payload#as(PayloadCodec)} and
      * {@link #write} creates tree-carried payloads. No metrics, no other observation. Intended for tests and
-     * for embedding the payload seam outside a managed pipeline.
+     * for embedding the payload seam outside a managed pipeline. The record context accessors
+     * ({@link #topic()}, {@link #partition()}, {@link #subject()}, {@link #headers()}) are absent here: they
+     * return null / null / null / the empty list.
      * @return a stateless context
      */
     static PayloadContext simple() {

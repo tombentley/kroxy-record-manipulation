@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.compress.Compression;
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.header.internals.RecordHeader;
@@ -54,6 +55,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class RecordFoldTest {
 
+    private static final String TOPIC = "test-topic";
+    private static final int PARTITION = 7;
+    private static final Subject SUBJECT = Subject.anonymous();
+
     private static final Executor INLINE = Runnable::run;
     private static final Direction INTO_CLUSTER = Direction.INTO_CLUSTER;
     private static final Direction OUT_OF_CLUSTER = Direction.OUT_OF_CLUSTER;
@@ -84,7 +89,8 @@ class RecordFoldTest {
                 .build();
         ByteBufferOutputStream out = newBuffer();
         CompletionStage<MemoryRecords> stage = RecordFrames.of(input)
-                .applyAsync(BatchTransform.keep(), RecordFold.create(steps, direction, INLINE, recordsMeter(), defaultPolicy, reporter), out, options);
+                .applyAsync(BatchTransform.keep(), RecordFold.create(steps, direction, INLINE, recordsMeter(), defaultPolicy, reporter, TOPIC, PARTITION, SUBJECT), out,
+                        options);
         try {
             return stage.toCompletableFuture().join();
         }
@@ -361,7 +367,7 @@ class RecordFoldTest {
         ByteBufferOutputStream out = newBuffer();
         CompletionStage<MemoryRecords> stage = RecordFrames.of(oneRecordBatch())
                 .applyAsync(BatchTransform.keep(), RecordFold.create(List.of(latency, after), OUT_OF_CLUSTER, INLINE, recordsMeter(), FAIL, (failure, policy) -> {
-                }), out, options);
+                }, TOPIC, PARTITION, SUBJECT), out, options);
 
         // the latency step holds its stage open; the record must not advance to the next step
         assertThat(stage.toCompletableFuture().isDone()).isFalse();

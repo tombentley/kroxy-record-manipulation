@@ -32,6 +32,14 @@
  *       return an incoming {@code StepFailure} unchanged. A step may not assume it runs in any particular
  *       flow (produce, fetch) and must not infer one; whether a drop edit is permitted is decided by the
  *       flow, not by the step.</li>
+ *   <li><b>The record context.</b> {@code StageInput.topic()}, {@code StageInput.partition()} and
+ *       {@code StageInput.subject()} say where the record is and on whose behalf it is being processed:
+ *       the topic name (already resolved for id-referenced topics), the 0-based partition index as carried
+ *       by the message, and the client subject — INTO_CLUSTER, the producer the proxy is speaking for;
+ *       OUT_OF_CLUSTER, the consumer. Anonymous clients see an anonymous subject (empty principals), never
+ *       null. In a managed pipeline these values are always known. The subject type,
+ *       {@code io.kroxylicious.identity.Subject}, is the stable kroxylicious identity model — the one type
+ *       outside this project referenced by the record- and payload-scope contracts.</li>
  *   <li><b>Views.</b> The batch view, the wire record view, and everything obtained from
  *       {@code StageInput.resolved()} are valid only for the duration of the step invocation. Do not retain
  *       them, do not mutate them, do not hand them to another thread.</li>

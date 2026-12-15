@@ -13,6 +13,7 @@ import java.util.concurrent.CompletionStage;
 
 import org.junit.jupiter.api.Test;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.kafka.common.record.TimestampType;
@@ -173,6 +174,21 @@ class InjectHeaderTest {
     private static StageInput input(StepOutcome pending, Header[] originalHeaders) {
         RecordView original = record(originalHeaders);
         return new StageInput() {
+            @Override
+            public String topic() {
+                return "test-topic";
+            }
+
+            @Override
+            public int partition() {
+                return 0;
+            }
+
+            @Override
+            public Subject subject() {
+                return Subject.anonymous();
+            }
+
             @Override
             public BatchView batch() {
                 return BATCH;

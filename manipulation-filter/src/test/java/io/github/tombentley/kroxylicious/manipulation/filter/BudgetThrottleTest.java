@@ -15,6 +15,7 @@ import java.util.concurrent.Executor;
 
 import org.junit.jupiter.api.Test;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.message.ProduceRequestData;
 import io.kroxylicious.kafka.common.message.RequestHeaderData;
@@ -174,7 +175,7 @@ class BudgetThrottleTest {
         // the estimate for one message with the shared defaults (4.0 / 2.0); the probe must carry the same
         // record content as the messages the tests send
         var probe = records("payload");
-        var items = List.of(new PartitionWorkItem(TOPIC, 0, probe, List.of(), r -> {
+        var items = List.of(new PartitionWorkItem(TOPIC, 0, Subject.anonymous(), probe, List.of(), r -> {
         }, c -> {
         }));
         long charge = MessageCharge.of(items, ResourceControl.DEFAULT_COMPRESSION_RATIO,

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.compress.Compression;
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.header.internals.RecordHeader;
@@ -44,6 +45,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class InjectHeaderFoldTest {
 
+    private static final String TOPIC = "test-topic";
+    private static final int PARTITION = 0;
+    private static final Subject SUBJECT = Subject.anonymous();
+
     private static final Direction INTO_CLUSTER = Direction.INTO_CLUSTER;
     private static final ErrorPolicy FAIL = new ErrorPolicy(ErrorPolicy.Policy.FAIL);
 
@@ -66,7 +71,7 @@ class InjectHeaderFoldTest {
         ByteBufferOutputStream out = new ByteBufferOutputStream(256);
         return RecordFrames.of(input)
                 .applyAsync(BatchTransform.keep(), RecordFold.create(steps, INTO_CLUSTER, Runnable::run, recordsMeter(), FAIL, (failure, policy) -> {
-                }), out, options)
+                }, TOPIC, PARTITION, SUBJECT), out, options)
                 .toCompletableFuture().join();
     }
 

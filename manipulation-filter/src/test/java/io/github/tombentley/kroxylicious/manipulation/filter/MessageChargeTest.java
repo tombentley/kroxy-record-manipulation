@@ -10,6 +10,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.compress.Compression;
 import io.kroxylicious.kafka.common.record.internal.MemoryRecords;
 import io.kroxylicious.kafka.common.record.internal.SimpleRecord;
@@ -98,7 +99,7 @@ class MessageChargeTest {
     }
 
     private static List<PartitionWorkItem> workItems(MemoryRecords records) {
-        return List.of(new PartitionWorkItem(TOPIC, 0, records, List.of(), r -> {
+        return List.of(new PartitionWorkItem(TOPIC, 0, Subject.anonymous(), records, List.of(), r -> {
         }, c -> {
         }));
     }

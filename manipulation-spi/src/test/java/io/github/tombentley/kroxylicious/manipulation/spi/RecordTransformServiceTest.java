@@ -13,6 +13,7 @@ import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
@@ -109,6 +110,21 @@ class RecordTransformServiceTest {
 
     private static StageInput stubInput(StepOutcome pending) {
         return new StageInput() {
+            @Override
+            public String topic() {
+                return "test-topic";
+            }
+
+            @Override
+            public int partition() {
+                return 0;
+            }
+
+            @Override
+            public Subject subject() {
+                return Subject.anonymous();
+            }
+
             @Override
             public BatchView batch() {
                 throw new UnsupportedOperationException("not needed by this test");

@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import io.micrometer.core.instrument.Counter;
 
 import io.kroxylicious.identity.Identity;
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.Uuid;
 import io.kroxylicious.kafka.common.message.FetchResponseData;
 import io.kroxylicious.kafka.common.message.ProduceRequestData;
@@ -145,7 +146,7 @@ public final class RecordManipulationFilter implements
                 .toList();
         return topicNames(context, idsToResolve).thenCompose(topicNameMapping -> {
             String clusterName = context.getVirtualClusterName();
-            Identity subject = authenticatedSubject(context);
+            Subject subject = authenticatedSubject(context);
             List<PartitionWorkItem> workItems = new ArrayList<>();
             for (var topicData : request.topicData()) {
                 String topicName = resolveTopicName(topicData.name(), topicData.topicId(), topicNameMapping,
@@ -163,7 +164,7 @@ public final class RecordManipulationFilter implements
                         // error/empty partitions carry no records; never inspect them
                         continue;
                     }
-                    workItems.add(new PartitionWorkItem(topicName, partitionData.index(), records, matching,
+                    workItems.add(new PartitionWorkItem(topicName, partitionData.index(), subject, records, matching,
                             partitionData::setRecords,
                             // the produce path never error-codes partitions; a failure short-circuits the whole request
                             errorCode -> {
@@ -214,7 +215,7 @@ public final class RecordManipulationFilter implements
                 .toList();
         return topicNames(context, idsToResolve).thenCompose(topicNameMapping -> {
             String clusterName = context.getVirtualClusterName();
-            Identity subject = authenticatedSubject(context);
+            Subject subject = authenticatedSubject(context);
             List<PartitionWorkItem> workItems = new ArrayList<>();
             for (var topicData : response.responses()) {
                 String topicName = resolveTopicName(topicData.topic(), topicData.topicId(), topicNameMapping,
@@ -232,7 +233,7 @@ public final class RecordManipulationFilter implements
                         // partitions carrying an error carry no records; never inspect them
                         continue;
                     }
-                    workItems.add(new PartitionWorkItem(topicName, partitionData.partitionIndex(), records, matching,
+                    workItems.add(new PartitionWorkItem(topicName, partitionData.partitionIndex(), subject, records, matching,
                             partitionData::setRecords,
                             errorCode -> {
                                 partitionData.setRecords(null);
@@ -268,7 +269,7 @@ public final class RecordManipulationFilter implements
                 .toList();
         return topicNames(context, idsToResolve).thenCompose(topicNameMapping -> {
             String clusterName = context.getVirtualClusterName();
-            Identity subject = authenticatedSubject(context);
+            Subject subject = authenticatedSubject(context);
             List<PartitionWorkItem> workItems = new ArrayList<>();
             for (var topicData : response.responses()) {
                 String topicName = resolveTopicName(null, topicData.topicId(), topicNameMapping,
@@ -286,7 +287,7 @@ public final class RecordManipulationFilter implements
                         // partitions carrying an error carry no records; never inspect them
                         continue;
                     }
-                    workItems.add(new PartitionWorkItem(topicName, partitionData.partitionIndex(), records, matching,
+                    workItems.add(new PartitionWorkItem(topicName, partitionData.partitionIndex(), subject, records, matching,
                             partitionData::setRecords,
                             errorCode -> {
                                 partitionData.setRecords(null);
@@ -563,7 +564,8 @@ public final class RecordManipulationFilter implements
                     .addKeyValue("plugin", failure.pluginName())
                     .log("Manipulation failed; the configured onError policy was applied to the record");
         };
-        return RecordFold.create(pipeline, direction, executor, recordsMeter, defaultPolicy, reporter);
+        return RecordFold.create(pipeline, direction, executor, recordsMeter, defaultPolicy, reporter,
+                topicName, partitionIndex, workItem.subject());
     }
 
     private static @Nullable String mappedName(@Nullable String name,
@@ -613,9 +615,20 @@ public final class RecordManipulationFilter implements
         return topicId != null && !Uuid.ZERO_UUID.equals(topicId);
     }
 
+    /**
+     * Resolves the client subject once per message, converting the proxy's (deprecated) subject to the stable
+     * {@link Subject} the plugin SPI exposes. The conversion is written against the {@link Identity} bridge, so
+     * it survives the proxy returning either concrete Subject type unchanged.
+     */
     @SuppressWarnings("removal") // FilterContext#authenticatedSubject returns the deprecated Subject; it implements Identity
-    private static Identity authenticatedSubject(FilterContext context) {
-        return context.authenticatedSubject();
+    private static Subject authenticatedSubject(FilterContext context) {
+        return asSubject(context.authenticatedSubject());
+    }
+
+    private static Subject asSubject(Identity identity) {
+        // every Identity is a Subject already or carries the same principals; either way the record is a lossless,
+        // defensive re-wrap (the set is referenced, not copied)
+        return identity instanceof Subject subject ? subject : new Subject(identity.principals());
     }
 
     private static String topicNames(ProduceRequestData request, TopicNameMapping topicNameMapping) {

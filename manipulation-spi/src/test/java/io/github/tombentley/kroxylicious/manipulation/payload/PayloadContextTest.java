@@ -51,6 +51,56 @@ class PayloadContextTest {
     }
 
     @Test
+    void recordContextAccessorsAreAbsentOutOfBand() {
+        assertThat(context.topic()).isNull();
+        assertThat(context.partition()).isNull();
+        assertThat(context.subject()).isNull();
+        assertThat(context.headers()).isEmpty();
+    }
+
+    @Test
+    void aContextMaySupplyRecordContextWithoutChangingReadWrite() {
+        PayloadContext withContext = new PayloadContext() {
+            @Override
+            public <T> T read(Payload payload, PayloadCodec<T> codec) {
+                return payload.as(codec);
+            }
+
+            @Override
+            public <T> Payload write(PayloadCodec<T> codec, T tree) {
+                return Payload.tree(codec, tree);
+            }
+
+            @Override
+            public String topic() {
+                return "orders";
+            }
+
+            @Override
+            public Integer partition() {
+                return 7;
+            }
+
+            @Override
+            public io.kroxylicious.identity.Subject subject() {
+                return io.kroxylicious.identity.Subject.anonymous();
+            }
+
+            @Override
+            public java.util.List<HeaderView> headers() {
+                return java.util.List.of(new HeaderView("wire", ByteBuffer.wrap("orig".getBytes(StandardCharsets.UTF_8))));
+            }
+        };
+
+        assertThat(withContext.topic()).isEqualTo("orders");
+        assertThat(withContext.partition()).isEqualTo(7);
+        assertThat(withContext.subject().isAnonymous()).isTrue();
+        assertThat(withContext.headers()).extracting(HeaderView::name).containsExactly("wire");
+        Payload payload = withContext.write(codec, "hello");
+        assertThat(withContext.read(payload, codec)).isSameAs("hello");
+    }
+
+    @Test
     void readRejectsNullArguments() {
         Payload payload = context.write(codec, "hello");
         assertThatThrownBy(() -> context.read(null, codec)).isInstanceOf(NullPointerException.class);

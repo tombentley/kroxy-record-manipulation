@@ -16,6 +16,7 @@ import java.util.concurrent.CompletionStage;
 
 import org.junit.jupiter.api.Test;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
@@ -54,6 +55,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * end-to-end path through the filter is covered by {@code ApplyToBridgeFilterTest}.
  */
 class ApplyToTest {
+
+    private static final String TOPIC = "test-topic";
+    private static final int PARTITION = 5;
+    private static final Subject SUBJECT = Subject.anonymous();
 
     private static final ApplyToConfig VALUE_UPPERCASE = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
             new Via("UpperCasePayload", new UpperCasePayload.Config()));
@@ -150,7 +155,7 @@ class ApplyToTest {
     }
 
     private static StageInputImpl input(RecordView record, StepOutcome pending) {
-        return new StageInputImpl(null, record, pending);
+        return new StageInputImpl(null, record, pending, TOPIC, PARTITION, SUBJECT);
     }
 
     private static StepEdit keep() {

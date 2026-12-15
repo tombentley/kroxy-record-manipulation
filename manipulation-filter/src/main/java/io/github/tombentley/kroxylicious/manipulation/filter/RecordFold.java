@@ -16,12 +16,15 @@ import java.util.concurrent.Executor;
 
 import io.micrometer.core.instrument.Counter;
 
+import io.kroxylicious.identity.Subject;
+
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
@@ -102,6 +105,12 @@ final class RecordFold {
      * @param defaultPolicy the filter-wide error policy, used for failures whose attribution does not index
      *                      the pipeline (never null)
      * @param reporter notified when the terminal policy absorbs a surviving failure (never null)
+     * @param topicName the resolved name of the topic the partition belongs to; visible to steps as
+     *                  {@link StageInput#topic()} (never null)
+     * @param partitionIndex the partition's index within the topic, exactly as carried by the message;
+     *                       visible to steps as {@link StageInput#partition()}
+     * @param subject the subject of the client on whose behalf the records are being processed;
+     *                visible to steps as {@link StageInput#subject()} (never null; anonymous for anonymous clients)
      * @return the engine transform (never null)
      */
     static io.github.tombentley.kroxylicious.manipulation.records.RecordTransform create(List<ConfiguredStep> steps,
@@ -109,20 +118,26 @@ final class RecordFold {
                                                                                          Executor executor,
                                                                                          Counter recordsMeter,
                                                                                          ErrorPolicy defaultPolicy,
-                                                                                         FailureReporter reporter) {
+                                                                                         FailureReporter reporter,
+                                                                                         String topicName,
+                                                                                         int partitionIndex,
+                                                                                         Subject subject) {
         List<ConfiguredStep> pipeline = List.copyOf(steps);
         Objects.requireNonNull(direction, "direction must not be null");
         Objects.requireNonNull(executor, "executor must not be null");
         Objects.requireNonNull(recordsMeter, "recordsMeter must not be null");
         Objects.requireNonNull(defaultPolicy, "defaultPolicy must not be null");
         Objects.requireNonNull(reporter, "reporter must not be null");
+        Objects.requireNonNull(topicName, "topicName must not be null");
+        Objects.requireNonNull(subject, "subject must not be null");
 
         return (batch, record) -> {
             recordsMeter.increment();
             if (pipeline.isEmpty()) {
                 return CompletableFuture.completedFuture(RecordEdit.keep());
             }
-            return new Fold(pipeline, direction, executor, batch, record, defaultPolicy, reporter).run();
+            return new Fold(pipeline, direction, executor, batch, record, defaultPolicy, reporter,
+                    topicName, partitionIndex, subject).run();
         };
     }
 
@@ -135,13 +150,17 @@ final class RecordFold {
         private final RecordView record;
         private final ErrorPolicy defaultPolicy;
         private final FailureReporter reporter;
+        private final String topicName;
+        private final int partitionIndex;
+        private final Subject subject;
         private final CompletableFuture<RecordEdit> result = new CompletableFuture<>();
 
         private RecordEdit editAcc = RecordEdit.keep();
         private @Nullable StepFailure failure = null;
 
         private Fold(List<ConfiguredStep> steps, Direction direction, Executor executor, BatchView batch, RecordView record,
-                     ErrorPolicy defaultPolicy, FailureReporter reporter) {
+                     ErrorPolicy defaultPolicy, FailureReporter reporter,
+                     String topicName, int partitionIndex, Subject subject) {
             this.steps = steps;
             this.direction = direction;
             this.executor = executor;
@@ -149,6 +168,9 @@ final class RecordFold {
             this.record = record;
             this.defaultPolicy = defaultPolicy;
             this.reporter = reporter;
+            this.topicName = topicName;
+            this.partitionIndex = partitionIndex;
+            this.subject = subject;
         }
 
         private CompletionStage<RecordEdit> run() {
@@ -166,7 +188,7 @@ final class RecordFold {
                 return;
             }
             ConfiguredStep step = steps.get(index);
-            StageInputImpl input = new StageInputImpl(batch, record, pending());
+            StageInputImpl input = new StageInputImpl(batch, record, pending(), topicName, partitionIndex, subject);
             StepOutcome immediate = null;
             CompletionStage<StepOutcome> stage;
             try {

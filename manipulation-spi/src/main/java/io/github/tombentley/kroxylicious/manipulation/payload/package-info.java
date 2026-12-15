@@ -45,10 +45,22 @@
  *   <li><b>Byte-oriented steps</b> (compression, HMAC, base64) call {@code member.bytes()}, do their work on
  *       the bytes, and return {@code Payload.ofBytes(...)}. They never trigger an encode they did not ask
  *       for, and a carried tree is encoded at most once for them.</li>
+ *   <li><b>The record context.</b> A step nested in a managed pipeline sees where the record it is working on
+ *       is and on whose behalf it is being processed: {@link io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext#topic()},
+ *       {@link io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext#partition()},
+ *       {@link io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext#subject()} and
+ *       {@link io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext#headers()}. Headers are the
+ *       headers as folded as of this step — the same view {@code StageInput.resolved()} presents at record scope —
+ *       handed out as {@link io.github.tombentley.kroxylicious.manipulation.payload.HeaderView} records (the name
+ *       never null; a null buffer value is a null-valued header). Out-of-band — tests, or
+ *       {@link io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext#simple()} — the accessors are
+ *       absent: null, null, null and the empty list. Of these, only {@code subject()} references a type outside
+ *       this contract: {@code io.kroxylicious.identity.Subject}, the stable kroxylicious identity model, supplied
+ *       by the proxy at run time.</li>
  *   <li><b>Validity window.</b> The payload, its buffers, and every tree handed out by {@code read} are valid
  *       only until the enclosing record's processing completes: never retain them, never hand them to another
  *       thread, never mutate a wire-derived buffer's content. For wire-backed payloads, buffers share memory
- *       with the record block.</li>
+ *       with the record block. The record context's headers share memory with the record block the same way.</li>
  *   <li><b>Trees are shared and mutable.</b> In-place edit of the tree is the efficient fold. A tree passed
  *       to {@code context.write} is treated as owned by the payload from that point on; do not mutate it
  *       afterwards.</li>
