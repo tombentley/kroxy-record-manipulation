@@ -38,4 +38,4 @@ filterDefinitions:
               - plugin: SchemaRegistryEnforce
                 config:
                   service: registry
-                  members: [value]
+                  recordMembers: [recordValue]

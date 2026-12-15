@@ -22,17 +22,20 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
 /**
  * Named service factory for the schema registry client shared by the enforcement plugin's instances.
  *
+ * <p>Works with Confluent ccompat-compatible registries, including Apicurio (e.g. pointing {@code url} at
+ * Apicurio's ccompat base, such as {@code https://host/apis/ccompat/v7}; the base path is preserved).</p>
+ *
  * <p>Configuration:</p>
  * <pre>{@code
  * services:
  *   - name: registry
  *     type: SchemaRegistryClientFactory
  *     config:
- *       url: https://kafka-schema-registry.example.com   # required, http or https
+ *       url: https://kafka-schema-registry.example.com   # required, http or https; a base path is preserved
  *       basicAuthUserInfo: "key:secret"                  # optional; HTTP Basic credentials (e.g. Confluent Cloud key and secret)
- *       requestTimeoutMs: 2000                           # optional; per-request timeout (default 2000)
+ *       requestTimeout: 2s                               # optional; per-request timeout (default 2s)
  *       maxCacheEntries: 1024                            # optional; bounds the schema cache (default 1024)
- *       negativeCacheTtlMs: 30000                        # optional; how long "schema id unknown" is cached (default 30000; 0 disables)
+ *       negativeCacheTtl: 30s                            # optional; how long "schema id unknown" is cached (default 30s; 0s disables)
  * }</pre>
  *
  * <p>Custom TLS trust stores are not a configuration surface; use the proxy's JVM SSL configuration
@@ -41,9 +44,9 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
 @Plugin(configType = SchemaRegistryClientFactory.Config.class)
 public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaRegistryClientFactory.Config, SchemaRegistryClient> {
 
-    private static final long DEFAULT_REQUEST_TIMEOUT_MS = 2000;
+    private static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(2);
     private static final int DEFAULT_MAX_CACHE_ENTRIES = 1024;
-    private static final long DEFAULT_NEGATIVE_CACHE_TTL_MS = 30_000;
+    private static final Duration DEFAULT_NEGATIVE_CACHE_TTL = Duration.ofSeconds(30);
 
     /**
      * Creates the factory.
@@ -54,17 +57,19 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
 
     /**
      * Configuration for the service.
-     * @param url the base URL of the registry, e.g. {@code https://kafka-schema-registry.example.com} (required)
+     * @param url the base URL of the registry, e.g. {@code https://kafka-schema-registry.example.com} (required);
+     *        a base path is preserved (e.g. {@code https://host/apis/ccompat/v7}); a query string, fragment or
+     *        userinfo are rejected
      * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}
-     * @param requestTimeoutMs optional per-request timeout in milliseconds (default 2000)
+     * @param requestTimeout optional per-request timeout (default 2s); spellings like {@code 2s}, {@code 500ms}
      * @param maxCacheEntries optional maximum number of cached schemas, evicting least-recently-used first (default 1024)
-     * @param negativeCacheTtlMs optional milliseconds to cache "schema id not registered" responses (default 30000; 0 disables)
+     * @param negativeCacheTtl optional duration to cache "schema id not registered" responses (default 30s; 0s disables)
      */
     public record Config(@JsonProperty String url,
                          @JsonProperty String basicAuthUserInfo,
-                         @JsonProperty Long requestTimeoutMs,
+                         @JsonProperty Duration requestTimeout,
                          @JsonProperty Integer maxCacheEntries,
-                         @JsonProperty Long negativeCacheTtlMs) {}
+                         @JsonProperty Duration negativeCacheTtl) {}
 
     @Override
     public SchemaRegistryClient create(Config config) {
@@ -73,20 +78,28 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
         if (config.basicAuthUserInfo() != null && config.basicAuthUserInfo().isBlank()) {
             throw new PluginConfigurationException("basicAuthUserInfo must not be blank; use \"user:password\"");
         }
-        long requestTimeoutMs = config.requestTimeoutMs() == null ? DEFAULT_REQUEST_TIMEOUT_MS : config.requestTimeoutMs();
-        if (requestTimeoutMs <= 0) {
-            throw new PluginConfigurationException("requestTimeoutMs must be positive, e.g. 2000");
+        Duration requestTimeout = config.requestTimeout() == null ? DEFAULT_REQUEST_TIMEOUT : config.requestTimeout();
+        if (requestTimeout.isZero() || requestTimeout.isNegative()) {
+            throw new PluginConfigurationException("requestTimeout must be positive, e.g. 2s");
         }
+        rejectSubMillisecondPrecision(requestTimeout, "requestTimeout");
         int maxCacheEntries = config.maxCacheEntries() == null ? DEFAULT_MAX_CACHE_ENTRIES : config.maxCacheEntries();
         if (maxCacheEntries < 1) {
             throw new PluginConfigurationException("maxCacheEntries must be at least 1");
         }
-        long negativeCacheTtlMs = config.negativeCacheTtlMs() == null ? DEFAULT_NEGATIVE_CACHE_TTL_MS : config.negativeCacheTtlMs();
-        if (negativeCacheTtlMs < 0) {
-            throw new PluginConfigurationException("negativeCacheTtlMs must be zero (disabled) or positive");
+        Duration negativeCacheTtl = config.negativeCacheTtl() == null ? DEFAULT_NEGATIVE_CACHE_TTL : config.negativeCacheTtl();
+        if (negativeCacheTtl.isNegative()) {
+            throw new PluginConfigurationException("negativeCacheTtl must be zero (disabled) or positive");
         }
-        return new SchemaRegistryClient(uri, config.basicAuthUserInfo(), Duration.ofMillis(requestTimeoutMs),
-                maxCacheEntries, negativeCacheTtlMs);
+        rejectSubMillisecondPrecision(negativeCacheTtl, "negativeCacheTtl");
+        return new SchemaRegistryClient(uri, config.basicAuthUserInfo(), requestTimeout, maxCacheEntries, negativeCacheTtl);
+    }
+
+    private static void rejectSubMillisecondPrecision(Duration duration, String key) {
+        if (duration.toNanos() % 1_000_000 != 0) {
+            throw new PluginConfigurationException(
+                    key + " has sub-millisecond precision (" + duration + "); the registry client works in whole milliseconds");
+        }
     }
 
     private static URI parseUrl(String url) {
@@ -106,6 +119,14 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
         }
         if (uri.getHost() == null) {
             throw new PluginConfigurationException("url must have a host, got: " + url);
+        }
+        if (uri.getUserInfo() != null) {
+            throw new PluginConfigurationException(
+                    "url must not carry userinfo; use basicAuthUserInfo instead, got: " + url);
+        }
+        if (uri.getQuery() != null || uri.getFragment() != null) {
+            throw new PluginConfigurationException(
+                    "url must not carry a query string or fragment, got: " + url);
         }
         return uri;
     }

@@ -470,20 +470,20 @@ services:
   - name: registry
     type: SchemaRegistryClientFactory
     config:
-      url: https://kafka-schema-registry.example.com   # required, http or https
+      url: https://kafka-schema-registry.example.com   # required, http or https; a base path is preserved (e.g. Apicurio's /apis/ccompat/v7)
       basicAuthUserInfo: "key:secret"                  # optional; HTTP Basic (e.g. Confluent Cloud key:secret)
-      requestTimeoutMs: 2000                           # optional (default 2000)
+      requestTimeout: 2s                               # optional (default 2s)
       maxCacheEntries: 1024                            # optional; LRU bound on cached schemas (default 1024)
-      negativeCacheTtlMs: 30000                        # optional; cache "id not registered" (default 30000; 0 disables)
+      negativeCacheTtl: 30s                            # optional; cache "id not registered" (default 30s; 0s disables)
 manipulations:
   - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
     then:
       steps:
         - plugin: SchemaRegistryEnforce
           config:
-            service: registry          # required; name of the named service above
-            members: [value]           # optional; subset of [key, value] (default [value])
-            absent: skip               # optional; skip (default) | fail
+            service: registry              # required; name of the named service above
+            recordMembers: [recordValue]   # optional; subset of [recordKey, recordValue] (default [recordValue])
+            onAbsentMember: skip           # optional; skip (default) | fail
 ----
 
 * What is checked, per configured member: the member carries the Confluent wire framing (one
@@ -494,19 +494,22 @@ manipulations:
 * Schemas are fetched once per id and cached for the life of the service; validators are
   compiled at fetch time, never per record. Fetched schemas are immutable in the registry and
   cached without a TTL, bounded by `maxCacheEntries`. `"schema id not registered"` responses
-  are cached for `negativeCacheTtlMs` so records referencing an unknown id do not hit the
+  are cached for `negativeCacheTtl` so records referencing an unknown id do not hit the
   registry once per record. Errors other than 404 are never cached.
+* The `url` may carry a base path — requests go to `<url>/schemas/ids/{id}` — which is how
+  Apicurio's ccompat endpoint is used (e.g. `url: https://host:8080/apis/ccompat/v7`).
+  A query string, fragment or userinfo in `url` are rejected at startup.
 * The step never rewrites the record; on success it keeps it unchanged.
 * Failure categories: missing framing, non-conformance, an id the registry does not know, an
-  unsupported schema type (e.g. `PROTOBUF`), and `absent: fail` all fail the step with a
+  unsupported schema type (e.g. `PROTOBUF`), and `onAbsentMember: fail` all fail the step with a
   permanent failure — under produce `respond` the client sees `INVALID_RECORD`. The registry
   being unreachable, returning an error response, or serving a schema that cannot be parsed or
   compiled fails the step with a dependency failure — under produce `respond` the client sees
   retriable `UNKNOWN_SERVER_ERROR`. The record is not at fault when the registry is down.
 * Enforcement is by schema id only; steps cannot see the record's topic, so the plugin cannot
   check that a schema is registered under the topic's subject.
-* Tombstones (absent member) pass through with `absent: skip` (the default); with
-  `absent: fail` they fail the record permanently.
+* Tombstones (absent member) pass through with `onAbsentMember: skip` (the default); with
+  `onAbsentMember: fail` they fail the record permanently.
 * `basicAuthUserInfo` is the only auth surface; custom TLS trust stores use the proxy JVM's
   SSL configuration (e.g. `-Djavax.net.ssl.trustStore`), not plugin configuration.
 * `PROTOBUF` schema types are currently unsupported and fail the step permanently, by design

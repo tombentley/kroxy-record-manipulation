@@ -36,8 +36,8 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *
  * <p>Schema ids are immutable in the registry, so successfully fetched schemas are cached without a
  * time-to-live, bounded by {@code maxCacheEntries} (least-recently-used eviction). Failures to find a
- * schema are cached for {@code negativeCacheTtlMs} so that records referencing an unknown id do not
- * hammer the registry once per record; set the TTL to 0 to disable negative caching. Other failures
+ * schema are cached for {@code negativeCacheTtl} so that records referencing an unknown id do not
+ * hammer the registry once per record; set {@code negativeCacheTtl} to {@code 0s} to disable negative caching. Other failures
  * (an unreachable registry, a broken response) are never cached.</p>
  *
  * <p>Compilation happens at fetch time, not at record time: the compiler for the registry-reported raw schema
@@ -60,7 +60,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
     private final String authorization;
     private final Duration requestTimeout;
     private final int maxCacheEntries;
-    private final long negativeCacheTtlMs;
+    private final Duration negativeCacheTtl;
     private final List<SchemaCompiler> compilers;
     private final Object cacheLock = new Object();
     private final LinkedHashMap<Integer, CacheEntry> cache;
@@ -72,10 +72,10 @@ public final class SchemaRegistryClient implements AutoCloseable {
      * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}; null when no auth is used
      * @param requestTimeout the per-request timeout; the connect timeout is derived from it
      * @param maxCacheEntries the maximum number of cached entries (positive and negative), evicting least-recently-used first
-     * @param negativeCacheTtlMs milliseconds to cache "schema id not registered" (404) responses; 0 disables negative caching
+     * @param negativeCacheTtl how long to cache "schema id not registered" (404) responses; {@code Duration.ZERO} disables negative caching
      */
     public SchemaRegistryClient(URI baseUrl, String basicAuthUserInfo, Duration requestTimeout, int maxCacheEntries,
-                                long negativeCacheTtlMs) {
+                                Duration negativeCacheTtl) {
         this.http = HttpClient.newBuilder()
                 .connectTimeout(requestTimeout)
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -86,7 +86,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
                 : "Basic " + Base64.getEncoder().encodeToString(basicAuthUserInfo.getBytes(StandardCharsets.UTF_8));
         this.requestTimeout = requestTimeout;
         this.maxCacheEntries = maxCacheEntries;
-        this.negativeCacheTtlMs = negativeCacheTtlMs;
+        this.negativeCacheTtl = negativeCacheTtl;
         this.compilers = loadCompilers();
         this.cache = new LinkedHashMap<>(16, 0.75f, true) {
             @Override
@@ -147,9 +147,9 @@ public final class SchemaRegistryClient implements AutoCloseable {
         }
         int status = response.statusCode();
         if (status == 404) {
-            if (negativeCacheTtlMs > 0) {
+            if (!negativeCacheTtl.isZero()) {
                 synchronized (cacheLock) {
-                    cache.put(schemaId, CacheEntry.negative(System.currentTimeMillis() + negativeCacheTtlMs));
+                    cache.put(schemaId, CacheEntry.negative(System.currentTimeMillis() + negativeCacheTtl.toMillis()));
                 }
             }
             throw new SchemaNotFoundException(schemaId);

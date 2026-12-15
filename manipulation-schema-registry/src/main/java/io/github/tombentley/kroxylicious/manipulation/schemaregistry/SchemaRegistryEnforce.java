@@ -33,6 +33,7 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryUnavailableException;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.SchemaNotFoundException;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
@@ -79,7 +80,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *
  * <p>Avro payloads are decoded, not materialized: decoding discards values as it goes, so the check costs
  * one decode pass per member. JSON payloads are parsed and validated in memory. Tombstone records
- * (absent member) pass through per the {@code absent} policy; note that an absent value is the only
+ * (absent member) pass through per the {@code onAbsentMember} policy; note that an absent value is the only
  * member absence the filter can deliver, and both key and value are checked independently.</p>
  *
  * <p>Configuration:</p>
@@ -87,8 +88,8 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  * - plugin: SchemaRegistryEnforce
  *   config:
  *     service: registry          # required; name of the named service (SchemaRegistryClientFactory) to check against
- *     members: [value]           # optional; subset of [key, value] (default [value])
- *     absent: skip               # optional; skip | fail — what to do when a configured member is absent (default skip)
+ *     recordMembers: [recordValue]  # optional; subset of [recordKey, recordValue] (default [recordValue])
+ *     onAbsentMember: skip          # optional; skip | fail — what to do when a configured member is absent (default skip)
  * }</pre>
  *
  * <p>The configured transform is thread-safe.</p>
@@ -108,14 +109,21 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     /**
      * Configuration for the plugin.
      * @param service the name of the {@code SchemaRegistryClientFactory} named service to check against (required)
-     * @param members which record members to check, a subset of {@code key} and {@code value} (default {@code [value]})
-     * @param absent {@code skip} (default) or {@code fail} — what to do when a configured member is absent from the record
+     * @param recordMembers which record members to check, a subset of {@code recordKey} and {@code recordValue}
+     *        (default {@code [recordValue]}); {@code headersWithKey(<name>)} is rejected at configure time
+     * @param onAbsentMember {@code skip} (default) or {@code fail} — what to do when a configured member is absent from the record
      */
-    public record Config(@JsonProperty String service, @JsonProperty List<String> members, @JsonProperty String absent) {
+    public record Config(@JsonProperty String service, @JsonProperty List<RecordMemberTarget> recordMembers, @JsonProperty String onAbsentMember) {
 
         /** Defensive copy, so neither the caller's list nor the stored one can be mutated afterwards. */
         public Config {
-            members = members == null ? null : List.copyOf(members);
+            if (recordMembers != null && recordMembers.isEmpty()) {
+                throw new PluginConfigurationException(
+                        "recordMembers must not be empty; expected a subset of [recordKey, recordValue]");
+            }
+            recordMembers = recordMembers == null
+                    ? List.of(RecordMemberTarget.parse(RecordMemberTarget.RECORD_VALUE))
+                    : List.copyOf(recordMembers);
         }
     }
 
@@ -124,8 +132,8 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         Objects.requireNonNull(config, "config must not be null");
         Objects.requireNonNull(context, "context must not be null");
         String serviceName = requireService(config.service());
-        List<Member> members = parseMembers(config.members());
-        AbsentPolicy absent = parseAbsent(config.absent());
+        List<RecordMemberTarget> members = parseMembers(config.recordMembers());
+        AbsentPolicy absent = parseOnAbsentMember(config.onAbsentMember());
 
         final SchemaRegistryClient client;
         try {
@@ -147,7 +155,7 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     }
 
     private static CompletionStage<StepOutcome> transform(StageInput input, SchemaRegistryClient client,
-                                                          List<Member> members, AbsentPolicy absent) {
+                                                          List<RecordMemberTarget> members, AbsentPolicy absent) {
         StepOutcome pending = input.pending();
         if (pending instanceof StepFailure) {
             return CompletableFuture.completedFuture(pending);
@@ -157,16 +165,18 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         }
         try {
             var resolved = input.resolved();
-            for (Member member : members) {
-                ByteBuffer buffer = member == Member.KEY ? resolved.key() : resolved.value();
+            for (RecordMemberTarget member : members) {
+                boolean isKey = member.kind() == RecordMemberTarget.Kind.KEY;
+                ByteBuffer buffer = isKey ? resolved.key() : resolved.value();
+                String what = "record " + (isKey ? "key" : "value");
                 if (buffer == null) {
                     if (absent == AbsentPolicy.FAIL) {
                         throw new PermanentTransformException(
-                                "record has no " + member.configName() + " but absent: fail");
+                                "record has no " + (isKey ? "key" : "value") + " but onAbsentMember: fail");
                     }
                     continue;
                 }
-                check(member, buffer, client);
+                check(what, buffer, client);
             }
             return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
         }
@@ -175,8 +185,7 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         }
     }
 
-    private static void check(Member member, ByteBuffer buffer, SchemaRegistryClient client) {
-        String what = "record " + member.configName();
+    private static void check(String what, ByteBuffer buffer, SchemaRegistryClient client) {
         ConfluentFraming.Frame frame = ConfluentFraming.read(buffer);
         if (frame == null) {
             throw new PermanentTransformException(
@@ -257,51 +266,27 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         return service.trim();
     }
 
-    private static List<Member> parseMembers(List<String> members) {
-        List<String> requested = members == null ? List.of("value") : members;
-        if (requested.isEmpty()) {
-            throw new PluginConfigurationException("members must name at least one of key or value");
+    private static List<RecordMemberTarget> parseMembers(List<RecordMemberTarget> requested) {
+        for (RecordMemberTarget target : requested) {
+            if (target.kind() == RecordMemberTarget.Kind.HEADERS_WITH_KEY) {
+                throw new PluginConfigurationException("recordMembers entry '" + target + "' is not yet supported by"
+                        + " this plugin: header-carried schema ids need the record context, which steps do not see"
+                        + " (see issue D / the SPI context gate); use recordKey and/or recordValue");
+            }
         }
-        return requested.stream()
-                .map(name -> {
-                    if (name == null) {
-                        throw new PluginConfigurationException("members entries must not be null");
-                    }
-                    return switch (name.trim().toLowerCase(Locale.ROOT)) {
-                        case "key" -> Member.KEY;
-                        case "value" -> Member.VALUE;
-                        default -> throw new PluginConfigurationException(
-                                "members entries must be 'key' or 'value', got: " + name);
-                    };
-                })
-                .distinct()
-                .toList();
+        return requested.stream().distinct().toList();
     }
 
-    private static AbsentPolicy parseAbsent(String absent) {
-        if (absent == null) {
+    private static AbsentPolicy parseOnAbsentMember(String onAbsentMember) {
+        if (onAbsentMember == null) {
             return AbsentPolicy.SKIP;
         }
-        return switch (absent.trim().toLowerCase(Locale.ROOT)) {
+        return switch (onAbsentMember.trim().toLowerCase(Locale.ROOT)) {
             case "skip" -> AbsentPolicy.SKIP;
             case "fail" -> AbsentPolicy.FAIL;
-            default -> throw new PluginConfigurationException("absent must be 'skip' or 'fail', got: " + absent);
+            default -> throw new PluginConfigurationException(
+                    "onAbsentMember must be 'skip' or 'fail', got: " + onAbsentMember);
         };
-    }
-
-    private enum Member {
-        KEY("key"),
-        VALUE("value");
-
-        private final String configName;
-
-        Member(String configName) {
-            this.configName = configName;
-        }
-
-        String configName() {
-            return configName;
-        }
     }
 
     private enum AbsentPolicy {

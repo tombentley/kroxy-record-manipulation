@@ -41,6 +41,11 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-framing-confluent</artifactId>
         </dependency>
+        <!-- The shared member-target grammar (recordKey / recordValue / headersWithKey) -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-sdk</artifactId>
+        </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>
             <groupId>io.kroxylicious</groupId>

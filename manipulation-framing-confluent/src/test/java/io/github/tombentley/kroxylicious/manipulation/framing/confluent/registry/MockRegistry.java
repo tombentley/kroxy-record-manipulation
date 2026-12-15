@@ -24,19 +24,25 @@ import com.sun.net.httpserver.HttpServer;
 final class MockRegistry implements AutoCloseable {
 
     private final HttpServer server;
+    private final String pathPrefix;
     private final AtomicInteger requestCount = new AtomicInteger();
     private final List<String> authorizationHeaders = new CopyOnWriteArrayList<>();
     private final Map<Integer, Response> responses = new ConcurrentHashMap<>();
 
     private MockRegistry() throws IOException {
+        this("");
+    }
+
+    private MockRegistry(String pathPrefix) throws IOException {
+        this.pathPrefix = pathPrefix;
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/schemas/ids/", exchange -> {
+        server.createContext(pathPrefix + "/schemas/ids/", exchange -> {
             requestCount.incrementAndGet();
             authorizationHeaders.add(exchange.getRequestHeaders().getFirst("Authorization"));
             String path = exchange.getRequestURI().getPath();
             int id;
             try {
-                id = Integer.parseInt(path.substring("/schemas/ids/".length()));
+                id = Integer.parseInt(path.substring((pathPrefix + "/schemas/ids/").length()));
             }
             catch (NumberFormatException e) {
                 send(exchange, 400, "{}");
@@ -61,6 +67,16 @@ final class MockRegistry implements AutoCloseable {
         }
     }
 
+    /** Serves the same API under a base path, e.g. {@code /apis/ccompat/v7}, like Apicurio's ccompat. */
+    static MockRegistry start(String pathPrefix) {
+        try {
+            return new MockRegistry(pathPrefix);
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     void register(int id, String schema, String schemaType) {
         String body = schemaType == null
                 ? "{\"schema\":" + quoted(schema) + ",\"id\":" + id + "}"
@@ -73,7 +89,7 @@ final class MockRegistry implements AutoCloseable {
     }
 
     String baseUrl() {
-        return "http://127.0.0.1:" + server.getAddress().getPort();
+        return "http://127.0.0.1:" + server.getAddress().getPort() + pathPrefix;
     }
 
     int requestCount() {

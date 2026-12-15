@@ -45,11 +45,11 @@ class SchemaRegistryClientTest {
     }
 
     private SchemaRegistryClient client() {
-        return client(null, Duration.ofSeconds(2), 1024, 30_000);
+        return client(null, Duration.ofSeconds(2), 1024, Duration.ofSeconds(30));
     }
 
-    private SchemaRegistryClient client(String userInfo, Duration timeout, int maxCacheEntries, long negativeTtlMs) {
-        return new SchemaRegistryClient(URI.create(registry.baseUrl()), userInfo, timeout, maxCacheEntries, negativeTtlMs);
+    private SchemaRegistryClient client(String userInfo, Duration timeout, int maxCacheEntries, Duration negativeTtl) {
+        return new SchemaRegistryClient(URI.create(registry.baseUrl()), userInfo, timeout, maxCacheEntries, negativeTtl);
     }
 
     @Test
@@ -132,7 +132,7 @@ class SchemaRegistryClientTest {
     @Test
     void sendsBasicAuthWhenConfigured() {
         registry.register(8, AVRO_SCHEMA, "AVRO");
-        try (SchemaRegistryClient client = client("key:secret", Duration.ofSeconds(2), 1024, 30_000)) {
+        try (SchemaRegistryClient client = client("key:secret", Duration.ofSeconds(2), 1024, Duration.ofSeconds(30))) {
             client.schemaForId(8);
             String expected = "Basic " + java.util.Base64.getEncoder()
                     .encodeToString("key:secret".getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -153,7 +153,7 @@ class SchemaRegistryClientTest {
     void cacheEvictsLeastRecentlyUsedBeyondLimit() {
         registry.register(10, AVRO_SCHEMA, "AVRO");
         registry.register(11, AVRO_SCHEMA, "AVRO");
-        try (SchemaRegistryClient client = client(null, Duration.ofSeconds(2), 1, 30_000)) {
+        try (SchemaRegistryClient client = client(null, Duration.ofSeconds(2), 1, Duration.ofSeconds(30))) {
             client.schemaForId(10);
             client.schemaForId(11);
             Assertions.assertThat(client.cacheSize()).isEqualTo(1);
@@ -161,8 +161,19 @@ class SchemaRegistryClientTest {
     }
 
     @Test
+    void basePathPrefixIsPreserved() {
+        try (MockRegistry prefixed = MockRegistry.start("/apis/ccompat/v7")) {
+            prefixed.register(13, AVRO_SCHEMA, "AVRO");
+            try (SchemaRegistryClient client = new SchemaRegistryClient(URI.create(prefixed.baseUrl()), null,
+                    Duration.ofSeconds(2), 1024, Duration.ofSeconds(30))) {
+                Assertions.assertThat(client.schemaForId(13).rawSchemaType()).isEqualTo("AVRO");
+            }
+        }
+    }
+
+    @Test
     void expiredNegativeEntryIsRefetched() throws InterruptedException {
-        try (SchemaRegistryClient client = client(null, Duration.ofSeconds(2), 1024, 50)) {
+        try (SchemaRegistryClient client = client(null, Duration.ofSeconds(2), 1024, Duration.ofMillis(50))) {
             Assertions.assertThatThrownBy(() -> client.schemaForId(12)).isInstanceOf(SchemaNotFoundException.class);
             Thread.sleep(120);
             registry.register(12, AVRO_SCHEMA, "AVRO");
