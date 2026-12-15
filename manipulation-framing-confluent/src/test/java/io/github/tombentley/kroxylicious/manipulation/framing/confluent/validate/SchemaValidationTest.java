@@ -19,6 +19,7 @@ import org.apache.avro.generic.GenericDatumWriter;
 import org.apache.avro.io.EncoderFactory;
 import org.junit.jupiter.api.Test;
 
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.SacrificialServer;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry;
@@ -189,15 +190,18 @@ class SchemaValidationTest {
 
     @Test
     void jsonSchemaWithRemoteRefNeverFetchesIt() {
-        String remoteRef = "{ \"type\": \"object\", \"properties\": { "
-                + "\"a\": { \"$ref\": \"https://example.invalid/schemas/remote.json\" } } }";
-        SchemaEntry entry = jsonEntry(58, remoteRef);
-        List<String> problems = SchemaValidation.validateJson(entry, utf8("{\"a\": 1}"));
-        assertThat(problems).hasSize(1);
-        assertThat(problems.get(0)).contains("schema id 58").contains("not allowed to be loaded");
-        assertThatThrownBy(() -> SchemaValidation.requireJsonConforms(entry, utf8("{\"a\": 1}")))
-                .isInstanceOf(RegistryContentException.class)
-                .hasMessageContaining("not allowed to be loaded");
+        try (SacrificialServer remote = SacrificialServer.start()) {
+            String remoteRef = "{ \"type\": \"object\", \"properties\": { "
+                    + "\"a\": { \"$ref\": \"" + remote.baseUrl() + "/remote.json\" } } }";
+            SchemaEntry entry = jsonEntry(58, remoteRef);
+            List<String> problems = SchemaValidation.validateJson(entry, utf8("{\"a\": 1}"));
+            assertThat(problems).hasSize(1);
+            assertThat(problems.get(0)).contains("schema id 58").contains("not allowed to be loaded");
+            assertThatThrownBy(() -> SchemaValidation.requireJsonConforms(entry, utf8("{\"a\": 1}")))
+                    .isInstanceOf(RegistryContentException.class)
+                    .hasMessageContaining("not allowed to be loaded");
+            assertThat(remote.hitCount()).isZero();
+        }
     }
 
     @Test

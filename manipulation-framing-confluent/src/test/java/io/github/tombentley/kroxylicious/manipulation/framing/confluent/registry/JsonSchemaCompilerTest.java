@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import com.networknt.schema.JsonSchema;
 
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.SacrificialServer;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryContentException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -85,6 +86,17 @@ class JsonSchemaCompilerTest {
         assertThatThrownBy(() -> new JsonSchemaCompiler().compile(28, ""))
                 .isInstanceOf(RegistryContentException.class)
                 .hasMessageContaining("schema id 28");
+    }
+
+    @Test
+    void remoteRefIsNotFetchedAtCompileTime() {
+        try (SacrificialServer remote = SacrificialServer.start()) {
+            Object artifact = new JsonSchemaCompiler().compile(29,
+                    "{ \"type\": \"object\", \"properties\": { "
+                            + "\"a\": { \"$ref\": \"" + remote.baseUrl() + "/remote.json\" } } }");
+            assertThat(artifact).isInstanceOf(JsonSchema.class);
+            assertThat(remote.hitCount()).isZero();
+        }
     }
 
     @Test

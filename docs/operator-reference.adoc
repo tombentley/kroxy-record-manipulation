@@ -491,6 +491,13 @@ manipulations:
   registered; the payload conforms. For `AVRO` the payload is decoded against the schema;
   for `JSON` it is parsed and validated against the schema (the dialect named by the schema's
   `$schema` keyword is honoured — drafts 4, 6, 7, 2019-09 and 2020-12 — defaulting to 2020-12).
+* JSON schemas served by the registry may not use remote `$ref`s (an absolute IRI, e.g.
+  `https://…`): they are never fetched — not at compile time, not at validation time. A schema
+  with a remote ref fails validation as a permanent failure whose message says the schema is
+  "not allowed to be loaded" (naming the schema id); no outbound request is ever made, so a
+  registry-served document cannot make the proxy call an arbitrary URL. Local refs
+  (`#/$defs/…`) are unaffected. This is deliberate; there is no opt-in allow-list for remote
+  refs at present.
 * Schemas are fetched once per id and cached for the life of the service; validators are
   compiled at fetch time, never per record. Fetched schemas are immutable in the registry and
   cached without a TTL, bounded by `maxCacheEntries`. Two failure kinds are cached for
@@ -507,7 +514,8 @@ manipulations:
 * Failure categories: missing framing, non-conformance, an id the registry does not know
   (HTTP 404), a non-404 4xx (e.g. 400/401/403), a schema the registry serves that cannot be
   used — a 2xx body that is not JSON or carries no textual `schema` member, an unparseable or
-  uncompilable schema, an unrecognised `$schema` — an unsupported schema type (e.g.
+  uncompilable schema, an unrecognised `$schema`, a schema with a remote `$ref` — an unsupported
+  schema type (e.g.
   `PROTOBUF`), and `onAbsentMember: fail` all fail the step with a permanent failure — under
   produce `respond` the client sees `INVALID_RECORD`. So a registry that rejects the request
   because of bad credentials or a misconfigured client (401/403) surfaces as `INVALID_RECORD`,

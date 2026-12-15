@@ -7,7 +7,10 @@
 package io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry;
 
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 
 import org.apache.avro.Schema;
 import org.assertj.core.api.Assertions;
@@ -17,9 +20,11 @@ import org.junit.jupiter.api.Test;
 
 import com.networknt.schema.JsonSchema;
 
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.SacrificialServer;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryContentException;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryUnavailableException;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.SchemaNotFoundException;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.validate.SchemaValidation;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 
 class SchemaRegistryClientTest {
@@ -194,6 +199,29 @@ class SchemaRegistryClientTest {
             client.schemaForId(10);
             client.schemaForId(11);
             Assertions.assertThat(client.cacheSize()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void registryServedJsonSchemaWithRemoteRefNeverFetchesIt() {
+        try (SacrificialServer remote = SacrificialServer.start()) {
+            registry.register(17, "{\"type\":\"object\",\"properties\":{\"a\":{\"$ref\":\""
+                    + remote.baseUrl() + "/remote.json\"}}}", "JSON");
+            try (SchemaRegistryClient client = client()) {
+                SchemaEntry entry = client.schemaForId(17);
+                Assertions.assertThat(entry.isCompiled()).isTrue();
+                List<String> problems = SchemaValidation.validateJson(entry,
+                        ByteBuffer.wrap("{\"a\": 1}".getBytes(StandardCharsets.UTF_8)));
+                Assertions.assertThat(problems).hasSize(1);
+                Assertions.assertThat(problems.get(0))
+                        .contains("schema id 17").contains("not allowed to be loaded");
+                Assertions.assertThatThrownBy(() -> SchemaValidation.requireJsonConforms(entry,
+                        ByteBuffer.wrap("{\"a\": 1}".getBytes(StandardCharsets.UTF_8))))
+                        .isInstanceOf(RegistryContentException.class)
+                        .isInstanceOf(PermanentTransformException.class);
+            }
+            Assertions.assertThat(registry.requestCount()).isEqualTo(1);
+            Assertions.assertThat(remote.hitCount()).isZero();
         }
     }
 
