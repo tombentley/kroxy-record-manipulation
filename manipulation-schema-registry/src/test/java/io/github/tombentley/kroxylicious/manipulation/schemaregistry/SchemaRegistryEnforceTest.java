@@ -163,7 +163,7 @@ class SchemaRegistryEnforceTest {
     }
 
     @Test
-    void registryFailureFailsAsDependency() {
+    void registryFailureFailsTemporarily() {
         registry.registerRaw(4, 500, "{\"error_code\":500}");
         RecordTransform transform = configure(config("recordValue"));
         TransformException failure = transformFailure(transform,

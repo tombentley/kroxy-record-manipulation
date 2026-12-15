@@ -11,15 +11,17 @@ import java.util.Objects;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 
 /**
- * The schema registry could not be reached or answered with something unusable or transient — a network
- * failure, a non-success status, an unreadable response body. The record itself is not at fault; retrying
- * later may succeed.
+ * The schema registry could not be reached or answered transiently — a network failure, a timeout,
+ * a 5xx, or another non-success status that is not a client-visible content signal. This type carries
+ * transport semantics only: the record itself is not at fault, and the failure says nothing about what the
+ * registry holds. It also carries no promise that retrying will succeed — only that the failure is not
+ * attributable to the record.
  *
  * <p>This is the shared temporary case for everything about registry <em>reachability</em>. Content problems
- * — a schema the registry holds that cannot be parsed or compiled — are {@link RegistryContentException},
- * permanent; a well-formed "not registered" answer (HTTP 404) is a distinct, permanent signal with its own
- * type in the registry client. This type carries no HTTP detail; the registry client is the only source of
- * instances.</p>
+ * — a 2xx body that is not JSON or carries no textual {@code schema} member, an unparseable or uncompilable
+ * schema the registry holds, a non-404 4xx — are {@link RegistryContentException}, permanent; a well-formed
+ * "not registered" answer (HTTP 404) is a distinct, permanent signal with its own type in the registry
+ * client. This type carries no HTTP detail; the registry client is the only source of instances.</p>
  *
  * <p>The machinery preserves the categorisation (temporary); callers map it onto their own policies (record
  * failure, {@code UNKNOWN_SERVER_ERROR} under a produce-side {@code respond}). Subclassing this class to add

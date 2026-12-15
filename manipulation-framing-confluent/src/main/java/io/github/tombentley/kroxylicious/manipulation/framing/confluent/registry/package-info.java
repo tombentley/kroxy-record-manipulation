@@ -21,7 +21,9 @@
  * yields an entry with no compiled artifact — every consumer fails it permanent, naming the raw type.</p>
  *
  * <p>The registry client lives here too — fetching, caching and compile-at-fetch-time — so codecs and the
- * enforcer share one view of the registry: one id space, one compile path, one set of failure types.</p>
+ * enforcer share one view of the registry: one id space, one compile path, one set of failure types.
+ * 404s and registry-content failures (an unusable response or schema) are cached for {@code negativeCacheTtl}
+ * — the latter as poison entries — while transport failures (unreachable, 5xx) are never cached.</p>
  *
  * <p>Apicurio ccompat is configuration, not classes: ccompat serves the same 4-byte {@code CONFLUENT_PAYLOAD}
  * framing and the same {@code /schemas/ids/{id}} surface, keyed by {@code contentId} (default) or

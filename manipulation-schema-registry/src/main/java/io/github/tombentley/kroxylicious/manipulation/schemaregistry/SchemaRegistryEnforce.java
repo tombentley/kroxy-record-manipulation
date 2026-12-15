@@ -30,8 +30,6 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryUnavailableException;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.SchemaNotFoundException;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
@@ -67,16 +65,23 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *
  * <p>The check never changes the record: on success the configured step keeps the record unchanged.
  * On failure the step completes with an exceptional stage, which the pipeline folds into a
- * step failure attributed to this plugin, and the filter's {@code onError} policy then applies: a payload
- * problem (framing, conformance, an id the registry does not know, an unsupported schema type) fails the
- * step with a {@linkplain PermanentTransformException permanent} failure; a registry failure
- * (unreachable, error response, unparsable schema stored in the registry) fails the step with a
- * {@linkplain TemporaryTransformException dependency} failure, which the filter maps to
- * {@code UNKNOWN_SERVER_ERROR} rather than {@code INVALID_RECORD} on produce-side {@code respond}.</p>
+ * step failure attributed to this plugin, and the filter's {@code onError} policy then applies. A payload
+ * problem (framing, conformance, an id the registry does not know, a schema the registry serves that
+ * cannot be parsed or compiled, a non-404 4xx from the registry, an unsupported schema type) fails the
+ * step with a {@linkplain PermanentTransformException permanent} failure — produce-side {@code respond}
+ * maps it to {@code INVALID_RECORD}. A registry transport failure (unreachable, timeout, 5xx) fails the
+ * step with a {@linkplain TemporaryTransformException temporary} failure — produce-side {@code respond}
+ * maps it to the retriable {@code UNKNOWN_SERVER_ERROR} rather than {@code INVALID_RECORD}. The failure
+ * categories travel on the shared exception types themselves ({@code SchemaNotFoundException} and
+ * {@code RegistryContentException} are permanent; {@code RegistryUnavailableException} is temporary), so
+ * this plugin, the shared registry client and the codecs categorise identically.</p>
  *
  * <p>Schemas are fetched once per id and cached by the shared
  * {@code SchemaRegistryClient} service; validators are compiled at fetch time, not per record.
- * The schema cache is bounded — see the {@code SchemaRegistryClientFactory} configuration.</p>
+ * The schema cache is bounded — see the {@code SchemaRegistryClientFactory} configuration. Unknown ids
+ * and broken (unparseable) registry-served schemas are both cached for {@code negativeCacheTtl} — the
+ * latter as poison entries, so a hot topic referencing an immutable-but-broken id does not re-fetch and
+ * re-compile per record.</p>
  *
  * <p>Avro payloads are decoded, not materialized: decoding discards values as it goes, so the check costs
  * one decode pass per member. JSON payloads are parsed and validated in memory. Tombstone records
@@ -191,16 +196,7 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
             throw new PermanentTransformException(
                     what + " is not in Confluent wire format (expected magic byte 0x00 and a 4-byte schema id)");
         }
-        final SchemaEntry entry;
-        try {
-            entry = client.schemaForId(frame.schemaId());
-        }
-        catch (SchemaNotFoundException e) {
-            throw new PermanentTransformException(what + " references schema id " + frame.schemaId() + ", " + e.getMessage(), e);
-        }
-        catch (RegistryUnavailableException e) {
-            throw new TemporaryTransformException(what + " could not be checked against the schema registry: " + e.getMessage(), e);
-        }
+        final SchemaEntry entry = client.schemaForId(frame.schemaId());
         String rawType = entry.rawSchemaType();
         switch (rawType.toUpperCase(Locale.ROOT)) {
             case "AVRO" -> checkAvro(what, entry, frame.payload());

@@ -34,8 +34,8 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
  *       url: https://kafka-schema-registry.example.com   # required, http or https; a base path is preserved
  *       basicAuthUserInfo: "key:secret"                  # optional; HTTP Basic credentials (e.g. Confluent Cloud key and secret)
  *       requestTimeout: 2s                               # optional; per-request timeout (default 2s)
- *       maxCacheEntries: 1024                            # optional; bounds the schema cache (default 1024)
- *       negativeCacheTtl: 30s                            # optional; how long "schema id unknown" is cached (default 30s; 0s disables)
+ *       maxCacheEntries: 1024                            # optional; LRU bound on cached entries (default 1024)
+ *       negativeCacheTtl: 30s                            # optional; how long known-bad ids — unknown (404) or unusable (content) — are cached (default 30s; 0s disables)
  * }</pre>
  *
  * <p>Custom TLS trust stores are not a configuration surface; use the proxy's JVM SSL configuration
@@ -62,8 +62,10 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
      *        userinfo are rejected
      * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}
      * @param requestTimeout optional per-request timeout (default 2s); spellings like {@code 2s}, {@code 500ms}
-     * @param maxCacheEntries optional maximum number of cached schemas, evicting least-recently-used first (default 1024)
-     * @param negativeCacheTtl optional duration to cache "schema id not registered" responses (default 30s; 0s disables)
+     * @param maxCacheEntries optional maximum number of cached entries — schemas and known-bad ids — evicting least-recently-used first (default 1024)
+     * @param negativeCacheTtl optional duration to cache "schema id not registered" (404) and registry-content
+     *        (unparseable/uncompilable) responses as known-bad ids (default 30s; 0s disables); both count
+     *        toward {@code maxCacheEntries}
      */
     public record Config(@JsonProperty String url,
                          @JsonProperty String basicAuthUserInfo,

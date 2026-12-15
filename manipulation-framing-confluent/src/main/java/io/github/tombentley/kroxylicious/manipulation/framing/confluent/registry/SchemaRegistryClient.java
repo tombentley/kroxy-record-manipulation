@@ -37,8 +37,13 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * <p>Schema ids are immutable in the registry, so successfully fetched schemas are cached without a
  * time-to-live, bounded by {@code maxCacheEntries} (least-recently-used eviction). Failures to find a
  * schema are cached for {@code negativeCacheTtl} so that records referencing an unknown id do not
- * hammer the registry once per record; set {@code negativeCacheTtl} to {@code 0s} to disable negative caching. Other failures
- * (an unreachable registry, a broken response) are never cached.</p>
+ * hammer the registry once per record. Registry-<em>content</em> failures — a 2xx body that is not JSON or
+ * carries no textual {@code schema} member, an unparseable or uncompilable schema, or a non-404 4xx — are
+ * cached for the same {@code negativeCacheTtl} as <em>poison</em> entries for the same reason: a hot topic
+ * referencing a broken-but-immutable id must not re-fetch and re-compile per record. Positive, negative and
+ * poison entries all count toward {@code maxCacheEntries}; set {@code negativeCacheTtl} to {@code 0s} to
+ * disable both negative and poison caching. Transport failures (an unreachable registry, a 5xx) are never
+ * cached.</p>
  *
  * <p>Compilation happens at fetch time, not at record time: the compiler for the registry-reported raw schema
  * type is resolved from the registered {@link SchemaCompiler}s (the built-ins {@link AvroSchemaCompiler} and
@@ -71,8 +76,9 @@ public final class SchemaRegistryClient implements AutoCloseable {
      *        a base path is preserved (e.g. {@code https://host/apis/ccompat/v7})
      * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}; null when no auth is used
      * @param requestTimeout the per-request timeout; the connect timeout is derived from it
-     * @param maxCacheEntries the maximum number of cached entries (positive and negative), evicting least-recently-used first
-     * @param negativeCacheTtl how long to cache "schema id not registered" (404) responses; {@code Duration.ZERO} disables negative caching
+     * @param maxCacheEntries the maximum number of cached entries (positive, negative and poison), evicting least-recently-used first
+     * @param negativeCacheTtl how long to cache "schema id not registered" (404) and registry-content failures;
+     *        {@code Duration.ZERO} disables both
      */
     public SchemaRegistryClient(URI baseUrl, String basicAuthUserInfo, Duration requestTimeout, int maxCacheEntries,
                                 Duration negativeCacheTtl) {
@@ -101,9 +107,9 @@ public final class SchemaRegistryClient implements AutoCloseable {
      *
      * @param schemaId the registry schema id carried by the record framing
      * @return the entry (never null)
-     * @throws SchemaNotFoundException if the registry has no schema with that id
-     * @throws RegistryUnavailableException if the registry cannot be reached or its response is unusable
-     * @throws RegistryContentException if the registry holds a schema that cannot be parsed or compiled
+     * @throws SchemaNotFoundException if the registry has no schema with that id (permanent)
+     * @throws RegistryUnavailableException if the registry cannot be reached or answers transiently — a 5xx, a network failure (temporary)
+     * @throws RegistryContentException if the registry holds a schema that cannot be parsed or compiled, the response body is unusable, or the registry rejects the request (non-404 4xx) (permanent)
      */
     public SchemaEntry schemaForId(int schemaId) {
         CacheEntry cached;
@@ -113,7 +119,10 @@ public final class SchemaRegistryClient implements AutoCloseable {
                 if (cached.schema() != null) {
                     return cached.schema();
                 }
-                if (cached.negativeUntilEpochMs() > System.currentTimeMillis()) {
+                if (cached.untilEpochMs() > System.currentTimeMillis()) {
+                    if (cached.poison() != null) {
+                        throw cached.poison();
+                    }
                     throw new SchemaNotFoundException(schemaId);
                 }
                 cache.remove(schemaId);
@@ -147,18 +156,41 @@ public final class SchemaRegistryClient implements AutoCloseable {
         }
         int status = response.statusCode();
         if (status == 404) {
-            if (!negativeCacheTtl.isZero()) {
-                synchronized (cacheLock) {
-                    cache.put(schemaId, CacheEntry.negative(System.currentTimeMillis() + negativeCacheTtl.toMillis()));
-                }
-            }
+            cacheForNegativeTtl(schemaId, CacheEntry.negative(expiry()));
             throw new SchemaNotFoundException(schemaId);
+        }
+        if (status >= 400 && status < 500) {
+            // Non-404 4xx (e.g. 400/401/403): deterministic until the registry, its config or the
+            // credentials change — permanent, fail closed (see plan decision D3), and poison-cached.
+            RegistryContentException error = new RegistryContentException(
+                    "schema registry returned HTTP " + status + " for schema id " + schemaId);
+            cacheForNegativeTtl(schemaId, CacheEntry.poison(error, expiry()));
+            throw error;
         }
         if (status < 200 || status >= 300) {
             throw new RegistryUnavailableException(
                     "schema registry returned HTTP " + status + " for schema id " + schemaId);
         }
-        return parse(schemaId, response.body());
+        try {
+            return parse(schemaId, response.body());
+        }
+        catch (RegistryContentException e) {
+            cacheForNegativeTtl(schemaId, CacheEntry.poison(e, expiry()));
+            throw e;
+        }
+    }
+
+    private long expiry() {
+        return System.currentTimeMillis() + negativeCacheTtl.toMillis();
+    }
+
+    private void cacheForNegativeTtl(int schemaId, CacheEntry entry) {
+        if (negativeCacheTtl.isZero()) {
+            return;
+        }
+        synchronized (cacheLock) {
+            cache.put(schemaId, entry);
+        }
     }
 
     private SchemaEntry parse(int schemaId, String body) {
@@ -167,12 +199,12 @@ public final class SchemaRegistryClient implements AutoCloseable {
             root = MAPPER.readTree(body);
         }
         catch (IOException | UncheckedIOException e) {
-            throw new RegistryUnavailableException("schema registry returned a body that is not JSON for schema id "
+            throw new RegistryContentException("schema registry returned a body that is not JSON for schema id "
                     + schemaId + ": " + e.getMessage(), e);
         }
         JsonNode schemaNode = root == null ? null : root.get("schema");
         if (schemaNode == null || !schemaNode.isTextual()) {
-            throw new RegistryUnavailableException(
+            throw new RegistryContentException(
                     "schema registry returned no 'schema' string for schema id " + schemaId);
         }
         JsonNode typeNode = root.get("schemaType");
@@ -206,7 +238,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
         return List.copyOf(compilers);
     }
 
-    /** Visible for testing: the number of entries currently held (positive and negative). */
+    /** Visible for testing: the number of entries currently held (positive, negative and poison). */
     int cacheSize() {
         synchronized (cacheLock) {
             return cache.size();
@@ -218,14 +250,18 @@ public final class SchemaRegistryClient implements AutoCloseable {
         // HttpClient holds no closeable resources; the cache is dropped with the instance
     }
 
-    private record CacheEntry(@Nullable SchemaEntry schema, long negativeUntilEpochMs) {
+    private record CacheEntry(@Nullable SchemaEntry schema, @Nullable RegistryContentException poison, long untilEpochMs) {
 
         static CacheEntry positive(SchemaEntry schema) {
-            return new CacheEntry(schema, 0);
+            return new CacheEntry(schema, null, 0);
         }
 
-        static CacheEntry negative(long negativeUntilEpochMs) {
-            return new CacheEntry(null, negativeUntilEpochMs);
+        static CacheEntry negative(long untilEpochMs) {
+            return new CacheEntry(null, null, untilEpochMs);
+        }
+
+        static CacheEntry poison(RegistryContentException poison, long untilEpochMs) {
+            return new CacheEntry(null, poison, untilEpochMs);
         }
     }
 }

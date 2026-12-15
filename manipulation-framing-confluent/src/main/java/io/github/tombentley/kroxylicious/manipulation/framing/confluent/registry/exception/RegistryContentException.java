@@ -16,10 +16,11 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransfo
  * not help.
  *
  * <p>This is the shared permanent case for everything the framing family does with bytes that are not
- * about reachability: unusable registry content (unparseable schema, non-success or non-JSON response
- * body at fetch time — the registry client maps those here), and payload/schema conformance failures (see
- * {@code SchemaValidation}). Transport failures — the registry could not be reached, or answered with a
- * transient error — are {@link RegistryUnavailableException}, never this type.</p>
+ * about reachability: unusable registry content (an unparseable or uncompilable schema; a 2xx body that is
+ * not JSON, or that carries no textual {@code schema} member; a non-404 4xx — the registry client maps those
+ * here), and payload/schema conformance failures (see {@code SchemaValidation}). Transport failures — the
+ * registry could not be reached, or answered with a 5xx or other transient status — are
+ * {@link RegistryUnavailableException}, never this type.</p>
  *
  * <p>The machinery preserves the categorisation (permanent); callers map it onto their own policies
  * (record failure, {@code INVALID_RECORD} under a produce-side {@code respond}). Subclassing this class to

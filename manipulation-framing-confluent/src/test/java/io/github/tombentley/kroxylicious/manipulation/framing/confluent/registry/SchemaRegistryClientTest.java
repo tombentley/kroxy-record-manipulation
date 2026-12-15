@@ -20,6 +20,7 @@ import com.networknt.schema.JsonSchema;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryContentException;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryUnavailableException;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.SchemaNotFoundException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 
 class SchemaRegistryClientTest {
 
@@ -97,7 +98,9 @@ class SchemaRegistryClientTest {
     @Test
     void notFoundIsCachedNegatively() {
         try (SchemaRegistryClient client = client()) {
-            Assertions.assertThatThrownBy(() -> client.schemaForId(999)).isInstanceOf(SchemaNotFoundException.class);
+            Assertions.assertThatThrownBy(() -> client.schemaForId(999))
+                    .isInstanceOf(SchemaNotFoundException.class)
+                    .isInstanceOf(PermanentTransformException.class);
             Assertions.assertThatThrownBy(() -> client.schemaForId(999)).isInstanceOf(SchemaNotFoundException.class);
             Assertions.assertThat(registry.requestCount()).isEqualTo(1);
         }
@@ -114,18 +117,42 @@ class SchemaRegistryClientTest {
     }
 
     @Test
-    void malformedBodyIsUnavailable() {
+    void malformedBodyIsContentFailureAndIsPoisonCached() {
         registry.registerRaw(6, 200, "this is not json");
         try (SchemaRegistryClient client = client()) {
-            Assertions.assertThatThrownBy(() -> client.schemaForId(6)).isInstanceOf(RegistryUnavailableException.class);
+            Assertions.assertThatThrownBy(() -> client.schemaForId(6)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThatThrownBy(() -> client.schemaForId(6)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThat(registry.requestCount()).isEqualTo(1);
         }
     }
 
     @Test
-    void unparseableAvroSchemaIsContentFailure() {
+    void clientErrorIsPermanentAndIsPoisonCached() {
+        registry.registerRaw(14, 401, "{\"error_code\":401}");
+        try (SchemaRegistryClient client = client()) {
+            Assertions.assertThatThrownBy(() -> client.schemaForId(14)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThatThrownBy(() -> client.schemaForId(14)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThat(registry.requestCount()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void poisonCachingIsDisabledWithZeroTtl() {
+        registry.registerRaw(15, 200, "this is not json");
+        try (SchemaRegistryClient client = client(null, Duration.ofSeconds(2), 1024, Duration.ZERO)) {
+            Assertions.assertThatThrownBy(() -> client.schemaForId(15)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThatThrownBy(() -> client.schemaForId(15)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThat(registry.requestCount()).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void unparseableAvroSchemaIsContentFailureAndIsPoisonCached() {
         registry.register(7, "{not avro at all", "AVRO");
         try (SchemaRegistryClient client = client()) {
             Assertions.assertThatThrownBy(() -> client.schemaForId(7)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThatThrownBy(() -> client.schemaForId(7)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThat(registry.requestCount()).isEqualTo(1);
         }
     }
 
