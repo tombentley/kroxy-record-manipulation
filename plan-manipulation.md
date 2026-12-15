@@ -115,8 +115,9 @@ L2  manipulation-spi             (payload package)  One record member in, one ou
                             seam currency: PayloadTransform(Service), immutable self-describing
                             Payload, PayloadCodec (+ zero-marshalling rule). Masking, record
                             member encryption, redaction, format conversion. (Merged into
-                            `manipulation-spi` pre-0.1.0; the payload-scope package stays
-                            free of kroxylicious types.)
+                            `manipulation-spi` pre-0.1.0; the payload-scope package references
+                            exactly one kroxylicious type — `io.kroxylicious.identity.Subject`,
+                            added in S5.)
 ```
 
 Principles (carried from `../kroxy-dm/plan-spi-layers.md`):
