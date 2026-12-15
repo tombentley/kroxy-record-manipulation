@@ -241,8 +241,11 @@ them, and the framework reports them. When your step fails, the failure you rais
 throwing, by completing the stage exceptionally, or by returning a `StepFailure` — is
 reported as your step's failure.
 
-*What you must not assume.* Exception types and wrapping across a step boundary are
-unspecified — never catch or rely on them. `pending()` is not necessarily a `StepEdit`.
+*What you must not assume.* The stack and attribution wrapping applied to a failure across
+a step boundary is unspecified — never catch-and-rely on message text. The two cases of
+`TransformException` do travel intact: a `TemporaryTransformException` you throw is still
+recognised as temporary when the fold, `OnError` or the filters inspect the failure, and any
+other exception type is treated as permanent. `pending()` is not necessarily a `StepEdit`.
 `resolved()` is not a total function. The exact bound on in-flight records is
 unspecified; do not build back-pressure or batching decisions on it. The permitted
 subtypes of `StepOutcome` are fixed for the lifetime of an SPI major version. Behaviour
@@ -255,12 +258,15 @@ the javadoc does not specify is unspecified on purpose, and may change without n
 exception (payload scope) — both fail startup before any record is processed.
 
 *At run time*, a step fails a record by throwing, by completing its stage exceptionally,
-or by returning a `StepFailure`. Use `TransformException.permanent(message)` for failures
+or by returning a `StepFailure`. Raise a `PermanentTransformException` for failures
 attributable to the record or your configuration (a malformed payload — retrying will not
-help) and `TransformException.dependency(message)` for failures of something you depend on
-(a registry, a key service, I/O — retrying later may succeed). The factories exist so you
-never have to guess how to categorize a failure you cannot describe more precisely. The
-category travels with the failure; it does not dictate what the flow does about it.
+help) and a `TemporaryTransformException` for failures of something you depend on (a registry,
+a key service, I/O — retrying later may succeed). Both are subclasses of
+`TransformException`; the hierarchy is sealed and these are the only two permitted cases.
+Subclass a case if you want structure of your own — e.g.
+`class RegistryUnavailableException extends TemporaryTransformException` — the categorisation
+is preserved by the machinery. What you must not do is add a third case: that is a MAJOR.
+Whether a failure is permanent or temporary does not dictate what the flow does about it.
 
 Whether a failure fails the partition, is absorbed by an `OnError` step further down the
 pipeline, or is absorbed by the terminal `onError` policy (`fail`, `drop`, `respond`,

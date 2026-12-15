@@ -9,7 +9,6 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -51,7 +50,7 @@ import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -107,9 +106,6 @@ public final class RecordManipulationFilter implements
         ShareFetchResponseFilter {
 
     private static final Logger LOGGER = getLogger(RecordManipulationFilter.class);
-
-    /** The lowercase category label used for dependency failures (shared with the KIP-467 builder). */
-    static final String DEPENDENCY_CATEGORY = TransformException.Category.DEPENDENCY.name().toLowerCase(Locale.ROOT);
 
     private final Init init;
 
@@ -352,7 +348,7 @@ public final class RecordManipulationFilter implements
         }
         // every failure is respond-policy: error-code the guilty partitions; siblings deliver normally
         for (PartitionOutcome failure : failures) {
-            failure.item().failPartition().accept(errorCodeFor(categoryOf(failure)));
+            failure.item().failPartition().accept(errorCodeFor(failure));
         }
         writeBackAll(outcomes);
         return forward.get();
@@ -453,12 +449,19 @@ public final class RecordManipulationFilter implements
     }
 
     /**
-     * {@return the category label of a failure: {@code permanent} or {@code dependency}}
+     * {@return the category label of a failure cause: {@code permanent} or {@code temporary}}
+     */
+    static String categoryLabel(Throwable cause) {
+        return cause instanceof TemporaryTransformException ? "temporary" : "permanent";
+    }
+
+    /**
+     * {@return the category label of a failure: {@code permanent} or {@code temporary}}
      */
     static String categoryOf(PartitionOutcome outcome) {
         Throwable error = outcome.error();
         if (error instanceof FoldFailureException fold) {
-            return fold.failure().cause().category().name().toLowerCase(Locale.ROOT);
+            return categoryLabel(fold.failure().cause());
         }
         return "permanent";
     }
@@ -477,8 +480,12 @@ public final class RecordManipulationFilter implements
         return terminalPolicyOf(outcome, defaultPolicy).policy() == ErrorPolicy.Policy.FAIL;
     }
 
-    private static short errorCodeFor(String category) {
-        return DEPENDENCY_CATEGORY.equals(category) ? Errors.UNKNOWN_SERVER_ERROR.code() : Errors.INVALID_RECORD.code();
+    private static short errorCodeFor(PartitionOutcome outcome) {
+        Throwable error = outcome.error();
+        Throwable cause = error instanceof FoldFailureException fold ? fold.failure().cause() : error;
+        return cause instanceof TemporaryTransformException
+                ? Errors.UNKNOWN_SERVER_ERROR.code()
+                : Errors.INVALID_RECORD.code();
     }
 
     private static List<ConfiguredStep> pipelineOf(PartitionWorkItem workItem) {
@@ -544,7 +551,7 @@ public final class RecordManipulationFilter implements
         String topicName = workItem.topicName();
         int partitionIndex = workItem.partitionIndex();
         RecordFold.FailureReporter reporter = (failure, policy) -> {
-            String category = failure.cause().category().name().toLowerCase(Locale.ROOT);
+            String category = categoryLabel(failure.cause());
             ManipulationMetrics.errorsCounter(clusterName, direction.name(), policy.policy().wire(), category).increment();
             LOGGER.atWarn()
                     .addKeyValue("topic", topicName)

@@ -55,7 +55,7 @@ public final class ManipulationMetrics {
      * @param direction the direction the records were travelling in ({@code INTO_CLUSTER} or {@code OUT_OF_CLUSTER})
      * @param policy the error policy in effect for the failing manipulation, lowercase ({@code fail}, {@code drop},
      *               {@code respond} or {@code passthrough})
-     * @param category the failure category; {@code permanent} or {@code dependency}
+     * @param category the failure category; {@code permanent} or {@code temporary}
      * @return the counter
      */
     public static Counter errorsCounter(String clusterName, String direction, String policy, String category) {

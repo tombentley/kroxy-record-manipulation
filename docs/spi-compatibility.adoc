@@ -52,7 +52,10 @@ in a release.
   to be rare and loudly announced.
 * Sealed type hierarchies are fixed for the lifetime of an SPI major version. `StepOutcome`
   is sealed; no new permitted implementations are added within an SPI major, so exhaustive
-  `switch` expressions in plugins remain valid.
+  `switch` expressions in plugins remain valid. `TransformException` is sealed over exactly
+  the two cases `PermanentTransformException` and `TemporaryTransformException`: the root's
+  permitted set is fixed for the SPI major, subclassing a case is additive (MINOR), and
+  adding a third case is MAJOR-only.
 * Deprecated API is removed only in a major release. Deprecation is otherwise free in any
   release and carries no deadline in itself.
 * The compatibility contract is the javadoc of the covered modules (the client contract), not
@@ -92,9 +95,11 @@ All of the following are additive, and require only a MINOR bump:
 
 Caveats, by construction:
 
-* *Sealed hierarchies are exempt from the above.* `StepOutcome` and its implementations are
-  fixed for the lifetime of an SPI major version; no permitted implementation is added, no
-  `permits` clause is widened, within a major.
+* *Sealed hierarchies are exempt from the above.* `StepOutcome` and its implementations, and
+  the `TransformException` root and its two cases, are fixed for the lifetime of an SPI major
+  version; no permitted implementation is added, no `permits` clause is widened, within a
+  major. Subclassing a non-sealed case (`PermanentTransformException` or
+  `TemporaryTransformException`) is additive and requires only a MINOR bump.
 * *Enum constants* are binary compatible but are not free for consumers with exhaustive
   `switch` expressions without a `default` branch. Such switches must be revisited by the
   consumer on upgrade; that is accepted under this policy, and is one reason to prefer
@@ -250,7 +255,9 @@ What you may rely on:
   keeps working against any later `0.x` without recompilation (binary compatibility is
   veto-enforced in CI).
 * Sealed `StepOutcome` staying closed within an SPI major; your exhaustive `switch` keeps
-  compiling and linking.
+  compiling and linking. The sealed `TransformException` hierarchy staying closed the same
+  way: `PermanentTransformException` and `TemporaryTransformException` are the only cases,
+  and you may subclass either for your own structure.
 * Deprecation warnings ahead of removal, and removal only in a major.
 
 What you may not rely on:

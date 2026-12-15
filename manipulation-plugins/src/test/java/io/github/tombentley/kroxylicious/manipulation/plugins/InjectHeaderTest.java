@@ -23,12 +23,12 @@ import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -397,7 +397,7 @@ class InjectHeaderTest {
     @Test
     void aPendingFailurePassesThroughUnchanged() {
         RecordTransform transform = configure(config("x-trace-id", "abc", null, null));
-        StepFailure failure = new StepFailure(TransformException.permanent("boom"), 0, "earlier-step");
+        StepFailure failure = new StepFailure(new PermanentTransformException("boom"), 0, "earlier-step");
 
         StepOutcome out = join(transform.transform(input(failure, new Header[0])));
 

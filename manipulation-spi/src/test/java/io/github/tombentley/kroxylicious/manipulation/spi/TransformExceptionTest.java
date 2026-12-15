@@ -14,62 +14,89 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for {@link TransformException}: the two categories, the factories, and the unchecked nature of the
- * exception.
+ * Tests for {@link TransformException}: the two failure cases, the sealed hierarchy, and the unchecked nature
+ * of the exception.
  */
 class TransformExceptionTest {
 
     @Test
-    void permanentFailuresAreCategorisedPermanent() {
-        assertThat(TransformException.permanent("boom").category()).isEqualTo(TransformException.Category.PERMANENT);
+    void permanentFailuresArePermanentTransformExceptions() {
+        assertThat(new PermanentTransformException("boom")).isInstanceOf(PermanentTransformException.class)
+                .isInstanceOf(TransformException.class);
     }
 
     @Test
-    void dependencyFailuresAreCategorisedDependency() {
-        assertThat(TransformException.dependency("boom").category()).isEqualTo(TransformException.Category.DEPENDENCY);
+    void temporaryFailuresAreTemporaryTransformExceptions() {
+        assertThat(new TemporaryTransformException("boom")).isInstanceOf(TemporaryTransformException.class)
+                .isInstanceOf(TransformException.class);
+    }
+
+    @Test
+    void casesAreNotSubtypesOfEachOther() {
+        assertThat(PermanentTransformException.class.isInstance(new TemporaryTransformException("boom"))).isFalse();
+        assertThat(TemporaryTransformException.class.isInstance(new PermanentTransformException("boom"))).isFalse();
     }
 
     @Test
     void permanentWithCausePreservesMessageAndCause() {
         RuntimeException cause = new RuntimeException("root");
-        TransformException e = TransformException.permanent("boom", cause);
+        PermanentTransformException e = new PermanentTransformException("boom", cause);
         assertThat(e.getMessage()).isEqualTo("boom");
         assertThat(e.getCause()).isSameAs(cause);
-        assertThat(e.category()).isEqualTo(TransformException.Category.PERMANENT);
     }
 
     @Test
-    void dependencyWithCausePreservesMessageAndCause() {
+    void temporaryWithCausePreservesMessageAndCause() {
         RuntimeException cause = new RuntimeException("root");
-        TransformException e = TransformException.dependency("boom", cause);
+        TemporaryTransformException e = new TemporaryTransformException("boom", cause);
         assertThat(e.getMessage()).isEqualTo("boom");
         assertThat(e.getCause()).isSameAs(cause);
-        assertThat(e.category()).isEqualTo(TransformException.Category.DEPENDENCY);
     }
 
     @Test
-    void factoriesRejectNullMessages() {
-        assertThatThrownBy(() -> TransformException.permanent(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> TransformException.permanent(null, new RuntimeException()))
+    void constructorsRejectNullMessages() {
+        assertThatThrownBy(() -> new PermanentTransformException(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new PermanentTransformException(null, new RuntimeException()))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> TransformException.dependency(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> TransformException.dependency(null, new RuntimeException()))
-                .isInstanceOf(NullPointerException.class);
-    }
-
-    @Test
-    void factoriesRejectNullCauses() {
-        assertThatThrownBy(() -> TransformException.permanent("boom", null))
-                .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> TransformException.dependency("boom", null))
+        assertThatThrownBy(() -> new TemporaryTransformException(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new TemporaryTransformException(null, new RuntimeException()))
                 .isInstanceOf(NullPointerException.class);
     }
 
     @Test
-    void transformExceptionIsUncheckedAndNotExtensible() {
-        // Steps are allowed to throw anything; the framework converts. Making this final keeps the set of
-        // categories closed, so a flow can switch on category() without a default arm.
+    void constructorsRejectNullCauses() {
+        assertThatThrownBy(() -> new PermanentTransformException("boom", null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new TemporaryTransformException("boom", null))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void transformExceptionIsUncheckedAndSealedOverExactlyTheTwoCases() {
+        // The set of permitted cases is fixed for the SPI major: adding a third case is MAJOR. Subclassing a
+        // case remains additive (MINOR), so plugin code can add structure of its own.
         assertThat(RuntimeException.class.isAssignableFrom(TransformException.class)).isTrue();
-        assertThat(Modifier.isFinal(TransformException.class.getModifiers())).isTrue();
+        assertThat(Modifier.isAbstract(TransformException.class.getModifiers())).isTrue();
+        assertThat(TransformException.class.isSealed()).isTrue();
+        assertThat(TransformException.class.getPermittedSubclasses())
+                .containsExactlyInAnyOrder(PermanentTransformException.class, TemporaryTransformException.class);
+    }
+
+    @Test
+    void casesAreNonSealedSoPluginsCanSubclassThem() {
+        assertThat(PermanentTransformException.class.isSealed()).isFalse();
+        assertThat(TemporaryTransformException.class.isSealed()).isFalse();
+    }
+
+    @Test
+    void casesAreExhaustivelyHandledWithoutADefaultArm() {
+        // Compilation of this method is the test: if a new permit is added, the switch stops being exhaustive
+        // and this file no longer compiles.
+        TransformException e = new PermanentTransformException("boom");
+        String branch = switch (e) {
+            case PermanentTransformException permanent -> "permanent";
+            case TemporaryTransformException temporary -> "temporary";
+        };
+        assertThat(branch).isEqualTo("permanent");
     }
 }

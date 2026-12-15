@@ -30,6 +30,7 @@ import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformSe
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
@@ -244,7 +245,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                     return CompletableFuture.completedFuture(removeHeadersEdit(name));
                 }
                 if (nullValued && absent == Absent.FAIL) {
-                    return CompletableFuture.failedFuture(TransformException.permanent(
+                    return CompletableFuture.failedFuture(new PermanentTransformException(
                             "record " + what + " has a null value and no bytes to transform (absent: fail)"));
                 }
                 return absentOutcome(what, MemberKind.HEADER);
@@ -277,7 +278,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         private CompletionStage<StepOutcome> absentOutcome(String what, MemberKind kind) {
             return switch (absent) {
                 case SKIP -> CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
-                case FAIL -> CompletableFuture.failedFuture(TransformException.permanent(
+                case FAIL -> CompletableFuture.failedFuture(new PermanentTransformException(
                         "record member " + what + " is absent and absent: fail"));
                 case CLEAR -> CompletableFuture.completedFuture(switch (kind) {
                     case KEY, VALUE -> new StepEdit(RecordEdit.keep());
@@ -316,7 +317,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         }
 
         private TransformException viaFailure(Throwable cause, String what) {
-            return TransformException.permanent(
+            return new PermanentTransformException(
                     "payload-scope plugin '" + viaPlugin + "' failed for record member " + what + ": " + cause, cause);
         }
     }

@@ -21,6 +21,7 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
@@ -204,7 +205,7 @@ final class RecordFold {
             // fold boundary, and fails the record
             if (outcome instanceof StepEdit edit && edit.edit().isDrop() && direction == Direction.INTO_CLUSTER) {
                 ConfiguredStep step = steps.get(index);
-                outcome = new StepFailure(TransformException.permanent(
+                outcome = new StepFailure(new PermanentTransformException(
                         "step '" + step.plugin() + "' attempted to drop a record in an INTO_CLUSTER manipulation; dropping is only supported for OUT_OF_CLUSTER"),
                         index, step.plugin());
             }
@@ -273,7 +274,7 @@ final class RecordFold {
             Throwable cause = unwrap(error);
             TransformException exception = cause instanceof TransformException transformException
                     ? transformException
-                    : TransformException.permanent("step '" + step.plugin() + "' failed: " + cause, cause);
+                    : new PermanentTransformException("step '" + step.plugin() + "' failed: " + cause, cause);
             return new StepFailure(exception, index, step.plugin());
         }
 

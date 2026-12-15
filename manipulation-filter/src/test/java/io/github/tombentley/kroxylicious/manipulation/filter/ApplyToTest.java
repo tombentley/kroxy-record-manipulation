@@ -29,6 +29,7 @@ import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformSe
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
@@ -441,7 +442,7 @@ class ApplyToTest {
     @Test
     void incomingFailureIsReturnedUnchanged() {
         RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
-        StepFailure failure = new StepFailure(TransformException.permanent("origin"), 1, "other-step");
+        StepFailure failure = new StepFailure(new PermanentTransformException("origin"), 1, "other-step");
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
         StepOutcome out = joined(transform.transform(input(record, failure)));

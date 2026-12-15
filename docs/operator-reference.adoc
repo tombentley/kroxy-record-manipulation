@@ -254,10 +254,10 @@ A decorator that absorbs failures reported by earlier steps in the pipeline.
       clearValue: true       # clearKey | clearValue | clearHeaders; at least one must be true
 ----
 
-When the pending outcome for the record is a failure whose category matches `on`, the
+When the pending outcome for the record is a failure whose kind matches `on`, the
 configured substitution is applied instead and the failure is absorbed — later steps see the
 substituted record, not the failure. `on: permanent` absorbs only permanent failures;
-dependency failures (a registry, a key service, I/O) are left in place for the configured
+temporary failures (a registry, a key service, I/O) are left in place for the configured
 error policy to handle. Use `on: any` to absorb those too. Substituting a step that would
 otherwise fail the partition is the intended way to degrade gracefully per record, e.g.
 clearing the value of a record that cannot be parsed.
@@ -377,8 +377,8 @@ policies and unknown values are rejected at startup.
 | The record is excised from the batch; the rest of the message delivers normally. The failure is logged and counted.
 
 | `respond`
-| The broker never sees the produce request (KIP-467-style short-circuit). Every partition of the request is answered with an error, fail-closed: any partition whose manipulation failed carries `INVALID_RECORD` (permanent) with one `recordErrors` entry naming the position of the offending record _within its batch_ (0-based, in wire order, plus the failure message), or `UNKNOWN_SERVER_ERROR` when the failure was a dependency failure (no `recordErrors`; the broker never saw the request and the client may retry). Partitions whose manipulation did not fail carry `INVALID_RECORD` when any failure in the request is permanent, or `UNKNOWN_SERVER_ERROR` when every failure was a dependency failure. `recordErrors` requires produce v8+; it is silently absent on earlier versions.
-| Each failed partition is rewritten in place with no records (`records=null`) and an error code: `INVALID_RECORD` for a permanent failure, `UNKNOWN_SERVER_ERROR` for a dependency failure. Sibling partitions deliver normally.
+| The broker never sees the produce request (KIP-467-style short-circuit). Every partition of the request is answered with an error, fail-closed: any partition whose manipulation failed carries `INVALID_RECORD` (permanent) with one `recordErrors` entry naming the position of the offending record _within its batch_ (0-based, in wire order, plus the failure message), or `UNKNOWN_SERVER_ERROR` when the failure was a temporary failure (no `recordErrors`; the broker never saw the request and the client may retry). Partitions whose manipulation did not fail carry `INVALID_RECORD` when any failure in the request is permanent, or `UNKNOWN_SERVER_ERROR` when every failure was a temporary failure. `recordErrors` requires produce v8+; it is silently absent on earlier versions.
+| Each failed partition is rewritten in place with no records (`records=null`) and an error code: `INVALID_RECORD` for a permanent failure, `UNKNOWN_SERVER_ERROR` for a temporary failure. Sibling partitions deliver normally.
 
 | `passthrough`
 | The record is forwarded untouched; the failure is logged (WARN) and counted. Never the default.
@@ -395,12 +395,12 @@ Notes:
 * `passthrough` is explicit opt-in; no path silently passes a failed record through.
 * Under `respond`, Java clients do not expose `recordErrors`; clients observe the partition
   error codes — `InvalidRecordException` (permanent) or `UnknownServerException`
-  (dependency, retriable). Fetch-side, clients observe the partition error codes on the
+  (temporary, retriable). Fetch-side, clients observe the partition error codes on the
   affected partitions; sibling partitions are unaffected.
 * Decode-time cap trips (see <<resource-control>>) are engine failures, never attributable
   to a step, and always behave as `fail` — even under `onError: passthrough`.
 * Every failure is logged at WARN with `topic`, `partition`, `direction`, `policy`,
-  `category` (`permanent` or `dependency`), `stepIndex` and `plugin`, and counted with
+  `category` (`permanent` or `temporary`), `stepIndex` and `plugin`, and counted with
   `manipulation.errors{policy,category,...}` (see <<metrics>>).
 
 === Example: degrade to a client-visible error instead of a connection drop
@@ -543,7 +543,7 @@ depending on the registry version).
 | Name | Type | Meaning and labels
 
 | `manipulation.records` | counter | Records processed by the pipeline. Labels: `virtual_cluster`, `direction` (`INTO_CLUSTER`/`OUT_OF_CLUSTER`).
-| `manipulation.errors` | counter | Failures observed while applying manipulations. Incremented once per record absorbed by the terminal policy (`passthrough`/`drop`) and once per failed partition under `fail`/`respond`. Labels: `virtual_cluster`, `direction`, `policy` (`fail`/`drop`/`respond`/`passthrough`), `category` (`permanent`/`dependency`). A failure absorbed by an `OnError` step is not counted.
+| `manipulation.errors` | counter | Failures observed while applying manipulations. Incremented once per record absorbed by the terminal policy (`passthrough`/`drop`) and once per failed partition under `fail`/`respond`. Labels: `virtual_cluster`, `direction`, `policy` (`fail`/`drop`/`respond`/`passthrough`), `category` (`permanent`/`temporary`). A failure absorbed by an `OnError` step is not counted.
 | `manipulation.name_mapping_failures` | counter | Topic-id → topic-name resolution failures (produce v13+, fetch v13+); the affected topics are left untouched. Labels: `virtual_cluster`, `direction`.
 | `manipulation.budget.permits_held` | gauge | Bytes currently reserved from the inflight budget. May go temporarily negative while an oversized reservation (larger than the pool) is outstanding.
 | `manipulation.budget.waiters` | gauge | Acquisitions queued and waiting for capacity in the inflight budget.

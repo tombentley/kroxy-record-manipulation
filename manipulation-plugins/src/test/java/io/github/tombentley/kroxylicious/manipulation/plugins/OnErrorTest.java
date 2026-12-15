@@ -23,12 +23,13 @@ import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -190,11 +191,11 @@ class OnErrorTest {
     }
 
     private static StepFailure permanent() {
-        return new StepFailure(TransformException.permanent("boom"), 3, "failing-step");
+        return new StepFailure(new PermanentTransformException("boom"), 3, "failing-step");
     }
 
-    private static StepFailure dependency() {
-        return new StepFailure(TransformException.dependency("registry down"), 3, "failing-step");
+    private static StepFailure temporary() {
+        return new StepFailure(new TemporaryTransformException("registry down"), 3, "failing-step");
     }
 
     private static RecordTransform configure(String on, OnError.Substitute substitute) {
@@ -220,7 +221,7 @@ class OnErrorTest {
     void parsesOnCaseInsensitively() {
         assertThat(join(configure("PERMANENT", new OnError.Substitute(true, null, null)).transform(input(permanent()))))
                 .isInstanceOf(StepEdit.class);
-        assertThat(join(configure("Any", new OnError.Substitute(true, null, null)).transform(input(dependency()))))
+        assertThat(join(configure("Any", new OnError.Substitute(true, null, null)).transform(input(temporary()))))
                 .isInstanceOf(StepEdit.class);
     }
 
@@ -272,8 +273,8 @@ class OnErrorTest {
     }
 
     @Test
-    void dependencyFailurePassesThroughWhenOnIsPermanent() {
-        StepFailure pending = dependency();
+    void temporaryFailurePassesThroughWhenOnIsPermanent() {
+        StepFailure pending = temporary();
 
         StepOutcome out = join(configure("permanent", new OnError.Substitute(null, true, null)).transform(input(pending)));
 
@@ -281,8 +282,8 @@ class OnErrorTest {
     }
 
     @Test
-    void dependencyFailureAbsorbedWhenOnIsAny() {
-        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).transform(input(dependency())));
+    void temporaryFailureAbsorbedWhenOnIsAny() {
+        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).transform(input(temporary())));
 
         assertThat(out).isInstanceOf(StepEdit.class);
     }

@@ -344,7 +344,7 @@ config:
 
 Choice-of-representation rules: `onError` is always a map (`policy` is the only
 discriminant; `{INVALID_RECORD, POLICY_VIOLATION}` for permanent,
-`UNKNOWN_SERVER_ERROR` fixed for dependency failures); `drop` on produce is
+`UNKNOWN_SERVER_ERROR` fixed for temporary failures); `drop` on produce is
 startup-rejected; the direction × policy matrix is validated in `initialize`, beside the
 existing fail-fast checks. `SchemaRef` may exist (later) as *plugin* config for
 schema-selection plugins — it is not in the filter config. The `transformations`/
@@ -394,7 +394,7 @@ byte-identical to what the proxy writes*).
      carries `recordErrors: [{batchIndex, batchIndexErrorMessage}]` naming the position
      of the offending record **within its batch** (0-based, wire order; the KIP-467 wire
      semantics — the broker validates with a positional zipWithIndex) plus a partition
-     `errorMessage`. Dependency failures instead use `UNKNOWN_SERVER_ERROR` with **no**
+     `errorMessage`. Temporary failures instead use `UNKNOWN_SERVER_ERROR` with **no**
      `recordErrors` (retriable, broker never saw the request). `recordErrors` requires
      produce v8+; absent silently on earlier versions.
    - Fetch-side `respond`: failed partitions rewritten in place (`records=null`,
@@ -504,8 +504,8 @@ phase: `ResolvedRecord` key/value are enforced read-only views (`asReadOnlyBuffe
 **P4 — L1 SPI module** (`manipulation-spi`). *Landed* — commit `396c5b4`.
 Depends on `manipulation-records` (for `BatchView`/`RecordView`/`RecordEdit`/`ResolvedRecord`).
 `RecordTransformService`, `RecordTransform`, `StageInput`,
-`StepOutcome`/`StepEdit`/`StepFailure`, `TransformException` (`permanent(...)` /
-`dependency(...)` factories; unchecked; attribution strings), `TransformInitializationContext`
+`StepOutcome`/`StepEdit`/`StepFailure`, `TransformException` (sealed hierarchy —
+`PermanentTransformException` / `TemporaryTransformException` non-sealed cases; unchecked; attribution strings), `TransformInitializationContext`
 (`serviceClient`/`pluginInstance` — mirrors the kroxylicious interface plugins already
 know), package-info contract docs (threading, thread-safety, lifecycle) that state the
 client contract only, per §3 principle 6: what a plugin author must know — plus explicit
@@ -515,8 +515,7 @@ carries a minimal worked example of the intended usage so the contract is discov
 without prose. `ResolvedRecord`
 stays in `manipulation-records` (it is the return type of `RecordEdit.resolve()`);
 `manipulation-spi` imports it from there — no cycle. API-only: no
-behaviour. Also landed as part of the phase: `TransformException` is final with a frozen
-`Category` enum (`permanent`/`dependency` factories); `StageInput.resolved()` throws
+behaviour. Also landed as part of the phase: `TransformException` hierarchy sealed — exactly two non-sealed cases (`PermanentTransformException`/`TemporaryTransformException`), `Category` enum and factories gone; `StageInput.resolved()` throws
 `IllegalStateException` unless the pending outcome is a non-drop `StepEdit` (mirrors
 `RecordEdit.resolve()`); the sealed `StepOutcome` is documented as fixed for the lifetime
 of an SPI major version; the `api-compat` japicmp profile is wired (activates on
@@ -590,14 +589,14 @@ always-map YAML, direction validation at startup; `StepFailure` → policy appli
 **KIP-467 produce `respond`**: request not forwarded, all partitions `INVALID_RECORD`,
 guilty partitions carry `recordErrors` (the position of the offending record within its
 batch + message, the KIP-467 wire semantics) — mirror
-`kroxylicious-record-validation`'s approach via `shortCircuitResponse`; dependency
+`kroxylicious-record-validation`'s approach via `shortCircuitResponse`; temporary
 failures → `UNKNOWN_SERVER_ERROR`, no `recordErrors`; fetch/share-fetch `respond`:
 failed partitions rewritten `records=null` + `errorCode`, siblings deliver; **`OnError`
 L1 decorator plugin** (`on: permanent|any`, `substitute: {clearValue: true}` etc.) in
 `manipulation-plugins`; `manipulation.errors{policy,category}` metric; WARN log per
 manipulation on passthrough (never silent). *Tests*: full policy × direction matrix;
 KIP-467 response asserted record-by-record in a produce harness (record position within
-its batch correct for multi-batch partitions); dependency→`UNKNOWN_SERVER_ERROR`; absorber precedence
+its batch correct for multi-batch partitions); temporary→`UNKNOWN_SERVER_ERROR`; absorber precedence
 (downstream sees failure; first absorber wins; non-absorbed → terminal policy); fetch
 partition rewrite leaves siblings intact; passthrough counted and logged. The
 `StepFailure`/`TransformException` semantics documented in javadoc are the client
@@ -747,7 +746,7 @@ Decisions made landing the phase:
 - Wire-level KIP-467 `recordErrors` (offending record's position within its batch,
   multi-batch) stays pinned by the unit tests (`RecordManipulationFilterErrorTest`); the
   ITs assert the client-visible surface instead — `INVALID_RECORD` surfaces as
-  `InvalidRecordException` (dependency failures as `UnknownServerException`), and nothing
+  `InvalidRecordException` (temporary failures as `UnknownServerException`), and nothing
   is consumable afterwards. `recordErrors` are not exposed by the Java client.
 - `BudgetThrottleIT`: an oversized reservation (2 KB record against a 1 KiB budget with
   `compressionRatio`/`outputToInputSizeRatio` = 1.0) is admitted only when the pool is

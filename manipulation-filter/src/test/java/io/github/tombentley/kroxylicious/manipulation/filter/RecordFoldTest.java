@@ -37,10 +37,11 @@ import io.github.tombentley.kroxylicious.manipulation.records.BatchTransform;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
 import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -202,7 +203,7 @@ class RecordFoldTest {
     void everyStepExecutesAndTheEarliestFailureIsAttributed() {
         List<String> executed = new java.util.ArrayList<>();
         var failer = step("failer", input -> {
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         });
         var observer = step("observer", input -> {
             executed.add("observer:" + (input.pending() instanceof StepFailure ? "failure" : "edit"));
@@ -211,7 +212,7 @@ class RecordFoldTest {
         });
         var fabricator = step("fabricator", input -> {
             executed.add("fabricator");
-            return outcome(new StepFailure(TransformException.permanent("fabricated"), 2, "fabricator"));
+            return outcome(new StepFailure(new PermanentTransformException("fabricated"), 2, "fabricator"));
         });
 
         assertThatThrownBy(() -> run(List.of(failer, observer, fabricator), OUT_OF_CLUSTER, oneRecordBatch()))
@@ -227,7 +228,7 @@ class RecordFoldTest {
     @Test
     void stepReturningEditAfterFailureAbsorbsIt() {
         var failer = step("failer", input -> {
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         });
         var absorber = step("absorber", input -> outcome(edit(RecordEdit.builder().clearValue().build())));
 
@@ -237,15 +238,15 @@ class RecordFoldTest {
     }
 
     @Test
-    void dependencyFailureCategoryTravelsWithTheAttribution() {
+    void temporaryFailureKindTravelsWithTheAttribution() {
         var dep = step("dep", input -> {
-            throw TransformException.dependency("registry down");
+            throw new TemporaryTransformException("registry down");
         });
 
         assertThatThrownBy(() -> run(List.of(dep), OUT_OF_CLUSTER, oneRecordBatch()))
                 .isInstanceOf(FoldFailureException.class)
-                .satisfies(e -> assertThat(((FoldFailureException) e).failure().cause().category())
-                        .isEqualTo(TransformException.Category.DEPENDENCY));
+                .satisfies(e -> assertThat(((FoldFailureException) e).failure().cause())
+                        .isInstanceOf(TemporaryTransformException.class));
     }
 
     @Test
@@ -279,7 +280,7 @@ class RecordFoldTest {
 
     @Test
     void asynchronouslyFailingPluginIsAttributedToItsStep() {
-        var plugin = step("broken", input -> CompletableFuture.failedFuture(TransformException.permanent("async boom")));
+        var plugin = step("broken", input -> CompletableFuture.failedFuture(new PermanentTransformException("async boom")));
 
         assertThatThrownBy(() -> run(List.of(plugin), OUT_OF_CLUSTER, oneRecordBatch()))
                 .isInstanceOf(FoldFailureException.class)
@@ -328,16 +329,16 @@ class RecordFoldTest {
     }
 
     @Test
-    void scriptedFailurePluginAsyncPathIsAttributedWithItsCategory() {
+    void scriptedFailurePluginAsyncPathIsAttributedWithItsKind() {
         var scripted = step("scripted", new io.github.tombentley.kroxylicious.manipulation.testplugins.ScriptedFailurePlugin()
-                .configure(new io.github.tombentley.kroxylicious.manipulation.testplugins.ScriptedFailurePlugin.Config("boom", "dependency", true), null));
+                .configure(new io.github.tombentley.kroxylicious.manipulation.testplugins.ScriptedFailurePlugin.Config("boom", "temporary", true), null));
 
         assertThatThrownBy(() -> run(List.of(scripted), OUT_OF_CLUSTER, oneRecordBatch()))
                 .isInstanceOf(FoldFailureException.class)
                 .satisfies(e -> {
                     StepFailure failure = ((FoldFailureException) e).failure();
                     assertThat(failure.pluginName()).isEqualTo("scripted");
-                    assertThat(failure.cause().category()).isEqualTo(TransformException.Category.DEPENDENCY);
+                    assertThat(failure.cause()).isInstanceOf(TemporaryTransformException.class);
                 });
     }
 
@@ -404,7 +405,7 @@ class RecordFoldTest {
     void pipelineIndexCountsStepsAcrossMatchingManipulations() {
         var ok = step("ok", input -> keep());
         var failer = step("failer", input -> {
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         });
 
         assertThatThrownBy(() -> run(List.of(ok, ok, ok, failer), OUT_OF_CLUSTER, oneRecordBatch()))
@@ -425,7 +426,7 @@ class RecordFoldTest {
     void survivingFailureWithPassthroughPolicyEmitsTheRecordUntouchedAndReportsIt() {
         List<Absorbed> absorbed = new java.util.ArrayList<>();
         var failer = step("failer", input -> {
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         }, new ErrorPolicy(ErrorPolicy.Policy.PASSTHROUGH));
 
         MemoryRecords out = run(List.of(failer), OUT_OF_CLUSTER, oneRecordBatch(), FAIL,
@@ -442,7 +443,7 @@ class RecordFoldTest {
         List<Absorbed> absorbed = new java.util.ArrayList<>();
         var editor = step("editor", input -> outcome(edit(setValue("changed"))));
         var failer = step("failer", input -> {
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         }, new ErrorPolicy(ErrorPolicy.Policy.PASSTHROUGH));
 
         MemoryRecords out = run(List.of(editor, failer), OUT_OF_CLUSTER, oneRecordBatch(), FAIL,
@@ -457,7 +458,7 @@ class RecordFoldTest {
     void survivingFailureWithDropPolicyExcisesTheRecordAndReportsIt() {
         List<Absorbed> absorbed = new java.util.ArrayList<>();
         var failer = step("failer", input -> {
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         }, new ErrorPolicy(ErrorPolicy.Policy.DROP));
 
         MemoryRecords out = run(List.of(failer), OUT_OF_CLUSTER, oneRecordBatch(), FAIL,
@@ -474,7 +475,7 @@ class RecordFoldTest {
         // a drop policy is rejected at startup for produce; the fold refuses to honour one either
         List<Absorbed> absorbed = new java.util.ArrayList<>();
         var failer = step("failer", input -> {
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         }, new ErrorPolicy(ErrorPolicy.Policy.DROP));
 
         assertThatThrownBy(() -> run(List.of(failer), INTO_CLUSTER, oneRecordBatch(), FAIL,
@@ -486,7 +487,7 @@ class RecordFoldTest {
     @Test
     void respondPolicyPropagatesExceptionally() {
         var failer = step("failer", input -> {
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         }, new ErrorPolicy(ErrorPolicy.Policy.RESPOND));
 
         assertThatThrownBy(() -> run(List.of(failer), OUT_OF_CLUSTER, oneRecordBatch()))
@@ -503,7 +504,7 @@ class RecordFoldTest {
             byte[] bytes = new byte[value.remaining()];
             value.get(bytes);
             if ("fail-me".equals(new String(bytes, StandardCharsets.UTF_8))) {
-                throw TransformException.permanent("boom");
+                throw new PermanentTransformException("boom");
             }
             return keep();
         });

@@ -60,28 +60,28 @@ class StepOutcomeTest {
 
     @Test
     void stepFailureRequiresANonNegativeStepIndex() {
-        TransformException cause = TransformException.permanent("boom");
+        TransformException cause = new PermanentTransformException("boom");
         assertThatThrownBy(() -> new StepFailure(cause, -1, "plugin"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void stepFailureRequiresANonNullPluginName() {
-        TransformException cause = TransformException.permanent("boom");
+        TransformException cause = new PermanentTransformException("boom");
         assertThatThrownBy(() -> new StepFailure(cause, 0, null))
                 .isInstanceOf(NullPointerException.class);
     }
 
     @Test
     void stepFailureRequiresANonEmptyPluginName() {
-        TransformException cause = TransformException.permanent("boom");
+        TransformException cause = new PermanentTransformException("boom");
         assertThatThrownBy(() -> new StepFailure(cause, 0, ""))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void stepFailureZeroStepIndexIsAccepted() {
-        TransformException cause = TransformException.dependency("boom");
+        TransformException cause = new TemporaryTransformException("boom");
         StepFailure failure = new StepFailure(cause, 0, "plugin");
         assertThat(failure.stepIndex()).isZero();
         assertThat(failure.pluginName()).isEqualTo("plugin");
@@ -91,7 +91,7 @@ class StepOutcomeTest {
     @Test
     void stepOutcomesCarryStepIndexAndPluginNameAcrossProducers() {
         // The fold attributes; a step passing a failure through must keep the original attribution.
-        TransformException cause = TransformException.permanent("boom");
+        TransformException cause = new PermanentTransformException("boom");
         StepFailure original = new StepFailure(cause, 3, "registry");
         StepFailure passedOn = new StepFailure(original.cause(), original.stepIndex(), original.pluginName());
         assertThat(passedOn).isEqualTo(original);

@@ -16,18 +16,20 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
 
 /**
  * A step that always fails, for exercises the failure paths. An incoming {@link StepFailure} is passed through
  * unchanged; otherwise the step throws (or, with {@code asynchronous: true}, completes its returned stage
- * exceptionally with) a {@link TransformException} with the configured message and category.
+ * exceptionally with) a {@link TransformException} of the configured kind and the configured message.
  */
 @Plugin(configType = ScriptedFailurePlugin.Config.class)
 public final class ScriptedFailurePlugin implements RecordTransformService<ScriptedFailurePlugin.Config> {
@@ -35,7 +37,7 @@ public final class ScriptedFailurePlugin implements RecordTransformService<Scrip
     /**
      * Configuration for the plugin.
      * @param message the failure message (never null)
-     * @param category the failure category: {@code permanent} (default) or {@code dependency}
+     * @param category the failure kind: {@code permanent} (default) or {@code temporary}
      * @param asynchronous when true, fail the returned stage exceptionally rather than throwing synchronously
      */
     public record Config(@JsonProperty(required = true) String message,
@@ -62,15 +64,15 @@ public final class ScriptedFailurePlugin implements RecordTransformService<Scrip
     @Override
     public RecordTransform configure(Config config, TransformInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
-        final boolean dependency;
+        final boolean temporary;
         if ("permanent".equals(config.category())) {
-            dependency = false;
+            temporary = false;
         }
-        else if ("dependency".equals(config.category())) {
-            dependency = true;
+        else if ("temporary".equals(config.category())) {
+            temporary = true;
         }
         else {
-            throw new PluginConfigurationException("category must be 'permanent' or 'dependency' but was '" + config.category() + "'");
+            throw new PluginConfigurationException("category must be 'permanent' or 'temporary' but was '" + config.category() + "'");
         }
         boolean asynchronous = config.asynchronous();
         String message = config.message();
@@ -81,9 +83,9 @@ public final class ScriptedFailurePlugin implements RecordTransformService<Scrip
                     // failures are not absorbed: pass them through unchanged
                     return CompletableFuture.completedFuture(failure);
                 }
-                TransformException failure = dependency
-                        ? TransformException.dependency(message)
-                        : TransformException.permanent(message);
+                TransformException failure = temporary
+                        ? new TemporaryTransformException(message)
+                        : new PermanentTransformException(message);
                 if (asynchronous) {
                     return CompletableFuture.failedFuture(failure);
                 }

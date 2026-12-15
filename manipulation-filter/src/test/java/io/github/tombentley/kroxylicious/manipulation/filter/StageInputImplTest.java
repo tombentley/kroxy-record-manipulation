@@ -16,9 +16,9 @@ import io.kroxylicious.kafka.common.header.Header;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -98,7 +98,7 @@ class StageInputImplTest {
 
     @Test
     void resolvedThrowsWhenThePendingOutcomeIsAFailure() {
-        StepFailure failure = new StepFailure(TransformException.permanent("boom"), 2, "some-plugin");
+        StepFailure failure = new StepFailure(new PermanentTransformException("boom"), 2, "some-plugin");
         StageInputImpl input = new StageInputImpl(null, fakeRecord(), failure);
 
         assertThatThrownBy(input::resolved)

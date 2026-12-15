@@ -29,6 +29,7 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ResourceControl;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
@@ -200,7 +201,7 @@ class BudgetThrottleTest {
             if (input.pending() instanceof StepFailure failure) {
                 return CompletableFuture.completedFuture(failure);
             }
-            throw TransformException.permanent("boom");
+            throw new PermanentTransformException("boom");
         };
     }
 
