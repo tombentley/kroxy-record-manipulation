@@ -327,6 +327,14 @@ Payload-scope plugins (currently the JSON plugins) are never addressed directly 
   absent means the plugin is configured with a null configuration.
 * Nesting is one level deep: a `via:` plugin cannot itself carry a `via:`.
 * A nested step that returns its argument unchanged leaves the record untouched.
+* A nested step that fails permanently fails the record with a message naming the nested
+  plugin and the member; under the `respond` policy the partition is answered with
+  `INVALID_RECORD` as usual. A nested step that fails *temporarily* — by throwing or
+  completing its stage exceptionally with a `TemporaryTransformException` or a subclass —
+  keeps that categorisation across the seam: under `respond` the partition is answered with
+  the retriable `UNKNOWN_SERVER_ERROR`, an `OnError` step with `on: permanent` does **not**
+  absorb the failure, and the `manipulation.errors{category}` metric counts it as
+  `temporary`. Any other exception type from the nested step is permanent.
 
 === JsonRemoveProperties
 

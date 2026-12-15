@@ -34,6 +34,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
@@ -459,10 +460,109 @@ class ApplyToTest {
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
         assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
-                .isInstanceOf(TransformException.class)
+                .isInstanceOf(PermanentTransformException.class)
+                .isNotInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("FailingPayload")
                 .hasMessageContaining("value")
                 .hasMessageContaining("payload is not JSON");
+    }
+
+    /** A payload-scope plugin that fails the member with the given exception, throwing synchronously. */
+    private static PayloadTransformService<Object> syncFailingPlugin(java.util.function.Supplier<RuntimeException> failure) {
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    throw failure.get();
+                };
+            }
+        };
+    }
+
+    /** A payload-scope plugin that fails the member with the given exception via a failed stage. */
+    private static PayloadTransformService<Object> asyncFailingPlugin(java.util.function.Supplier<RuntimeException> failure) {
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> java.util.concurrent.CompletableFuture.failedFuture(failure.get());
+            }
+        };
+    }
+
+    private static RecordTransform transformVia(PayloadTransformService<Object> plugin, RecordMemberTarget target, Map<String, PayloadTransformService<?>> plugins) {
+        plugins.put("Plug", plugin);
+        var config = new ApplyToConfig(target, null, new Via("Plug", java.util.Map.of()));
+        return configure(config, plugins);
+    }
+
+    @Test
+    void temporaryPayloadFailurePropagatesAsTemporary() {
+        RecordTransform transform = transformVia(syncFailingPlugin(() -> new TemporaryTransformException("registry down")),
+                RecordMemberTarget.parse("recordValue"), payloadPlugins());
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+                .isInstanceOf(TemporaryTransformException.class)
+                .hasMessageContaining("Plug")
+                .hasMessageContaining("'value'")
+                .hasMessageContaining("registry down")
+                .hasCauseInstanceOf(TemporaryTransformException.class);
+    }
+
+    @Test
+    void temporaryPayloadFailureCompletedAsynchronouslyPropagatesAsTemporary() {
+        RecordTransform transform = transformVia(asyncFailingPlugin(() -> new TemporaryTransformException("registry down")),
+                RecordMemberTarget.parse("recordValue"), payloadPlugins());
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+                .isInstanceOf(TemporaryTransformException.class)
+                .hasMessageContaining("Plug")
+                .hasMessageContaining("'value'")
+                .hasCauseInstanceOf(TemporaryTransformException.class);
+    }
+
+    @Test
+    void subclassedTemporaryFailureIsRecognisedAcrossTheSeam() {
+        RecordTransform transform = transformVia(syncFailingPlugin(RegistryUnavailableStub::new),
+                RecordMemberTarget.parse("recordValue"), payloadPlugins());
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+                .isInstanceOf(TemporaryTransformException.class)
+                .hasCauseInstanceOf(RegistryUnavailableStub.class);
+    }
+
+    @Test
+    void permanentPayloadFailurePropagatesAsPermanent() {
+        RecordTransform transform = transformVia(syncFailingPlugin(() -> new PermanentTransformException("malformed")),
+                RecordMemberTarget.parse("recordValue"), payloadPlugins());
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+                .isInstanceOf(PermanentTransformException.class)
+                .isNotInstanceOf(TemporaryTransformException.class)
+                .hasMessageContaining("Plug")
+                .hasMessageContaining("'value'")
+                .hasCauseInstanceOf(PermanentTransformException.class);
+    }
+
+    @Test
+    void nestedHeaderFailureMessageNamesTheHeader() {
+        RecordTransform transform = transformVia(syncFailingPlugin(() -> new TemporaryTransformException("registry down")),
+                RecordMemberTarget.parse("headersWithKey(x-auth)"), payloadPlugins());
+        RecordView record = record(bytes("k"), bytes("abc"),
+                new Header[]{ new RecordHeader("x-auth", "aaaa".getBytes(StandardCharsets.UTF_8)) });
+
+        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+                .isInstanceOf(TemporaryTransformException.class)
+                .hasMessageContaining("header 'x-auth'");
+    }
+
+    private static final class RegistryUnavailableStub extends TemporaryTransformException {
+        private RegistryUnavailableStub() {
+            super("registry down");
+        }
     }
 
     @Test

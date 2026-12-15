@@ -34,9 +34,12 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.RecordManipu
 import io.github.tombentley.kroxylicious.manipulation.filter.config.StepConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
+import io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.UpperCasePayload;
 
@@ -45,7 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * End-to-end bridge tests: a step configured as {@code plugin: ApplyTo} nests a payload-scope plugin, and the
  * configured pipeline runs through the record fold on the produce path — including composing with the batch axis
- * (recompression + record pipeline in one pass) and failing the partition when the nested step fails.
+ * (recompression + record pipeline in one pass), failing the partition when the nested step fails, and answering
+ * {@code UNKNOWN_SERVER_ERROR} with the {@code temporary} metric category when the nested step fails temporarily.
  */
 class ApplyToBridgeFilterTest {
 
@@ -80,6 +84,23 @@ class ApplyToBridgeFilterTest {
         return new StepConfig("ApplyTo",
                 new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
                         new ApplyToConfig.Via("FailingPayload", new FailingPayload.Config("payload is not JSON"))));
+    }
+
+    private static StepConfig valueViaTemporaryFailing() {
+        return new StepConfig("ApplyTo",
+                new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
+                        new ApplyToConfig.Via("TempFailingPayload", java.util.Map.of())));
+    }
+
+    /** A payload-scope plugin that fails every member with a temporary failure. */
+    private static PayloadTransformService<Object> tempFailingPayload() {
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, PayloadInitializationContext context) {
+                return (member, ctx) -> java.util.concurrent.CompletableFuture
+                        .failedFuture(new TemporaryTransformException("registry down"));
+            }
+        };
     }
 
     private static RecordManipulationFilter filter(RecordManipulationConfig config) {
@@ -156,6 +177,44 @@ class ApplyToBridgeFilterTest {
                             assertThat(batches).allSatisfy(batch -> assertThat(batch.compressionType()).isEqualTo(CompressionType.ZSTD));
                             assertThat(recordValues(out)).containsExactly("A-B-C");
                         }));
+    }
+
+    @Test
+    void nestedTemporaryPayloadFailureUnderRespondAnswersWithUnknownServerError() {
+        var context = new FakeFactoryContext()
+                .with(RecordTransformService.class, "ApplyTo", new ApplyTo())
+                .with(PayloadTransformService.class, "TempFailingPayload", tempFailingPayload());
+        var config = new RecordManipulationConfig(new ErrorPolicy(ErrorPolicy.Policy.FAIL), null, null,
+                List.of(new Manipulation(new When(Direction.INTO_CLUSTER, null, null),
+                        new Then(null, null, List.of(valueViaTemporaryFailing()),
+                                new ErrorPolicy(ErrorPolicy.Policy.RESPOND)))));
+        var init = new RecordManipulation().initialize(context, config);
+        var filter = new RecordManipulationFilter(init, INLINE);
+        var request = produceRequest(records("boom-me"));
+        var header = new io.kroxylicious.kafka.common.message.RequestHeaderData();
+        var mockContext = MockFilterContext.builder(header, request).build();
+
+        var stage = filter.onProduceRequest(io.kroxylicious.kafka.common.message.ProduceRequestData.HIGHEST_SUPPORTED_VERSION, header, request, mockContext);
+
+        assertThat(stage).succeedsWithin(Duration.ZERO).satisfies(result -> MockFilterContextAssert.assertThat(result)
+                .isShortCircuitResponse()
+                .hasMessageInstanceOfSatisfying(io.kroxylicious.kafka.common.message.ProduceResponseData.class, response -> {
+                    var topic = response.responses().stream()
+                            .filter(t -> TOPIC.equals(t.name()))
+                            .findFirst()
+                            .orElseThrow(() -> new AssertionError("no topic " + TOPIC + " in response"));
+                    var partition = topic.partitionResponses().getFirst();
+                    assertThat(partition.errorCode()).isEqualTo(io.kroxylicious.kafka.common.protocol.Errors.UNKNOWN_SERVER_ERROR.code());
+                    assertThat(partition.recordErrors()).isEmpty();
+                }));
+        var errors = Metrics.globalRegistry.find(ManipulationMetrics.ERRORS)
+                .tag(ManipulationMetrics.VIRTUAL_CLUSTER_LABEL, MockFilterContext.DEFAULT_VIRTUAL_CLUSTER_NAME)
+                .tag(ManipulationMetrics.DIRECTION_LABEL, "INTO_CLUSTER")
+                .tag(ManipulationMetrics.POLICY_LABEL, "respond")
+                .tag(ManipulationMetrics.CATEGORY_LABEL, "temporary")
+                .counter();
+        assertThat(errors).isNotNull();
+        assertThat(errors.count()).isEqualTo(1.0);
     }
 
     @Test

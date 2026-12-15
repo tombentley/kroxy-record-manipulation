@@ -37,6 +37,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
 
@@ -58,7 +59,10 @@ import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializatio
  *       by this step.</li>
  *   <li><b>Nesting.</b> {@code via} names exactly one payload-scope step, resolved and configured at startup;
  *       anything that is not a payload-scope step is rejected at startup. An incoming {@link StepFailure} is
- *       returned unchanged; this step does not absorb failures.</li>
+ *       returned unchanged; this step does not absorb failures. A nested step that fails signals permanent vs
+ *       temporary by throwing {@link PermanentTransformException} / {@link TemporaryTransformException} (or any
+ *       subclass): the categorisation is preserved, wrapped for attribution (plugin and member named, the
+ *       original as cause). Any other exception type is permanent.</li>
  *   <li><b>Identity.</b> A payload-scope step that returns its argument unchanged leaves the record untouched;
  *       if nothing changes, this step emits an edit equivalent to {@code RecordEdit.keep()}.</li>
  * </ul>
@@ -319,8 +323,16 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         }
 
         private TransformException viaFailure(Throwable cause, String what) {
-            return new PermanentTransformException(
-                    "payload-scope plugin '" + viaPlugin + "' failed for record member " + what + ": " + cause, cause);
+            // The payload-scope contract is a categorisation channel: a step signals permanent vs temporary by
+            // throwing a PermanentTransformException or a TemporaryTransformException (or any subclass), and the
+            // machinery preserves the case. The failure is re-wrapped for attribution — the message names this
+            // step's plugin and the record member, the original is the cause — but the case is never flipped.
+            // Any other exception type is permanent, exactly as RecordFold.failureFor treats record-scope steps.
+            String message = "payload-scope plugin '" + viaPlugin + "' failed for record member '" + what + "': " + cause;
+            if (cause instanceof TemporaryTransformException) {
+                return new TemporaryTransformException(message, cause);
+            }
+            return new PermanentTransformException(message, cause);
         }
     }
 }

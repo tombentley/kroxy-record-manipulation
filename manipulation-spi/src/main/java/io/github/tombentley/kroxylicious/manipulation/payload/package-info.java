@@ -59,9 +59,14 @@
  *
  * <p>What a caller must <em>not</em> assume:</p>
  * <ul>
- *   <li>Exception types and wrapping are unspecified — at startup and at run time. A step or a codec may throw
- *       anything; what the calling machinery does with it, and what the stack looks like by the time it
- *       surfaces, may change. Never catch across the boundary and never rely on exception types.</li>
+ *   <li>When a step or a codec fails at run time, the exception type is a categorisation channel: throw
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException} or
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException} (or a subclass
+ *       of either) to signal permanent vs temporary failure. The calling machinery preserves the
+ *       categorisation; any other exception type is treated as permanent. The specific stack and attribution
+ *       wrapping applied across the boundary — which wrapper carries which message, how deep the stack is — is
+ *       unspecified beyond the categorisation. Never catch across the boundary and never rely on message text.
+ *       At startup, any unchecked exception fails startup; the type is unspecified.</li>
  *   <li>{@code codec.tag()} must be equal across calls. The codec class is compared with {@code ==}
  *       (identity); the schema key with {@link java.util.Objects#equals}. Nothing else about tag values —
  *       stability of identity, interning, hash seeds — is defined. Schema keys must be value-semantic for

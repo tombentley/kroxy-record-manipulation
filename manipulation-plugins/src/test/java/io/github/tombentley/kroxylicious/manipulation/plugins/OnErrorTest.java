@@ -198,6 +198,17 @@ class OnErrorTest {
         return new StepFailure(new TemporaryTransformException("registry down"), 3, "failing-step");
     }
 
+    /**
+     * The shape of the failure `ApplyTo` produces for a nested payload-scope failure under {@code on: permanent}:
+     * the bridge preserves the temporary case, wrapping the nested failure for attribution (plugin and member
+     * named, the original as cause).
+     */
+    private static StepFailure nestedTemporaryPayloadFailure() {
+        return new StepFailure(new TemporaryTransformException(
+                "payload-scope plugin 'TempFailingPayload' failed for record member 'value': registry down"),
+                2, "ApplyTo");
+    }
+
     private static RecordTransform configure(String on, OnError.Substitute substitute) {
         return new OnError().configure(new OnError.Config(on, substitute), null);
     }
@@ -279,6 +290,22 @@ class OnErrorTest {
         StepOutcome out = join(configure("permanent", new OnError.Substitute(null, true, null)).transform(input(pending)));
 
         assertThat(out).isSameAs(pending);
+    }
+
+    @Test
+    void nestedPayloadTemporaryFailureIsNotAbsorbedByPermanent() {
+        StepFailure pending = nestedTemporaryPayloadFailure();
+
+        StepOutcome out = join(configure("permanent", new OnError.Substitute(null, true, null)).transform(input(pending)));
+
+        assertThat(out).isSameAs(pending);
+    }
+
+    @Test
+    void nestedPayloadTemporaryFailureAbsorbedWhenOnIsAny() {
+        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).transform(input(nestedTemporaryPayloadFailure())));
+
+        assertThat(out).isInstanceOf(StepEdit.class);
     }
 
     @Test
