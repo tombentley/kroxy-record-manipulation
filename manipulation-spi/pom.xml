@@ -32,17 +32,21 @@
             <artifactId>manipulation-records</artifactId>
         </dependency>
         <!-- For PluginConfigurationException, thrown by configure() to fail startup fast (the
-             record-scope package). Provided scope: compile-visible to plugins, supplied by the proxy
-             at runtime, and not exposed transitively to consumers. -->
+             record-scope package). Provided scope: supplied by the proxy at runtime. Note that plugin
+             authors still resolve kroxylicious-api transitively via manipulation-records (a normal
+             dependency of this module): the SPI signatures expose records types, so that coupling is
+             inherent and intended to be documented, not scoped away. -->
         <dependency>
             <groupId>io.kroxylicious</groupId>
             <artifactId>kroxylicious-api</artifactId>
             <scope>provided</scope>
         </dependency>
         <!-- For the Subject type exposed by StageInput#subject() and PayloadContext#subject().
-             Provided scope: compile-visible to plugins, supplied by the proxy at runtime,
-             deliberately NOT the deprecated io.kroxylicious.identity.Identity bridge —
-             Subject is the stable kroxylicious identity model. -->
+             Provided scope: supplied by the proxy at runtime, deliberately NOT the deprecated
+             io.kroxylicious.identity.Identity bridge — Subject is the stable kroxylicious identity
+             model. As with kroxylicious-api, manipulation-records re-exposes kroxylicious-api at
+             normal scope, so plugin authors resolve these transitively regardless; provided here
+             keeps the payload seam's own compile classpath honest. -->
         <dependency>
             <groupId>io.kroxylicious</groupId>
             <artifactId>kroxylicious-identity-api</artifactId>
