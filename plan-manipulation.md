@@ -303,7 +303,7 @@ steps:
   - plugin: ApplyTo
     config:
       to: value                 # key | value | header(x-trace-id) — closed enum; header = exact name
-      absent: skip              # skip | fail | clear   (default: skip)
+      onAbsentMember: skip      # skip | fail | clear   (default: skip)
       via:                      # L2 plugin, resolved + instanceof-checked at startup
         plugin: JsonRemoveProperties
         config: { remove: ["$.card.cvv"] }
@@ -571,7 +571,7 @@ config rejected at startup, produce/fetch/share-fetch paths.
 `StageInputImpl` (resolved() rebuilt on edit change), fold construction (per-record,
 config order, `StepFailure` propagation, drop-on-produce rejected at the fold boundary),
 single window slot per record across stages, attribution (step index + plugin name), the
-`ApplyTo` bridge L1 plugin (`to: key|value|header(name)`, `absent: skip|fail|clear`,
+`ApplyTo` bridge L1 plugin (`to: key|value|header(name)`, `onAbsentMember: skip|fail|clear`,
 `via:` instanceof-checked at startup, header exact-name only), `RecordEdit.value(...)`
 sugar validated, `manipulation-test-plugins` arrives here (RecordingPlugin,
 ScriptedFailurePlugin, LatencyPlugin). Failure ⇒ whole-partition fail-closed for now
@@ -579,7 +579,7 @@ ScriptedFailurePlugin, LatencyPlugin). Failure ⇒ whole-partition fail-closed f
 *Tests*: fold ordering, last-writer-wins, header concat, `REPLACE_ALL` supersede,
 `StepFailure` attribution (index + name), one window slot across a 6-stage fold
 (instrumented plugin asserting max concurrent stages per record == 1), `ApplyTo`
-behaviours (absent→skip/fail/clear, header exact name, one-level nesting enforced,
+behaviours (onAbsentMember→skip/fail/clear, header exact name, one-level nesting enforced,
 wrong-layer `via` plugin rejected at startup), drop-on-produce mid-fold rejection,
 batch axis + record pipeline compose (recompress + mask in one pass).
 

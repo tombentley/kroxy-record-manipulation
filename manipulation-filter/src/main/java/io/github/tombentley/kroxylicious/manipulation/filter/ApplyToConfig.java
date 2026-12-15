@@ -25,12 +25,12 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *
  * @param to the record member to apply the payload-scope step to: {@code key}, {@code value} or
  *           {@code header(<name>)} — {@code <name>} is an exact, case-sensitive header name (never null)
- * @param absent what to do when the targeted member is absent: {@code skip} (keep, the default), {@code fail}
- *               (fail the record) or {@code clear} (no-op edit; the member is already absent)
+ * @param onAbsentMember what to do when the targeted member is absent: {@code skip} (keep, the default),
+ *               {@code fail} (fail the record) or {@code clear} (no-op edit; the member is already absent)
  * @param via the payload-scope step to apply (never null); its configuration is understood only by that plugin
  */
 public record ApplyToConfig(@JsonProperty(required = true) Target to,
-                            @Nullable Absent absent,
+                            @Nullable Absent onAbsentMember,
                             @JsonProperty(required = true) Via via) {
 
     /**
@@ -38,7 +38,7 @@ public record ApplyToConfig(@JsonProperty(required = true) Target to,
      */
     public ApplyToConfig {
         Objects.requireNonNull(to, "to must not be null");
-        absent = absent != null ? absent : Absent.SKIP;
+        onAbsentMember = onAbsentMember != null ? onAbsentMember : Absent.SKIP;
         Objects.requireNonNull(via, "via must not be null");
     }
 
@@ -173,7 +173,7 @@ public record ApplyToConfig(@JsonProperty(required = true) Target to,
         }
 
         /**
-         * Parses an absent policy from its configuration spelling, case-insensitively.
+         * Parses an onAbsentMember policy from its configuration spelling, case-insensitively.
          * @param wire the configured value (never null)
          * @return the policy
          * @throws IllegalArgumentException if the value names no known policy
@@ -188,7 +188,7 @@ public record ApplyToConfig(@JsonProperty(required = true) Target to,
                 }
             }
             throw new IllegalArgumentException(
-                    "Unknown absent policy '" + wire + "'; expected one of skip, fail, clear");
+                    "Unknown onAbsentMember policy '" + wire + "'; expected one of skip, fail, clear");
         }
     }
 

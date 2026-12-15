@@ -49,8 +49,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializatio
  *   <li><b>Target.</b> {@code to: key | value | header(<name>)}. The header form matches the exact name, never
  *       a pattern; every occurrence (including duplicates) is transformed.</li>
  *   <li><b>Absence.</b> A member that is not there is handled here, never by the payload-scope step:
- *       {@code absent: skip} (the default) keeps the record unchanged, {@code absent: fail} fails the record with
- *       the failure attributed to this step, {@code absent: clear} ensures an already-absent member stays absent —
+ *       {@code onAbsentMember: skip} (the default) keeps the record unchanged, {@code onAbsentMember: fail}
+ *       fails the record with the failure attributed to this step, {@code onAbsentMember: clear} ensures an
+ *       already-absent member stays absent —
  *       an absent key or value is left alone, and for {@code header(<name>)} every header with the name (including
  *       any with null values) is removed. A header with a null value carries no bytes, so it is treated as absent
  *       by this step.</li>
@@ -88,7 +89,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         };
         PayloadTransformService<Object> viaService = resolveVia(config.via(), context);
         PayloadTransform viaTransform = configureVia(config.via(), viaService, payloadContext);
-        return new ApplyToTransform(config.to(), config.absent(), config.via().plugin(), viaService, viaTransform);
+        return new ApplyToTransform(config.to(), config.onAbsentMember(), config.via().plugin(), viaService, viaTransform);
     }
 
     @Override
@@ -166,16 +167,16 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
     private static final class ApplyToTransform implements RecordTransform {
 
         private final Target target;
-        private final Absent absent;
+        private final Absent onAbsentMember;
         private final String viaPlugin;
         private final PayloadTransformService<Object> viaService;
         private final PayloadTransform via;
         private final PayloadContext payloadContext = PayloadContext.simple();
 
-        private ApplyToTransform(Target target, Absent absent, String viaPlugin,
+        private ApplyToTransform(Target target, Absent onAbsentMember, String viaPlugin,
                                  PayloadTransformService<Object> viaService, PayloadTransform via) {
             this.target = target;
-            this.absent = absent;
+            this.onAbsentMember = onAbsentMember;
             this.viaPlugin = viaPlugin;
             this.viaService = viaService;
             this.via = via;
@@ -208,7 +209,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             MemberKind kind = key ? MemberKind.KEY : MemberKind.VALUE;
             String what = key ? "key" : "value";
             if (member == null) {
-                return absentOutcome(what, kind);
+                return onAbsentMemberOutcome(what, kind);
             }
             Payload in = Payload.ofBytes(member);
             return viaCall(in, what).thenApply(out -> {
@@ -241,14 +242,14 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             }
             String what = "header '" + name + "'";
             if (targets.isEmpty()) {
-                if (nullValued && absent == Absent.CLEAR) {
+                if (nullValued && onAbsentMember == Absent.CLEAR) {
                     return CompletableFuture.completedFuture(removeHeadersEdit(name));
                 }
-                if (nullValued && absent == Absent.FAIL) {
+                if (nullValued && onAbsentMember == Absent.FAIL) {
                     return CompletableFuture.failedFuture(new PermanentTransformException(
-                            "record " + what + " has a null value and no bytes to transform (absent: fail)"));
+                            "record " + what + " has a null value and no bytes to transform (onAbsentMember: fail)"));
                 }
-                return absentOutcome(what, MemberKind.HEADER);
+                return onAbsentMemberOutcome(what, MemberKind.HEADER);
             }
             List<Payload> inputs = new ArrayList<>(targets.size());
             List<CompletionStage<Payload>> calls = new ArrayList<>(targets.size());
@@ -275,11 +276,11 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             });
         }
 
-        private CompletionStage<StepOutcome> absentOutcome(String what, MemberKind kind) {
-            return switch (absent) {
+        private CompletionStage<StepOutcome> onAbsentMemberOutcome(String what, MemberKind kind) {
+            return switch (onAbsentMember) {
                 case SKIP -> CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
                 case FAIL -> CompletableFuture.failedFuture(new PermanentTransformException(
-                        "record member " + what + " is absent and absent: fail"));
+                        "record member " + what + " is absent and onAbsentMember: fail"));
                 case CLEAR -> CompletableFuture.completedFuture(switch (kind) {
                     case KEY, VALUE -> new StepEdit(RecordEdit.keep());
                     case HEADER -> removeHeadersEdit(Objects.requireNonNull(target.headerName()));

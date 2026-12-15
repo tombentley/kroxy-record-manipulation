@@ -273,7 +273,7 @@ Payload-scope plugins (currently the JSON plugins) are never addressed directly 
 - plugin: ApplyTo
   config:
     to: value                # key | value | header(<name>) — the name is an exact, case-sensitive header name
-    absent: skip             # skip (the default) | fail | clear
+    onAbsentMember: skip     # skip (the default) | fail | clear
     via:                     # required: the payload-scope step to apply
       plugin: JsonRemoveProperties
       config: { remove: ["$.card.cvv"] }
@@ -281,7 +281,7 @@ Payload-scope plugins (currently the JSON plugins) are never addressed directly 
 
 * `to`: the key, the value, or every header with the configured exact name
   (`header(x-trace-id)`). Every occurrence of a duplicated header is transformed.
-* `absent`: what to do when the targeted member is absent — `skip` (keep the record
+* `onAbsentMember`: what to do when the targeted member is absent — `skip` (keep the record
   unchanged, the default), `fail` (fail the record, attributed to this step), or `clear`
   (an absent key or value is left alone; for `header(<name>)` all headers with the name are
   removed, including null-valued ones).
@@ -568,7 +568,7 @@ binding) is rejected for, among other things:
 * a step whose plugin is unknown, fails to configure, or returns a null transform;
 * an `ApplyTo` step whose `via` plugin is not a payload-scope step (record-scope plugins cannot be
   nested) or whose `via.plugin` is unknown;
-* `header(<name>)` targets that are empty, nested, or malformed; `to`/`absent` spellings
+* `header(<name>)` targets that are empty, nested, or malformed; `to`/`onAbsentMember` spellings
   other than the documented enums;
 * plugin-specific validation, e.g. `InjectHeader`'s missing `key`/`value` or unknown
   `replace`/`whenAbsent`; `OnError`'s missing/empty `substitute`; `JsonRemoveProperties`'
@@ -600,7 +600,7 @@ filterDefinitions:
               - plugin: ApplyTo
                 config:
                   to: value
-                  absent: skip
+                  onAbsentMember: skip
                   via:
                     plugin: JsonRemoveProperties
                     config: { remove: ["$.card.cvv"] }

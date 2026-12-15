@@ -308,7 +308,7 @@ class RecordManipulationConfigBindingTest {
                         - plugin: ApplyTo
                           config:
                             to: value
-                            absent: fail
+                            onAbsentMember: fail
                             via: { plugin: EchoPayload, config: {} }
                 """);
         var steps = config.manipulations().get(0).then().steps();
@@ -316,7 +316,7 @@ class RecordManipulationConfigBindingTest {
         assertThat(steps.get(0).config()).isInstanceOf(ApplyToConfig.class);
         var applyTo = (ApplyToConfig) steps.get(0).config();
         assertThat(applyTo.to().kind()).isEqualTo(ApplyToConfig.Target.Kind.VALUE);
-        assertThat(applyTo.absent()).isEqualTo(ApplyToConfig.Absent.FAIL);
+        assertThat(applyTo.onAbsentMember()).isEqualTo(ApplyToConfig.Absent.FAIL);
         assertThat(applyTo.via().plugin()).isEqualTo("EchoPayload");
         assertThat(applyTo.via().config()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload.Config.class);
     }
@@ -336,7 +336,7 @@ class RecordManipulationConfigBindingTest {
         var applyTo = (ApplyToConfig) config.manipulations().get(0).then().steps().get(0).config();
         assertThat(applyTo.to().kind()).isEqualTo(ApplyToConfig.Target.Kind.HEADER);
         assertThat(applyTo.to().headerName()).isEqualTo("x-auth-token");
-        assertThat(applyTo.absent()).isEqualTo(ApplyToConfig.Absent.SKIP);
+        assertThat(applyTo.onAbsentMember()).isEqualTo(ApplyToConfig.Absent.SKIP);
         assertThat(applyTo.via().config()).isNull();
     }
 

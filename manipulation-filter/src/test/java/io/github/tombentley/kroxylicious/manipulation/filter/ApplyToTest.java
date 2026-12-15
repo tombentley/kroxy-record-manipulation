@@ -284,7 +284,7 @@ class ApplyToTest {
         assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
                 .isInstanceOf(TransformException.class)
                 .hasMessageContaining("value")
-                .hasMessageContaining("absent: fail");
+                .hasMessageContaining("onAbsentMember: fail");
     }
 
     @Test
