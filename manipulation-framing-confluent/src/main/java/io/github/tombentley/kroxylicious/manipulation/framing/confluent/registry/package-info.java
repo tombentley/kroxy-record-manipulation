@@ -6,8 +6,19 @@
 
 /**
  * Compile-time registry schema infrastructure, shared by the validation helpers, the registry client and
- * the (future) framed codecs: {@link io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry}
- * — a fetched schema, parsed/compiled once at fetch time and immutable thereafter.
+ * the (future) framed codecs.
+ *
+ * <p>{@link io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry SchemaEntry}
+ * is an <strong>open container</strong>: the schema id, the registry-reported raw type <em>verbatim</em>
+ * (string dispatch — never an enum) and an opaque compiled artifact, read only through
+ * {@link io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry#compiledAs(Class)}.
+ * {@link io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaCompiler SchemaCompiler}
+ * is the open extension point — a new registry schema type (Protobuf, XSD, OpenAPI, …) is a registrant,
+ * not a code path. {@link io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.AvroSchemaCompiler AvroSchemaCompiler}
+ * and {@link io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.JsonSchemaCompiler JsonSchemaCompiler}
+ * are the built-ins (until format modules exist); the registry client resolves the compiler for the raw
+ * type at fetch time, so compilation happens once per id, not per record. A raw type with no compiler
+ * yields an entry with no compiled artifact — every consumer fails it permanent, naming the raw type.</p>
  *
  * <p>This package does no I/O. Fetching, caching and the client itself live here too (they land with the
  * registry client); the framing module holds the whole family so codecs and the enforcer share one view of

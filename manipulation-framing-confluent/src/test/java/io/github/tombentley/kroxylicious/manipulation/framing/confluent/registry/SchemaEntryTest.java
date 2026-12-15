@@ -6,8 +6,10 @@
 
 package io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry;
 
-import org.apache.avro.SchemaParseException;
+import org.apache.avro.Schema;
 import org.junit.jupiter.api.Test;
+
+import com.networknt.schema.JsonSchema;
 
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryContentException;
 
@@ -17,117 +19,77 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SchemaEntryTest {
 
     private static final String AVRO_WIDGET = "{\"type\":\"record\",\"name\":\"Widget\",\"fields\":[{\"name\":\"a\",\"type\":\"int\"}]}";
+    private static final String JSON_OBJECT = "{ \"type\": \"object\" }";
 
     @Test
-    void avroParsesAndExposesTheSchema() {
-        SchemaEntry entry = SchemaEntry.avro(11, AVRO_WIDGET);
-        assertThat(entry.type()).isEqualTo(SchemaEntry.Type.AVRO);
-        assertThat(entry.rawSchemaType()).isEqualTo("AVRO");
+    void schemaIdAndRawSchemaTypeRoundTrip() {
+        SchemaEntry entry = SchemaEntry.compiled(11, "AVRO", new AvroSchemaCompiler().compile(11, AVRO_WIDGET));
         assertThat(entry.schemaId()).isEqualTo(11);
-        assertThat(entry.avroSchema()).isNotNull();
-        assertThat(entry.jsonSchema()).isNull();
+        assertThat(entry.rawSchemaType()).isEqualTo("AVRO");
+        assertThat(entry.isCompiled()).isTrue();
     }
 
     @Test
-    void avroRejectsUnparseableSchemaAsContentFailure() {
-        assertThatThrownBy(() -> SchemaEntry.avro(12, "{\"type\":\"n\\ot-a-schema\""))
-                .isInstanceOf(RegistryContentException.class)
-                .hasMessageContaining("schema id 12")
-                .hasCauseInstanceOf(SchemaParseException.class);
+    void rawSchemaTypeIsKeptVerbatim() {
+        SchemaEntry entry = SchemaEntry.unsupported(31, "protobuf");
+        assertThat(entry.rawSchemaType()).isEqualTo("protobuf");
     }
 
     @Test
-    void avroRejectsNullSchema() {
-        assertThatThrownBy(() -> SchemaEntry.avro(1, null))
+    void compiledRejectsNullArtifact() {
+        assertThatThrownBy(() -> SchemaEntry.compiled(1, "AVRO", null))
                 .isInstanceOf(NullPointerException.class);
     }
 
     @Test
-    void jsonCompilesEachSupportedDialectIri() {
-        String[] dialects = {
-                "http://json-schema.org/draft-04/schema#",
-                "http://json-schema.org/draft-06/schema#",
-                "http://json-schema.org/draft-07/schema#",
-                "https://json-schema.org/draft/2019-09/schema",
-                "https://json-schema.org/draft/2020-12/schema" };
-        for (String dialect : dialects) {
-            SchemaEntry entry = SchemaEntry.json(21,
-                    "{ \"$schema\": \"" + dialect + "\", \"type\": \"object\" }");
-            assertThat(entry.type()).as(dialect).isEqualTo(SchemaEntry.Type.JSON);
-            assertThat(entry.jsonSchema()).as(dialect).isNotNull();
-        }
-    }
-
-    @Test
-    void jsonDefaultsTo2020WhenSchemaKeywordAbsent() {
-        SchemaEntry entry = SchemaEntry.json(22, "{ \"type\": \"object\" }");
-        assertThat(entry.type()).isEqualTo(SchemaEntry.Type.JSON);
-        assertThat(entry.jsonSchema()).isNotNull();
-    }
-
-    @Test
-    void jsonRejectsUnrecognisedSchemaKeywordAsContentFailure() {
-        assertThatThrownBy(() -> SchemaEntry.json(23,
-                "{ \"$schema\": \"http://json-schema.org/draft-03/schema#\", \"type\": \"object\" }"))
-                .isInstanceOf(RegistryContentException.class)
-                .hasMessageContaining("schema id 23")
-                .hasMessageContaining("unrecognizable schema");
-    }
-
-    @Test
-    void jsonRejectsUnparseableDocumentAsContentFailure() {
-        assertThatThrownBy(() -> SchemaEntry.json(24, "{ not json"))
-                .isInstanceOf(RegistryContentException.class)
-                .hasMessageContaining("schema id 24");
-    }
-
-    @Test
-    void jsonRejectsTruncatedDocumentAsContentFailure() {
-        assertThatThrownBy(() -> SchemaEntry.json(25, "{"))
-                .isInstanceOf(RegistryContentException.class)
-                .hasMessageContaining("schema id 25");
-    }
-
-    @Test
-    void jsonRejectsTrailingGarbageAfterTheSchemaDocument() {
-        assertThatThrownBy(() -> SchemaEntry.json(26, "{ \"type\": \"object\" } garbage"))
-                .isInstanceOf(RegistryContentException.class)
-                .hasMessageContaining("schema id 26");
-    }
-
-    @Test
-    void jsonRejectsUncompilableDocumentAsContentFailure() {
-        assertThatThrownBy(() -> SchemaEntry.json(27, "{ \"items\": 5 }"))
-                .isInstanceOf(RegistryContentException.class)
-                .hasMessageContaining("schema id 27");
-    }
-
-    @Test
-    void jsonRejectsEmptyDocumentAsContentFailure() {
-        assertThatThrownBy(() -> SchemaEntry.json(28, ""))
-                .isInstanceOf(RegistryContentException.class)
-                .hasMessageContaining("schema id 28");
-    }
-
-    @Test
-    void jsonRejectsNullSchema() {
-        assertThatThrownBy(() -> SchemaEntry.json(1, null))
+    void compiledRejectsNullRawType() {
+        assertThatThrownBy(() -> SchemaEntry.compiled(1, null, new Object()))
                 .isInstanceOf(NullPointerException.class);
     }
 
     @Test
-    void unsupportedCarriesTheRawTypeString() {
-        SchemaEntry entry = SchemaEntry.unsupported(31, "PROTOBUF");
-        assertThat(entry.type()).isEqualTo(SchemaEntry.Type.UNSUPPORTED);
+    void compiledAsReturnsTheArtifactForTheRightType() {
+        SchemaEntry entry = SchemaEntry.compiled(12, "AVRO", new AvroSchemaCompiler().compile(12, AVRO_WIDGET));
+        assertThat(entry.compiledAs(Schema.class)).isNotNull();
+    }
+
+    @Test
+    void compiledAsRejectsWrongArtifactTypeAsContentFailure() {
+        SchemaEntry entry = SchemaEntry.compiled(13, "JSON", new JsonSchemaCompiler().compile(13, JSON_OBJECT));
+        assertThatThrownBy(() -> entry.compiledAs(Schema.class))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("schema id 13");
+    }
+
+    @Test
+    void compiledAsRejectsNullType() {
+        SchemaEntry entry = SchemaEntry.compiled(14, "JSON", new JsonSchemaCompiler().compile(14, JSON_OBJECT));
+        assertThatThrownBy(() -> entry.compiledAs(null))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void unsupportedEntryCarriesNoArtifactAndFailsNamingTheRawType() {
+        SchemaEntry entry = SchemaEntry.unsupported(15, "PROTOBUF");
+        assertThat(entry.isCompiled()).isFalse();
+        assertThat(entry.schemaId()).isEqualTo(15);
         assertThat(entry.rawSchemaType()).isEqualTo("PROTOBUF");
-        assertThat(entry.schemaId()).isEqualTo(31);
-        assertThat(entry.avroSchema()).isNull();
-        assertThat(entry.jsonSchema()).isNull();
+        assertThatThrownBy(() -> entry.compiledAs(Schema.class))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("PROTOBUF");
     }
 
     @Test
     void unsupportedRejectsNullRawType() {
         assertThatThrownBy(() -> SchemaEntry.unsupported(1, null))
                 .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void builtInCompilersFeedTheContainer() {
+        SchemaEntry avro = SchemaEntry.compiled(16, "AVRO", new AvroSchemaCompiler().compile(16, AVRO_WIDGET));
+        assertThat(avro.compiledAs(Schema.class)).isNotNull();
+        SchemaEntry json = SchemaEntry.compiled(17, "JSON", new JsonSchemaCompiler().compile(17, JSON_OBJECT));
+        assertThat(json.compiledAs(JsonSchema.class)).isNotNull();
     }
 }

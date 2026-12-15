@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import org.apache.avro.Schema;
 import org.apache.avro.generic.GenericDatumReader;
 import org.apache.avro.io.BinaryDecoder;
 import org.apache.avro.io.DecoderFactory;
@@ -19,6 +20,7 @@ import org.apache.avro.io.DecoderFactory;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.networknt.schema.JsonSchema;
 import com.networknt.schema.JsonSchemaException;
 import com.networknt.schema.ValidationMessage;
 
@@ -34,23 +36,23 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
  *       thread-safe to share); the payload must decode to exhaustion, or the trailing bytes are a
  *       conformance failure;</li>
  *   <li><strong>JSON</strong> — parse with {@code FAIL_ON_TRAILING_TOKENS}; validate against the compiled
- *       schema (2020-12 dialect default, remote {@code $ref}s never fetched — see {@link SchemaEntry#json});
- *       a payload that does not validate is a conformance failure;</li>
- *   <li><strong>unusable entries</strong> — an entry of type {@code UNSUPPORTED} is a content failure, not a
- *       conformance failure (retrying with the same input will not help).</li>
+ *       schema (2020-12 dialect default, remote {@code $ref}s never fetched — see
+ *       {@code JsonSchemaCompiler}); a payload that does not validate is a conformance failure;</li>
+ *   <li><strong>unusable entries</strong> — an entry with no compiled artifact (an unknown raw schema type)
+ *       is a content failure, not a conformance failure (retrying with the same input will not help).</li>
  * </ul>
  *
  * <p>Both styles are offered, deliberately — callers pick:</p>
  * <ul>
  *   <li>{@link #validateAvro} / {@link #validateJson} return the list of problems; empty means the payload
- *       conforms. Wrong-kind entries and {@code UNSUPPORTED} entries still throw — those are usage/content
- *       failures, not conformance outcomes;</li>
+ *       conforms. Wrong-kind entries and entries with no compiled artifact still throw — those are
+ *       usage/content failures, not conformance outcomes;</li>
  *   <li>{@link #requireAvroConforms} / {@link #requireJsonConforms} do the same check and throw
  *       {@link RegistryContentException} (permanent) when anything is wrong.</li>
  * </ul>
  *
- * <p>These helpers do no I/O. Attribute the failure at the call site (the enforcer knows the record member;
- * a codec knows the id it was asked to decode).</p>
+ * <p>These helpers are the built-in AVRO/JSON pair. They do no I/O. Attribute the failure at the call site
+ * (the enforcer knows the record member; a codec knows the id it was asked to decode).</p>
  */
 public final class SchemaValidation {
 
@@ -63,20 +65,20 @@ public final class SchemaValidation {
     /**
      * Decode-validates a payload against the entry's Avro schema. The decode discards values as it goes —
      * ordering of fields is what matters, not materializing the record.
-     * @param entry the compiled schema (never null); must be {@link SchemaEntry.Type#AVRO}
+     * @param entry the compiled schema (never null); must carry an Avro artifact (see {@code AvroSchemaCompiler})
      * @param payload the serialized payload, positioned anywhere (never null)
      * @return the conformance problems; empty when the payload conforms
      * @throws NullPointerException if {@code entry} or {@code payload} is null
-     * @throws IllegalArgumentException if {@code entry} is not an AVRO entry
-     * @throws RegistryContentException if {@code entry} is {@link SchemaEntry.Type#UNSUPPORTED}
+     * @throws IllegalArgumentException if {@code entry} does not carry an Avro artifact
+     * @throws RegistryContentException if {@code entry} carries no compiled artifact
      */
     public static List<String> validateAvro(SchemaEntry entry, ByteBuffer payload) {
-        requireType(entry, SchemaEntry.Type.AVRO, "Avro");
+        Schema schema = requireArtifact(entry, Schema.class, "Avro");
         Objects.requireNonNull(payload, "payload must not be null");
         byte[] bytes = toBytes(payload);
         BinaryDecoder decoder = DecoderFactory.get().binaryDecoder(bytes, null);
         try {
-            GenericDatumReader<Object> reader = new GenericDatumReader<>(entry.avroSchema());
+            GenericDatumReader<Object> reader = new GenericDatumReader<>(schema);
             reader.read(null, decoder);
         }
         catch (IOException | RuntimeException e) {
@@ -92,15 +94,15 @@ public final class SchemaValidation {
 
     /**
      * Validates a payload against the entry's JSON Schema.
-     * @param entry the compiled schema (never null); must be {@link SchemaEntry.Type#JSON}
+     * @param entry the compiled schema (never null); must carry a JSON artifact (see {@code JsonSchemaCompiler})
      * @param payload the serialized payload, positioned anywhere (never null)
      * @return the conformance problems; empty when the payload conforms
      * @throws NullPointerException if {@code entry} or {@code payload} is null
-     * @throws IllegalArgumentException if {@code entry} is not a JSON entry
-     * @throws RegistryContentException if {@code entry} is {@link SchemaEntry.Type#UNSUPPORTED}
+     * @throws IllegalArgumentException if {@code entry} does not carry a JSON artifact
+     * @throws RegistryContentException if {@code entry} carries no compiled artifact
      */
     public static List<String> validateJson(SchemaEntry entry, ByteBuffer payload) {
-        requireType(entry, SchemaEntry.Type.JSON, "JSON");
+        JsonSchema jsonSchema = requireArtifact(entry, JsonSchema.class, "JSON");
         Objects.requireNonNull(payload, "payload must not be null");
         byte[] bytes = toBytes(payload);
         final JsonNode document;
@@ -115,7 +117,7 @@ public final class SchemaValidation {
         }
         final List<ValidationMessage> errors;
         try {
-            errors = List.copyOf(entry.jsonSchema().validate(document));
+            errors = List.copyOf(jsonSchema.validate(document));
         }
         catch (JsonSchemaException e) {
             // e.g. a remote $ref — never fetched, fails closed here
@@ -129,11 +131,11 @@ public final class SchemaValidation {
 
     /**
      * {@link #validateAvro}, throwing on any problem.
-     * @param entry the compiled schema (never null); must be {@link SchemaEntry.Type#AVRO}
+     * @param entry the compiled schema (never null); must carry an Avro artifact
      * @param payload the serialized payload (never null)
-     * @throws RegistryContentException if the payload does not conform
+     * @throws RegistryContentException if the payload does not conform, or {@code entry} carries no compiled artifact
      * @throws NullPointerException if {@code entry} or {@code payload} is null
-     * @throws IllegalArgumentException if {@code entry} is not an AVRO entry
+     * @throws IllegalArgumentException if {@code entry} does not carry an Avro artifact
      */
     public static void requireAvroConforms(SchemaEntry entry, ByteBuffer payload) {
         throwIfErrors(validateAvro(entry, payload));
@@ -141,25 +143,30 @@ public final class SchemaValidation {
 
     /**
      * {@link #validateJson}, throwing on any problem.
-     * @param entry the compiled schema (never null); must be {@link SchemaEntry.Type#JSON}
+     * @param entry the compiled schema (never null); must carry a JSON artifact
      * @param payload the serialized payload (never null)
-     * @throws RegistryContentException if the payload does not conform
+     * @throws RegistryContentException if the payload does not conform, or {@code entry} carries no compiled artifact
      * @throws NullPointerException if {@code entry} or {@code payload} is null
-     * @throws IllegalArgumentException if {@code entry} is not a JSON entry
+     * @throws IllegalArgumentException if {@code entry} does not carry a JSON artifact
      */
     public static void requireJsonConforms(SchemaEntry entry, ByteBuffer payload) {
         throwIfErrors(validateJson(entry, payload));
     }
 
-    private static void requireType(SchemaEntry entry, SchemaEntry.Type expected, String what) {
+    private static <T> T requireArtifact(SchemaEntry entry, Class<T> artifactType, String what) {
         Objects.requireNonNull(entry, "entry must not be null");
-        if (entry.type() == SchemaEntry.Type.UNSUPPORTED) {
+        if (!entry.isCompiled()) {
             throw new RegistryContentException("schema id " + entry.schemaId() + " is of type " + entry.rawSchemaType()
                     + ", which is not supported (supported: AVRO, JSON)");
         }
-        if (entry.type() != expected) {
+        try {
+            return entry.compiledAs(artifactType);
+        }
+        catch (RegistryContentException e) {
             throw new IllegalArgumentException(
-                    "schema id " + entry.schemaId() + " is of type " + entry.rawSchemaType() + ", expected " + what);
+                    "schema id " + entry.schemaId() + " is of type " + entry.rawSchemaType()
+                            + ", which did not compile to an " + what + " artifact",
+                    e);
         }
     }
 
