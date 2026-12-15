@@ -30,11 +30,11 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ResourceControl;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.LatencyPlugin;
 
 import static java.nio.charset.StandardCharsets.UTF_8;

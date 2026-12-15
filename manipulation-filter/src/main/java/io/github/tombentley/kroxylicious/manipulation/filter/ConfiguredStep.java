@@ -9,7 +9,7 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 import java.util.Objects;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 
 /**
  * The runtime form of one configured record-axis step: the plugin name it was configured with, its configured

@@ -34,12 +34,12 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.RecordManipu
 import io.github.tombentley.kroxylicious.manipulation.filter.config.StepConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.UpperCasePayload;
 

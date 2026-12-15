@@ -1,0 +1,129 @@
+/*
+ * Copyright Record Manipulation Contributors.
+ *
+ * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+/**
+ * <p>The payload-scope plugin contract for record manipulation: one record member in, one record member out, with bytes as
+ * the currency of the seam. A plugin implements
+ * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService}; the framework
+ * configures one {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform} per configured
+ * step and applies it to every record member the step targets. An absent member is skipped by the calling machinery; a
+ * transform is never invoked for it.</p>
+ *
+ * <p><b>Terminology.</b> A <em>record member</em> is one of the record's key, its value, or one of its headers —
+ * the unit a step is applied to. The word "field" is deliberately never used for a record member, because
+ * payload formats have fields of their own. Inside a format, use the format's own vocabulary:
+ * <em>schema field</em> (Avro, Protobuf), <em>property</em> (JSON).</p>
+ *
+ * <p>What a caller must know:</p>
+ * <ul>
+ *   <li><b>Lifecycle.</b> {@code configure} is called once, at startup, on the startup thread — throw any
+ *       unchecked exception to fail startup instead of running misconfigured. The configured transform is then
+ *       invoked once per targeted record member. {@code close} is called at shutdown, after which the transform is
+ *       never invoked again.</li>
+ *   <li><b>Threading.</b> Transforms are invoked on the calling flow's assembly thread, sequentially with
+ *       respect to the steps before and after them for the same record member. Steps for different records (and
+ *       different members) may run concurrently, so transform instances must be thread-safe and must not carry
+ *       per-member mutable state; per-member state belongs in locals. The returned stage may be completed on
+ *       any thread; do not block on the calling thread — run slow work on your own executor and complete the
+ *       stage when it finishes.</li>
+ *   <li><b>The zero-marshalling rule.</b> {@code context.read(p, codec)} reuses the tree {@code p} already
+ *       carries iff the codec's tag has the same codec class (compared with {@code ==}) and schema key as the
+ *       tag the tree was written with and the codec's tree type fits the tree; otherwise the payload is
+ *       re-encoded once and parsed. The reuse is an optimisation, never a correctness assumption — fall back
+ *       to re-encoding rather than guessing. {@code context.write(codec, tree)} never encodes: encoding
+ *       happens at most once, the first
+ *       time {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#bytes()} is called. A stage
+ *       that returns its argument payload, reference-identical, changes nothing.</li>
+ *   <li><b>Shading.</b> Codecs and SPI-visible modules must not be shaded, relocated or repackaged: the
+ *       {@code CodecTag} identifies a codec by its {@code Class} object, and the class <em>is</em> the
+ *       identity. A shaded duplicate is a different class — every tag check silently deopts to
+ *       re-encode+parse. That is never corruption, but the zero-marshalling rule stops working for any
+ *       pipeline whose steps load the shaded copy.</li>
+ *   <li><b>Byte-oriented steps</b> (compression, HMAC, base64) call {@code member.bytes()}, do their work on
+ *       the bytes, and return {@code Payload.ofBytes(...)}. They never trigger an encode they did not ask
+ *       for, and a carried tree is encoded at most once for them.</li>
+ *   <li><b>The record context.</b> A step nested in a managed pipeline sees where the record it is working on
+ *       is and on whose behalf it is being processed: {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#topic()},
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#partition()},
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#subject()} and
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#headers()}. Headers are the
+ *       headers as folded as of this step — the same view {@code StageInput.resolved()} presents at record scope —
+ *       handed out as {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.HeaderView} records (the name
+ *       never null; a null buffer value is a null-valued header). Out-of-band — tests, or
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#simple()} — the accessors are
+ *       absent: null, null, null and the empty list. Of these, only {@code subject()} references a type outside
+ *       this contract: {@code io.kroxylicious.identity.Subject}, the stable kroxylicious identity model, supplied
+ *       by the proxy at run time.</li>
+ *   <li><b>Validity window.</b> The payload, its buffers, and every tree handed out by {@code read} are valid
+ *       only until the enclosing record's processing completes: never retain them, never hand them to another
+ *       thread, never mutate a wire-derived buffer's content. For wire-backed payloads, buffers share memory
+ *       with the record block. The record context's headers share memory with the record block the same way.</li>
+ *   <li><b>Trees are shared and mutable.</b> In-place edit of the tree is the efficient fold. A tree passed
+ *       to {@code context.write} is treated as owned by the payload from that point on; do not mutate it
+ *       afterwards.</li>
+ *   <li><b>No format translation at the seam.</b> The contract does not map between payload formats. A codec
+ *       handed bytes of an unexpected family fails with its own parse error; translation belongs in a plugin
+ *       written for it.</li>
+ * </ul>
+ *
+ * <p>What a caller must <em>not</em> assume:</p>
+ * <ul>
+ *   <li>When a step or a codec fails at run time, the exception type is a categorisation channel: throw
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException} or
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException} (or a subclass
+ *       of either) to signal permanent vs temporary failure. The calling machinery preserves the
+ *       categorisation; any other exception type is treated as permanent. The specific stack and attribution
+ *       wrapping applied across the boundary — which wrapper carries which message, how deep the stack is — is
+ *       unspecified beyond the categorisation. Never catch across the boundary and never rely on message text.
+ *       At startup, any unchecked exception fails startup; the type is unspecified.</li>
+ *   <li>{@code codec.tag()} must be equal across calls. The codec class is compared with {@code ==}
+ *       (identity); the schema key with {@link java.util.Objects#equals}. Nothing else about tag values —
+ *       stability of identity, interning, hash seeds — is defined. Schema keys must be value-semantic for
+ *       the reuse rule to work, and it is the codec's responsibility to choose canonical ones.</li>
+ *   <li>{@code context.read} may be observed by the calling framework (e.g. transcode counters). Observation
+ *       never changes the behaviour, but it is not specified away either.</li>
+ *   <li>{@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload} has no content equality; only
+ *       reference identity is defined, and only as the "no change" signal.</li>
+ *   <li>Unspecified behaviour is unspecified on purpose, and may change without notice.</li>
+ * </ul>
+ *
+ * <p>Minimal shape of a step:</p>
+ *
+ * <pre>{@code
+ * public final class Shout implements PayloadTransformService<Shout.Config> {
+ *
+ *     public record Config() { }
+ *
+ *     @Override
+ *     public PayloadTransform configure(Config config, PayloadInitializationContext context) {
+ *         return (member, ctx) -> {
+ *             ByteBuffer in = member.bytes();
+ *             byte[] bytes = new byte[in.remaining()];
+ *             in.get(bytes);
+ *             for (int i = 0; i < bytes.length; i++) {
+ *                 if (bytes[i] >= 'a' && bytes[i] <= 'z') {
+ *                     bytes[i] -= 32; // ASCII lowercase to upper
+ *                 }
+ *             }
+ *             return CompletableFuture.completedFuture(Payload.ofBytes(ByteBuffer.wrap(bytes)));
+ *         };
+ *     }
+ * }
+ * }</pre>
+ *
+ * <p>A codec-using step instead reads its member with {@code context.read(member, CODEC)}, edits the returned
+ * tree in place, and returns {@code context.write(CODEC, tree)} when it changed anything, or {@code member}
+ * when it did not.</p>
+ */
+@ReturnValuesAreNonnullByDefault
+@DefaultAnnotationForParameters(NonNull.class)
+@DefaultAnnotation(NonNull.class)
+package io.github.tombentley.kroxylicious.manipulation.spi.payload;
+
+import edu.umd.cs.findbugs.annotations.DefaultAnnotation;
+import edu.umd.cs.findbugs.annotations.DefaultAnnotationForParameters;
+import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.ReturnValuesAreNonnullByDefault;

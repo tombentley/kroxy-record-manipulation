@@ -22,27 +22,27 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
-import io.github.tombentley.kroxylicious.manipulation.payload.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
-import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
  * The bridge between the record scope and the payload scope: applies a nested payload-scope step to one record

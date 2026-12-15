@@ -21,10 +21,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

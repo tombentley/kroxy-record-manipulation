@@ -21,11 +21,11 @@ import com.flipkart.zjsonpatch.JsonPatch;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 
 /**
  * Applies a configured <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch document to each

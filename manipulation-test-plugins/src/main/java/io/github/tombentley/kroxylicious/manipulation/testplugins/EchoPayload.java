@@ -10,8 +10,8 @@ import java.util.concurrent.CompletableFuture;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 
 /**
  * A payload-scope step that changes nothing: the very payload it received is returned, reference-identical.
@@ -35,8 +35,8 @@ public final class EchoPayload implements PayloadTransformService<EchoPayload.Co
     }
 
     @Override
-    public io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform configure(Config config,
-                                                                                             PayloadInitializationContext context) {
+    public io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform configure(Config config,
+                                                                                                 PayloadInitializationContext context) {
         return (member, context1) -> CompletableFuture.completedFuture(member);
     }
 }

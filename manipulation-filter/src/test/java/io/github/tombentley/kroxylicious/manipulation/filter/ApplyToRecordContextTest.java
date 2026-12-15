@@ -33,13 +33,13 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.RecordManipu
 import io.github.tombentley.kroxylicious.manipulation.filter.config.StepConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
-import io.github.tombentley.kroxylicious.manipulation.payload.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.plugins.InjectHeader;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -76,7 +76,7 @@ class ApplyToRecordContextTest {
         final List<Recorded> invocations = new ArrayList<>();
 
         @Override
-        public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+        public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
             return (member, ctx) -> {
                 invocations.add(new Recorded(ctx.topic(), ctx.partition(), ctx.subject(), ctx.headers()));
                 return CompletableFuture.completedFuture(member);

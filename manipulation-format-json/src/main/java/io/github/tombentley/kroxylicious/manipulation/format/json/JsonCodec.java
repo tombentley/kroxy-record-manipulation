@@ -13,8 +13,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import io.github.tombentley.kroxylicious.manipulation.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 
 /**
  * A Jackson 2 codec for JSON documents, trees represented as {@link JsonNode}. The codec is schemaless: its

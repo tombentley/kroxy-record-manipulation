@@ -12,7 +12,7 @@ import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

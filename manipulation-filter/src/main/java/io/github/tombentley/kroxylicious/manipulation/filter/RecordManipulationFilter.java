@@ -50,8 +50,8 @@ import io.github.tombentley.kroxylicious.manipulation.records.BatchTransform;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

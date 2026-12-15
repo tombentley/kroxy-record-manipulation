@@ -16,7 +16,7 @@ import io.kroxylicious.kafka.common.message.ProduceRequestData;
 import io.kroxylicious.kafka.common.message.ProduceResponseData;
 import io.kroxylicious.kafka.common.protocol.Errors;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

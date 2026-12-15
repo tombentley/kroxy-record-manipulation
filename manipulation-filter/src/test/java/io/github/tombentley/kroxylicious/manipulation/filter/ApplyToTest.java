@@ -24,20 +24,20 @@ import io.kroxylicious.proxy.plugin.UnknownPluginInstanceException;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Via;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
-import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
@@ -225,7 +225,7 @@ class ApplyToTest {
     void configureWrapsViaConfigureFailures() {
         PayloadTransformService<Object> throwing = new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
                 throw new IllegalStateException("kaboom");
             }
         };
@@ -243,7 +243,7 @@ class ApplyToTest {
     void configureRejectsAViaReturningNullTransform() {
         PayloadTransformService<Object> nullTransform = new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
                 return null;
             }
         };
@@ -476,7 +476,7 @@ class ApplyToTest {
     private static PayloadTransformService<Object> syncFailingPlugin(java.util.function.Supplier<RuntimeException> failure) {
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> {
                     throw failure.get();
                 };
@@ -488,7 +488,7 @@ class ApplyToTest {
     private static PayloadTransformService<Object> asyncFailingPlugin(java.util.function.Supplier<RuntimeException> failure) {
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> java.util.concurrent.CompletableFuture.failedFuture(failure.get());
             }
         };
@@ -574,7 +574,7 @@ class ApplyToTest {
     void payloadScopeStageCompletingWithNullFailsTheStage() {
         PayloadTransformService<Object> nullOut = new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(null);
             }
         };
@@ -604,7 +604,7 @@ class ApplyToTest {
         private final java.util.List<PayloadTransform> closed = new java.util.ArrayList<>();
 
         @Override
-        public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext context) {
+        public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
             return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(member);
         }
 

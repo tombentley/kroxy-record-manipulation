@@ -18,8 +18,8 @@ import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadCodecConformanceTest;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodecConformanceTest;
 
 /**
  * The conformance contract, run against the Jackson 2 JSON codec.

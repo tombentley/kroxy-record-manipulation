@@ -38,11 +38,11 @@ import io.github.tombentley.kroxylicious.manipulation.records.BatchTransform;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
 import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
-import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -107,11 +107,11 @@ class RecordFoldTest {
         return new ByteBufferOutputStream(256);
     }
 
-    private static ConfiguredStep step(String plugin, io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform transform) {
+    private static ConfiguredStep step(String plugin, io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform transform) {
         return new ConfiguredStep(plugin, transform, FAIL);
     }
 
-    private static ConfiguredStep step(String plugin, io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform transform, ErrorPolicy policy) {
+    private static ConfiguredStep step(String plugin, io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform transform, ErrorPolicy policy) {
         return new ConfiguredStep(plugin, transform, policy);
     }
 

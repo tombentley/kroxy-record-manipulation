@@ -5,87 +5,19 @@
  */
 
 /**
- * <p>The record-scope plugin contract for record manipulation: one record in, one outcome out. A plugin
- * implements {@link io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService}, and the
- * framework configures one {@link io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform} per
- * configured step and applies it to every record, in configured order, after the steps before it.</p>
- *
- * <p>What a caller must know:</p>
+ * <p>The plugin contracts of the record manipulation filter, as three covered packages that together form
+ * the frozen SPI surface:</p>
  * <ul>
- *   <li><b>Lifecycle.</b> {@code configure} is called once, at startup, on the startup thread — throw
- *       {@code PluginConfigurationException} to fail startup instead of running misconfigured. The configured
- *       transform is then invoked once per record. {@code close} is called at shutdown, after which the
- *       transform is never invoked again.</li>
- *   <li><b>Threading.</b> Transforms are invoked on the calling flow's assembly thread, sequentially with
- *       respect to the other steps for the same record — a step never overlaps another step for the same
- *       record. Steps for different records may run concurrently, so transform instances must be thread-safe
- *       and must not carry per-record mutable state; per-record state belongs in locals. The returned stage
- *       may be completed on any thread; do not block on the assembly thread — run slow work on your own
- *       executor and complete the stage when it finishes.</li>
- *   <li><b>The outcome of a step</b> is a {@link io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome}:
- *       {@link io.github.tombentley.kroxylicious.manipulation.spi.StepEdit} — the changes to make — or
- *       {@link io.github.tombentley.kroxylicious.manipulation.spi.StepFailure} — why the record could not be
- *       processed, with where the failure originated. Returning {@code null} fails the record. A step with
- *       nothing to do returns {@code StepEdit(RecordEdit.keep())}.</li>
- *   <li><b>Folding.</b> Steps before this one are visible via {@code StageInput.pending()}; their edits are
- *       composed onto this step's edit, or a failure is carried through. Unless this step absorbs failures,
- *       return an incoming {@code StepFailure} unchanged. A step may not assume it runs in any particular
- *       flow (produce, fetch) and must not infer one; whether a drop edit is permitted is decided by the
- *       flow, not by the step.</li>
- *   <li><b>The record context.</b> {@code StageInput.topic()}, {@code StageInput.partition()} and
- *       {@code StageInput.subject()} say where the record is and on whose behalf it is being processed:
- *       the topic name (already resolved for id-referenced topics), the 0-based partition index as carried
- *       by the message, and the client subject — INTO_CLUSTER, the producer the proxy is speaking for;
- *       OUT_OF_CLUSTER, the consumer. Anonymous clients see an anonymous subject (empty principals), never
- *       null. In a managed pipeline these values are always known. The subject type,
- *       {@code io.kroxylicious.identity.Subject}, is the stable kroxylicious identity model — the one type
- *       outside this project referenced by the record- and payload-scope contracts.</li>
- *   <li><b>Views.</b> The batch view, the wire record view, and everything obtained from
- *       {@code StageInput.resolved()} are valid only for the duration of the step invocation. Do not retain
- *       them, do not mutate them, do not hand them to another thread.</li>
+ *   <li>{@code io.github.tombentley.kroxylicious.manipulation.spi.record} — the record-scope contract: one
+ *       record in, one outcome out;</li>
+ *   <li>{@code io.github.tombentley.kroxylicious.manipulation.spi.payload} — the payload-scope contract:
+ *       one record member in, one record member out, bytes as the currency of the seam;</li>
+ *   <li>{@code io.github.tombentley.kroxylicious.manipulation.spi.error} — the failure model both scopes
+ *       share: the categorisation channel and the sealed {@code TransformException} hierarchy.</li>
  * </ul>
  *
- * <p>What a caller must <em>not</em> assume:</p>
- * <ul>
- *   <li>Exception types and wrapping are unspecified. A step may throw anything; whether and how that is
- *       wrapped into a {@code StepFailure} — and what the cause chain looks like — is unspecified, and may
- *       change. Never catch or rely on exception types that flow across a step boundary.</li>
- *   <li>{@code pending()} is not necessarily a {@code StepEdit}; test the concrete type before using it.</li>
- *   <li>{@code resolved()} throws {@code IllegalStateException} when the pending outcome is a failure or an
- *       edit that drops the record; it is not a total function over pending outcomes.</li>
- *   <li>The number and size of records admitted before a transform completes is bounded but its exact value
- *       is unspecified; do not build back-pressure or batching decisions on it.</li>
- *   <li>The permitted subtypes of {@code StepOutcome} are fixed for the lifetime of an SPI major version;
- *       within one, exhaustive pattern matching without a default arm is safe. Beyond that, unspecified
- *       behaviour is unspecified on purpose, and may change without notice.</li>
- * </ul>
- *
- * <p>Minimal shape of a step:</p>
- *
- * <pre>{@code
- * public final class InjectHeader implements RecordTransformService<InjectHeader.Config> {
- *
- *     public record Config(String key, String value) { }
- *
- *     @Override
- *     public RecordTransform configure(Config config, TransformInitializationContext context)
- *             throws PluginConfigurationException {
- *         if (config.key() == null || config.key().isEmpty()) {
- *             throw new PluginConfigurationException("key must not be empty");
- *         }
- *         byte[] value = config.value().getBytes(StandardCharsets.UTF_8);
- *         return input -> {
- *             if (input.pending() instanceof StepFailure f) {
- *                 return CompletableFuture.completedFuture(f);      // pass upstream failures through
- *             }
- *             RecordEdit edit = RecordEdit.builder()
- *                     .headers(h -> h.addFirst(config.key(), value))
- *                     .build();
- *             return CompletableFuture.completedFuture(new StepEdit(edit));
- *         };
- *     }
- * }
- * }</pre>
+ * <p>The covered contract is this package tree wherever it lives, not any module layout; see the project's
+ * SPI-compatibility policy ({@code docs/spi-compatibility.adoc}).</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)

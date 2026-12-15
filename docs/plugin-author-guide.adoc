@@ -21,12 +21,12 @@ plugin kind to write, how to package and register it, and the handful of rules t
 plugin must obey. It is orientation, not a contract.
 
 The normative contract — the precise, binding statement of what a plugin must do, may do
-and must not assume — is the package-info javadoc of the two SPI packages, both published
+and must not assume — is the package-info javadoc of the SPI packages, all published
 in `manipulation-spi`:
 
-* `io.github.tombentley.kroxylicious.manipulation.spi` — the
+* `io.github.tombentley.kroxylicious.manipulation.spi.record` — the
   record-scope contract;
-* `io.github.tombentley.kroxylicious.manipulation.payload` —
+* `io.github.tombentley.kroxylicious.manipulation.spi.payload` —
   the payload-scope contract.
 
 Where this guide and the javadoc differ, the javadoc wins, and that is a documentation
@@ -110,13 +110,13 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 @Plugin(configType = StaticHeader.Config.class)
 public final class StaticHeader implements RecordTransformService<StaticHeader.Config> {
@@ -150,7 +150,7 @@ public final class StaticHeader implements RecordTransformService<StaticHeader.C
 ----
 
 Register the plugin by putting its fully-qualified class name in your jar's
-`META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService`:
+`META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService`:
 
 [source]
 ----
@@ -374,7 +374,7 @@ public final class Shout implements PayloadTransformService<Shout.Config> {
 ----
 
 Registration goes in your jar's
-`META-INF/services/io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService`,
+`META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`,
 exactly as for record-scope plugins. Payload-scope plugins are referenced from
 configuration only as the `via:` of an `ApplyTo` step — never directly in `steps:`:
 
@@ -618,8 +618,9 @@ your plugin must not depend on.
 [#where-to-look]
 == Where to look next
 
-* The normative contracts: package-info javadoc of `io.github.tombentley.kroxylicious.manipulation.spi`
-  and `io.github.tombentley.kroxylicious.manipulation.payload`.
+* The normative contracts: package-info javadoc of `io.github.tombentley.kroxylicious.manipulation.spi.record`
+  and `io.github.tombentley.kroxylicious.manipulation.spi.payload` (and the shared failure model in
+  `io.github.tombentley.kroxylicious.manipulation.spi.error`).
 * The operator reference (`operator-reference.adoc`): configuration schema, error-handling
   matrix, memory budget, deployment — everything on the operating side of the line.
 * Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
