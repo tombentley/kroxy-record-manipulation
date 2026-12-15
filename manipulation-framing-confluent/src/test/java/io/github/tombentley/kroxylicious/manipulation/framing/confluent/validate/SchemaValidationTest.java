@@ -1,0 +1,232 @@
+/*
+ * Copyright Record Manipulation Contributors.
+ *
+ * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package io.github.tombentley.kroxylicious.manipulation.framing.confluent.validate;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import org.apache.avro.Schema;
+import org.apache.avro.generic.GenericData;
+import org.apache.avro.generic.GenericDatumWriter;
+import org.apache.avro.io.EncoderFactory;
+import org.junit.jupiter.api.Test;
+
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryContentException;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class SchemaValidationTest {
+
+    private static final String AVRO_WIDGET = "{\"type\":\"record\",\"name\":\"Widget\",\"fields\":[{\"name\":\"a\",\"type\":\"int\"}]}";
+    private static final String AVRO_WIDGET_AB = "{\"type\":\"record\",\"name\":\"Widget\",\"fields\":["
+            + "{\"name\":\"a\",\"type\":\"int\"},"
+            + "{\"name\":\"b\",\"type\":\"string\"}]}";
+
+    private static final String JSON_OBJECT = "{ \"type\": \"object\", \"properties\": { \"a\": { \"type\": \"integer\" } }, \"required\": [\"a\"] }";
+
+    private static byte[] encodeAvro(String schemaString, String fieldName, Object value) {
+        Schema schema = new Schema.Parser().parse(schemaString);
+        GenericData.Record record = new GenericData.Record(schema);
+        record.put(fieldName, value);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            GenericDatumWriter<GenericData.Record> writer = new GenericDatumWriter<>(schema);
+            var encoder = EncoderFactory.get().binaryEncoder(out, null);
+            writer.write(record, encoder);
+            encoder.flush();
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out.toByteArray();
+    }
+
+    private static ByteBuffer utf8(String text) {
+        return ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    // ---------- Avro ----------
+
+    @Test
+    void avroConformingPayloadYieldsNoProblems() {
+        SchemaEntry entry = SchemaEntry.avro(41, AVRO_WIDGET);
+        byte[] bytes = encodeAvro(AVRO_WIDGET, "a", 7);
+        assertThat(SchemaValidation.validateAvro(entry, ByteBuffer.wrap(bytes))).isEmpty();
+        SchemaValidation.requireAvroConforms(entry, ByteBuffer.wrap(bytes)); // no throw
+    }
+
+    @Test
+    void avroPayloadMissingFieldFailsToConform() {
+        SchemaEntry stricter = SchemaEntry.avro(42, AVRO_WIDGET_AB);
+        byte[] bytes = encodeAvro(AVRO_WIDGET, "a", 7);
+        List<String> problems = SchemaValidation.validateAvro(stricter, ByteBuffer.wrap(bytes));
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0)).contains("schema id 42");
+        assertThatThrownBy(() -> SchemaValidation.requireAvroConforms(stricter, ByteBuffer.wrap(bytes)))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("schema id 42");
+    }
+
+    @Test
+    void avroTrailingGarbageFailsToConform() {
+        SchemaEntry entry = SchemaEntry.avro(43, AVRO_WIDGET);
+        byte[] bytes = encodeAvro(AVRO_WIDGET, "a", 7);
+        byte[] withGarbage = new byte[bytes.length + 2];
+        System.arraycopy(bytes, 0, withGarbage, 0, bytes.length);
+        withGarbage[bytes.length] = 0x01;
+        withGarbage[bytes.length + 1] = 0x02;
+
+        List<String> problems = SchemaValidation.validateAvro(entry, ByteBuffer.wrap(withGarbage));
+
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0)).contains("trailing").contains("schema id 43");
+        assertThatThrownBy(() -> SchemaValidation.requireAvroConforms(entry, ByteBuffer.wrap(withGarbage)))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("trailing");
+    }
+
+    @Test
+    void avroEmptyPayloadFailsToConform() {
+        SchemaEntry entry = SchemaEntry.avro(44, AVRO_WIDGET);
+        List<String> problems = SchemaValidation.validateAvro(entry, ByteBuffer.wrap(new byte[0]));
+        assertThat(problems).hasSize(1);
+    }
+
+    @Test
+    void avroValidatorRejectsJsonEntry() {
+        SchemaEntry json = SchemaEntry.json(45, JSON_OBJECT);
+        assertThatThrownBy(() -> SchemaValidation.validateAvro(json, ByteBuffer.wrap(new byte[0])))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("schema id 45");
+    }
+
+    @Test
+    void unsupportedEntryFailsAsContentFailureForBothValidators() {
+        SchemaEntry unsupported = SchemaEntry.unsupported(46, "PROTOBUF");
+        assertThatThrownBy(() -> SchemaValidation.validateAvro(unsupported, ByteBuffer.wrap(new byte[0])))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("PROTOBUF");
+        assertThatThrownBy(() -> SchemaValidation.validateJson(unsupported, ByteBuffer.wrap(new byte[0])))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("PROTOBUF");
+    }
+
+    // ---------- JSON ----------
+
+    @Test
+    void jsonConformingPayloadYieldsNoProblems() {
+        SchemaEntry entry = SchemaEntry.json(51, JSON_OBJECT);
+        assertThat(SchemaValidation.validateJson(entry, utf8("{\"a\": 1}"))).isEmpty();
+        SchemaValidation.requireJsonConforms(entry, utf8("{\"a\": 1}")); // no throw
+    }
+
+    @Test
+    void jsonViolatingPayloadYieldsProblems() {
+        SchemaEntry entry = SchemaEntry.json(52, JSON_OBJECT);
+        List<String> problems = SchemaValidation.validateJson(entry, utf8("{\"b\": 1}"));
+        assertThat(problems).isNotEmpty();
+        assertThat(problems.get(0)).contains("schema id 52");
+        assertThatThrownBy(() -> SchemaValidation.requireJsonConforms(entry, utf8("{\"b\": 1}")))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("schema id 52");
+    }
+
+    @Test
+    void jsonWrongValueTypeYieldsProblems() {
+        SchemaEntry entry = SchemaEntry.json(53, JSON_OBJECT);
+        assertThat(SchemaValidation.validateJson(entry, utf8("{\"a\": \"not-an-integer\"}")))
+                .isNotEmpty();
+    }
+
+    @Test
+    void jsonPayloadThatIsNotJsonYieldsOneProblem() {
+        SchemaEntry entry = SchemaEntry.json(54, JSON_OBJECT);
+        List<String> problems = SchemaValidation.validateJson(entry, utf8("not json {"));
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0)).contains("schema id 54");
+    }
+
+    @Test
+    void jsonEmptyPayloadYieldsOneProblem() {
+        SchemaEntry entry = SchemaEntry.json(55, JSON_OBJECT);
+        assertThat(SchemaValidation.validateJson(entry, ByteBuffer.wrap(new byte[0]))).hasSize(1);
+    }
+
+    @Test
+    void jsonPayloadWithTrailingGarbageYieldsOneProblem() {
+        SchemaEntry entry = SchemaEntry.json(56, JSON_OBJECT);
+        assertThat(SchemaValidation.validateJson(entry, utf8("{\"a\": 1} garbage")))
+                .hasSize(1)
+                .allSatisfy(problem -> assertThat(problem).contains("schema id 56"));
+    }
+
+    @Test
+    void jsonPayloadWithConcatenatedDocumentsYieldsOneProblem() {
+        SchemaEntry entry = SchemaEntry.json(57, JSON_OBJECT);
+        assertThat(SchemaValidation.validateJson(entry, utf8("{\"a\": 1}{\"a\": 2}")))
+                .hasSize(1);
+    }
+
+    @Test
+    void jsonSchemaWithRemoteRefNeverFetchesIt() {
+        String remoteRef = "{ \"type\": \"object\", \"properties\": { "
+                + "\"a\": { \"$ref\": \"https://example.invalid/schemas/remote.json\" } } }";
+        SchemaEntry entry = SchemaEntry.json(58, remoteRef);
+        List<String> problems = SchemaValidation.validateJson(entry, utf8("{\"a\": 1}"));
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0)).contains("schema id 58").contains("not allowed to be loaded");
+        assertThatThrownBy(() -> SchemaValidation.requireJsonConforms(entry, utf8("{\"a\": 1}")))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("not allowed to be loaded");
+    }
+
+    @Test
+    void jsonSchemaWithLocalRefsCompilesAndValidates() {
+        String localRef = "{ \"type\": \"object\", \"properties\": {"
+                + " \"a\": { \"$ref\": \"#/$defs/positive\" } },"
+                + " \"$defs\": { \"positive\": { \"type\": \"integer\", \"minimum\": 1 } } }";
+        SchemaEntry entry = SchemaEntry.json(59, localRef);
+        assertThat(SchemaValidation.validateJson(entry, utf8("{\"a\": 1}"))).isEmpty();
+        assertThat(SchemaValidation.validateJson(entry, utf8("{\"a\": -1}"))).isNotEmpty();
+    }
+
+    @Test
+    void jsonValidatorRejectsAvroEntry() {
+        SchemaEntry avro = SchemaEntry.avro(60, AVRO_WIDGET);
+        assertThatThrownBy(() -> SchemaValidation.validateJson(avro, utf8("{}")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("schema id 60");
+    }
+
+    // ---------- shared ----------
+
+    @Test
+    void requireVariantsJoinProblemsIntoTheContentException() {
+        SchemaEntry entry = SchemaEntry.json(61, JSON_OBJECT);
+        assertThatThrownBy(() -> SchemaValidation.requireJsonConforms(entry, utf8("{\"b\": 1}")))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("schema id 61");
+    }
+
+    @Test
+    void nullArgumentsAreRejected() {
+        SchemaEntry avro = SchemaEntry.avro(62, AVRO_WIDGET);
+        SchemaEntry json = SchemaEntry.json(63, JSON_OBJECT);
+        assertThatThrownBy(() -> SchemaValidation.validateAvro(null, ByteBuffer.wrap(new byte[0])))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> SchemaValidation.validateAvro(avro, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> SchemaValidation.validateJson(json, null))
+                .isInstanceOf(NullPointerException.class);
+    }
+}

@@ -51,6 +51,7 @@
         <module>manipulation-filter</module>
         <module>manipulation-plugins</module>
         <module>manipulation-format-json</module>
+        <module>manipulation-framing-confluent</module>
         <module>manipulation-test-plugins</module>
         <module>manipulation-it</module>
     </modules>
@@ -75,6 +76,10 @@
         <jackson.version>2.22.3</jackson.version>
         <!-- Jayway JsonPath, used by manipulation-format-json to evaluate the configured paths -->
         <json-path.version>2.9.0</json-path.version>
+        <!-- org.apache.avro, used by manipulation-framing-confluent to decode-validate Avro payloads -->
+        <avro.version>1.12.2</avro.version>
+        <!-- networknt json-schema-validator, used by manipulation-framing-confluent to compile and evaluate JSON Schemas -->
+        <json-schema-validator.version>1.5.9</json-schema-validator.version>
         <!-- zjsonpatch, RFC 6902 JSON Patch for manipulation-format-json (JsonApplyPatch) -->
         <zjsonpatch.version>0.4.16</zjsonpatch.version>
         <slf4j.version>2.0.20</slf4j.version>
@@ -136,6 +141,16 @@
                 <groupId>com.jayway.jsonpath</groupId>
                 <artifactId>json-path</artifactId>
                 <version>${json-path.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.avro</groupId>
+                <artifactId>avro</artifactId>
+                <version>${avro.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${json-schema-validator.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.flipkart.zjsonpatch</groupId>
@@ -247,6 +262,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-format-json</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>manipulation-framing-confluent</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

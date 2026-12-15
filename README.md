@@ -23,6 +23,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-filter` | The Kroxylicious filter plugin itself |
 | `manipulation-plugins` | Built-in plugins (e.g. `InjectHeader`, `OnError`) |
 | `manipulation-format-json` | JSON (Jackson 2) payload codec and property operations |
+| `manipulation-framing-confluent` | Confluent framing-family library: wire framing, registry schema infrastructure, shared validation helpers (not a plugin) |
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
 

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright Record Manipulation Contributors.
+
+    Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+        <artifactId>manipulation-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>manipulation-framing-confluent</artifactId>
+
+    <name>Record Manipulation — Confluent Framing</name>
+    <description>Confluent framing-family library: magic-byte wire framing, compile-time registry schema infrastructure and shared validation helpers and failure types. Not a plugin and not part of the frozen SPI.</description>
+
+    <dependencies>
+        <!-- The exception cases the failure model is built on (PermanentTransformException / TemporaryTransformException) -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-spi</artifactId>
+        </dependency>
+        <!-- The proxy already runs Jackson 2; provided so the proxy's versions win. Consumers that do not run
+             on the proxy (tests, embedding) resolve it transitively from here or from their own tree. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-annotations</artifactId>
+        </dependency>
+
+        <!-- Not on the proxy classpath; co-install these jars with this module -->
+        <dependency>
+            <groupId>org.apache.avro</groupId>
+            <artifactId>avro</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <exclusions>
+                <!-- a mis-scoped test reporter that drags a surefire tree-reporter onto the runtime classpath -->
+                <exclusion>
+                    <groupId>me.fabriciorby</groupId>
+                    <artifactId>maven-surefire-junit5-tree-reporter</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>
