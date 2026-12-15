@@ -50,6 +50,8 @@ already ships):
 * `manipulation-format-json` — `JsonRemoveProperties` and `JsonApplyPatch` (only if used)
 * `manipulation-schema-registry` — `SchemaRegistryEnforce`, the Confluent Schema Registry
   enforcement step (only if used)
+* `manipulation-framing-confluent` — the Confluent wire framing, the shared registry client the
+  enforcement step consumes, and the shared validation helpers (only if used)
 
 The JSON plugins additionally need `com.jayway.jsonpath:json-path`,
 `com.flipkart.zjsonpatch:zjsonpatch` (and their transitive dependencies, such as
@@ -471,9 +473,9 @@ services:
     type: SchemaRegistryClientFactory
     config:
       url: https://kafka-schema-registry.example.com   # required, http or https; a base path is preserved (e.g. Apicurio's /apis/ccompat/v7)
-      basicAuthUserInfo: "key:secret"                  # optional; HTTP Basic (e.g. Confluent Cloud key:secret)
+      basicAuthUserInfo: "key:secret"                  # optional; HTTP Basic, plaintext — protect the proxy config file
       requestTimeout: 2s                               # optional (default 2s)
-      maxCacheEntries: 1024                            # optional; LRU bound on cached schemas (default 1024)
+      maxCacheEntries: 1024                            # optional; LRU bound on cached entries — schemas and known-bad ids (default 1024)
       negativeCacheTtl: 30s                            # optional; cache known-bad ids — unknown (404) or unusable — for this long (default 30s; 0s disables)
 manipulations:
   - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
@@ -498,9 +500,11 @@ manipulations:
   registry-served document cannot make the proxy call an arbitrary URL. Local refs
   (`#/$defs/…`) are unaffected. This is deliberate; there is no opt-in allow-list for remote
   refs at present.
-* Schemas are fetched once per id and cached for the life of the service; validators are
-  compiled at fetch time, never per record. Fetched schemas are immutable in the registry and
-  cached without a TTL, bounded by `maxCacheEntries`. Two failure kinds are cached for
+* Schemas are fetched once per id and cached for the life of the service: the single entry
+  cached per id bundles the schema and its compiled validator (the Avro `Schema` or the
+  compiled JSON Schema), so per-record cost is one validation, never a fetch or a compile.
+  Fetched ids are immutable, so positive entries carry no time-to-live, bounded by
+  `maxCacheEntries` (least-recently-used eviction). Two failure kinds are cached for
   `negativeCacheTtl` so records referencing a known-bad id do not hit the registry once per
   record: `"schema id not registered"` (404) responses, and registry-*content* failures — a
   2xx body that is not JSON or carries no textual `schema` member, an unparseable or
@@ -508,8 +512,19 @@ manipulations:
   toward `maxCacheEntries` (LRU eviction is unchanged). Set `negativeCacheTtl: 0s` to disable
   both. Transport failures (the registry being unreachable, a 5xx) are never cached.
 * The `url` may carry a base path — requests go to `<url>/schemas/ids/{id}` — which is how
-  Apicurio's ccompat endpoint is used (e.g. `url: https://host:8080/apis/ccompat/v7`).
-  A query string, fragment or userinfo in `url` are rejected at startup.
+  Apicurio's ccompat API is used (e.g. `url: https://host:8080/apis/ccompat/v7`). A query
+  string, fragment or userinfo in `url` are rejected at startup. See the Apicurio notes
+  below.
+* Apicurio: point `url` at the ccompat base (e.g. `https://host:8080/apis/ccompat/v7`). The
+  client issues `GET <url>/schemas/ids/{id}` with `Accept: application/vnd.schemaregistry.v1+json`,
+  which is the ccompat surface — the 2xx/404 split survives (404 ⇒ permanent failure,
+  negative-cached). `schemaType` is passed through (`AVRO` / `JSON` / `PROTOBUF`); a response
+  with no `schemaType` is treated as `AVRO`, matching legacy Confluent. The ids carried in
+  the framing — and reported in failures — are the registry's ids: Apicurio serves its
+  `contentId` by default; the ccompat `globalId` mode exists for v2-era data. Caveats:
+  ccompat must be enabled in Apicurio's configuration; authentication is HTTP Basic only
+  (no mTLS or OAuth yet). The Apicurio v2 8-byte (long) framing is a different envelope and
+  is not supported — such records fail closed with `not in Confluent wire format`.
 * The step never rewrites the record; on success it keeps it unchanged.
 * Failure categories: missing framing, non-conformance, an id the registry does not know
   (HTTP 404), a non-404 4xx (e.g. 400/401/403), a schema the registry serves that cannot be
@@ -523,12 +538,27 @@ manipulations:
   temporary failure — under produce `respond` the client sees retriable `UNKNOWN_SERVER_ERROR`;
   the record is not at fault when the registry is down. Permanent failures caused by a broken
   registry-served schema are poison-cached for `negativeCacheTtl` (see the caching bullet).
-* Enforcement is by schema id only; steps cannot see the record's topic, so the plugin cannot
-  check that a schema is registered under the topic's subject.
+* Enforcement is by schema id only; the plugin does not check that a schema is registered
+  under the topic's subject — that would need an extra registry call per id, and is tracked
+  in the project's issue tracker.
+* This plugin is a record-scope step. The payload-scope nesting seam — an `ApplyTo` step
+  preserving a temporary categorisation across the seam — never applies to it; its failures
+  are ordinary pipeline failures. An `OnError` step with `on: permanent` absorbs the
+  permanent ones; a temporary failure (the registry being unreachable, a 5xx) is not
+  absorbed and is left to the configured error policy.
 * Tombstones (absent member) pass through with `onAbsentMember: skip` (the default); with
   `onAbsentMember: fail` they fail the record permanently.
 * `basicAuthUserInfo` is the only auth surface; custom TLS trust stores use the proxy JVM's
   SSL configuration (e.g. `-Djavax.net.ssl.trustStore`), not plugin configuration.
+  `basicAuthUserInfo` is stored in the proxy configuration in plaintext — there is no
+  secret-resolution surface yet, so protect the file (file permissions). Kroxylicious will
+  gain a secret-resolution surface eventually.
+* Confluent's header-carried schema id framing is not supported: a record whose id arrives
+  in a header fails the step permanently with `not in Confluent wire format`. Only the
+  magic-byte payload framing (one `0x00` byte, a big-endian 32-bit id, then the payload) is
+  read. Header framing is tracked in the project's issue tracker — the filter can see the
+  record context it needs, but the header-framing classes have not landed. For the same
+  reason, `recordMembers: [headersWithKey(<name>)]` is rejected at startup.
 * `PROTOBUF` schema types are currently unsupported and fail the step permanently, by design
   (fail-closed).
 

@@ -61,7 +61,7 @@ There are two plugin scopes, deliberately asymmetric:
 |===
 | | Record-scope step | Payload-scope step
 
-| What it sees | The whole record: its batch, its bytes as read from the wire, and the folded outcome of the steps before it | One record member of one record: its bytes (or a parsed tree of them), and nothing else — no batch, no topic, no direction, no other members
+| What it sees | The whole record: its batch, its bytes as read from the wire, and the folded outcome of the steps before it | One record member of one record: its bytes (or a parsed tree of them), and the record context — topic, partition, subject, folded headers (see <<record-context>>) — no batch, no direction, and no other members' bytes
 | What it returns | A `StepOutcome`: the edit to apply (`StepEdit`) or a failure with attribution (`StepFailure`) | The member's payload: possibly unchanged, possibly rewritten
 | Typical uses | Header injection, signing, per-record authorization, framing, record encryption, failing or (on fetch) dropping records | Masking, redaction, member-level encryption, format conversion
 | In configuration | Directly in `steps:` | Never directly; nested in an `ApplyTo` step's `via:` (directly, or as its `via:`'s plugin `Chain` to compose several)

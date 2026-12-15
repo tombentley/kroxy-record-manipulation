@@ -14,7 +14,8 @@ tombstones pass through.
 - A Java client produces through the proxy and prints accept/reject per record
 
 The client hand-frames values (magic byte `0x00` + big-endian schema id + payload) so
-records reach the proxy without any client-side serializer masking the result.
+records reach the proxy without any client-side serializer masking the result. This is
+necessary to demonstrate the case where the records are not schema-valid.
 
 ## Layout
 

@@ -38,6 +38,9 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
  *       negativeCacheTtl: 30s                            # optional; how long known-bad ids — unknown (404) or unusable (content) — are cached (default 30s; 0s disables)
  * }</pre>
  *
+ * <p>{@code basicAuthUserInfo} is stored in the proxy configuration in plaintext. There is no
+ * secret-resolution surface yet, so protect the file (file permissions); Kroxylicious will gain one eventually.</p>
+ *
  * <p>Custom TLS trust stores are not a configuration surface; use the proxy's JVM SSL configuration
  * (for example {@code -Djavax.net.ssl.trustStore}) when the registry's certificate is not publicly trusted.</p>
  */
@@ -60,7 +63,8 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
      * @param url the base URL of the registry, e.g. {@code https://kafka-schema-registry.example.com} (required);
      *        a base path is preserved (e.g. {@code https://host/apis/ccompat/v7}); a query string, fragment or
      *        userinfo are rejected
-     * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}
+     * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password} — stored in plaintext,
+     *        see the note above
      * @param requestTimeout optional per-request timeout (default 2s); spellings like {@code 2s}, {@code 500ms}
      * @param maxCacheEntries optional maximum number of cached entries — schemas and known-bad ids — evicting least-recently-used first (default 1024)
      * @param negativeCacheTtl optional duration to cache "schema id not registered" (404) and registry-content

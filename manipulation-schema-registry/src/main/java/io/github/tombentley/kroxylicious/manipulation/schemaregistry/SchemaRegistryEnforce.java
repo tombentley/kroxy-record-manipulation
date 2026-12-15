@@ -54,8 +54,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *       draft 2020-12; an unrecognised {@code $schema} fails the check).</li>
  * </ul>
  *
- * <p>Schema ids do not carry a subject, and steps do not see the record's topic, so the plugin cannot
- * check that a schema is registered under the topic's subject; enforcement is by id only.</p>
+ * <p>Schema ids do not carry a subject; enforcement is by id only. The plugin does not check that a schema
+ * is registered under the topic's subject — that would need an extra registry call per id; it is tracked
+ * in the project's issue tracker.</p>
  *
  * <p>The check never changes the record: on success the configured step keeps the record unchanged.
  * On failure the step completes with an exceptional stage, which the pipeline folds into a
@@ -68,7 +69,11 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  * maps it to the retriable {@code UNKNOWN_SERVER_ERROR} rather than {@code INVALID_RECORD}. The failure
  * categories travel on the shared exception types themselves ({@code SchemaNotFoundException} and
  * {@code RegistryContentException} are permanent; {@code RegistryUnavailableException} is temporary), so
- * this plugin, the shared registry client and the codecs categorise identically.</p>
+ * this plugin, the shared registry client and the codecs categorise identically. The plugin is a
+ * record-scope step, so the payload-scope nesting seam (an {@code ApplyTo} step preserving a temporary
+ * failure's categorisation across the seam) never applies to it: its failures are ordinary pipeline
+ * failures, and an {@code OnError} step with {@code on: permanent} absorbs the permanent ones and
+ * leaves the temporary ones to the configured error policy.</p>
  *
  * <p>Schemas are fetched once per id and cached by the shared
  * {@code SchemaRegistryClient} service; validators are compiled at fetch time, not per record.
@@ -266,8 +271,8 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         for (RecordMemberTarget target : requested) {
             if (target.kind() == RecordMemberTarget.Kind.HEADERS_WITH_KEY) {
                 throw new PluginConfigurationException("recordMembers entry '" + target + "' is not yet supported by"
-                        + " this plugin: header-carried schema ids need the record context, which steps do not see"
-                        + " (see issue D / the SPI context gate); use recordKey and/or recordValue");
+                        + " this plugin: header-carried schema ids are not framed by this plugin yet"
+                        + " (the header-framing classes are tracked in the issue tracker); use recordKey and/or recordValue");
             }
         }
         return requested.stream().distinct().toList();
