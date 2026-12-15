@@ -24,9 +24,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.kroxylicious.proxy.config.ConfigParser;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.format.json.JsonApplyPatch;
-import io.github.tombentley.kroxylicious.manipulation.format.json.JsonCodec;
-import io.github.tombentley.kroxylicious.manipulation.format.json.JsonRemoveProperties;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonApplyPatch;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonRemoveProperties;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;

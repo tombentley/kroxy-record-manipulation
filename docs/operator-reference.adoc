@@ -47,7 +47,7 @@ already ships):
 * `manipulation-filter` — the filter plugin itself
 * `manipulation-records`, `manipulation-spi`, `manipulation-budget` — the engine, the plugin SPIs and the memory budget
 * `manipulation-plugins` — `InjectHeader` and `OnError`
-* `manipulation-format-json` — `JsonRemoveProperties` and `JsonApplyPatch` (only if used)
+* `manipulation-format-json-jackson2` — `JsonRemoveProperties` and `JsonApplyPatch` (only if used)
 * `manipulation-schema-registry` — `SchemaRegistryEnforce`, the Confluent Schema Registry
   enforcement step (only if used)
 * `manipulation-framing-confluent` — the Confluent wire framing, the shared registry client the

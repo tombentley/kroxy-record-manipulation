@@ -1,0 +1,485 @@
+/*
+ * Copyright Record Manipulation Contributors.
+ *
+ * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import io.kroxylicious.proxy.plugin.PluginConfigurationException;
+
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class JsonApplyPatchTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private final JsonCodec codec = new JsonCodec();
+
+    private static PayloadTransform configure(String patchJson) {
+        final JsonNode patch;
+        try {
+            patch = MAPPER.readTree(patchJson);
+        }
+        catch (Exception e) {
+            throw new IllegalStateException("test patch does not parse: " + patchJson, e);
+        }
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        return plugin.configure(new JsonApplyPatch.Config(patch), initContext());
+    }
+
+    private static PayloadInitializationContext initContext() {
+        return new PayloadInitializationContext() {
+            @Override
+            public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
+                throw new UnsupportedOperationException("no plugins available in unit tests");
+            }
+
+            @Override
+            public <S> S serviceClient(Class<S> serviceClass, String instanceName) {
+                throw new UnsupportedOperationException("no services available in unit tests");
+            }
+        };
+    }
+
+    private static Payload bytesOf(String json) {
+        return Payload.ofBytes(utf8(json));
+    }
+
+    private static ByteBuffer utf8(String json) {
+        return ByteBuffer.wrap(json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Throwable failureOf(CompletionStage<Payload> stage) {
+        try {
+            stage.toCompletableFuture().join();
+        }
+        catch (CompletionException e) {
+            return e.getCause() != null ? e.getCause() : e;
+        }
+        throw new AssertionError("expected the stage to complete exceptionally");
+    }
+
+    private JsonNode readBack(Payload payload) {
+        return PayloadContext.simple().read(payload, codec);
+    }
+
+    // ---- apply behaviour ----
+
+    @Test
+    void replaceNestedProperty() {
+        Payload result = configure("[{\"op\":\"replace\",\"path\":\"/card/cvv\",\"value\":\"***\"}]").apply(
+                bytesOf("{\"card\":{\"number\":\"4111\",\"cvv\":\"123\"}}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.get("card").get("cvv").asText()).isEqualTo("***");
+        assertThat(tree.get("card").get("number").asText()).isEqualTo("4111");
+    }
+
+    @Test
+    void addPropertyAndAddToArrayEnd() {
+        Payload result = configure(
+                "[{\"op\":\"add\",\"path\":\"/meta\",\"value\":{\"masked\":true}},{\"op\":\"add\",\"path\":\"/tags/-\",\"value\":\"new\"}]")
+                .apply(bytesOf("{\"tags\":[\"a\"]}"), PayloadContext.simple()).toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.get("meta").get("masked").asBoolean()).isTrue();
+        assertThat(tree.get("tags")).extracting(JsonNode::asText).containsExactly("a", "new");
+    }
+
+    @Test
+    void addToArrayAtIndex() {
+        Payload result = configure("[{\"op\":\"add\",\"path\":\"/1\",\"value\":9}]").apply(
+                bytesOf("[1,2]"), PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(readBack(result)).extracting(JsonNode::asInt).containsExactly(1, 9, 2);
+    }
+
+    @Test
+    void removeProperty() {
+        Payload result = configure("[{\"op\":\"remove\",\"path\":\"/card/cvv\"}]").apply(
+                bytesOf("{\"card\":{\"number\":\"4111\",\"cvv\":\"123\"}}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.get("card").has("cvv")).isFalse();
+        assertThat(tree.get("card").get("number").asText()).isEqualTo("4111");
+    }
+
+    @Test
+    void removeOfMissingPropertyIsANoOpAndKeepsThePayloadReferenceIdentical() {
+        Payload member = bytesOf("{\"a\":1}");
+
+        Payload result = configure("[{\"op\":\"remove\",\"path\":\"/nope\"}]").apply(member, PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        assertThat(result).isSameAs(member);
+    }
+
+    @Test
+    void moveAndCopy() {
+        Payload result = configure(
+                "[{\"op\":\"copy\",\"from\":\"/a\",\"path\":\"/b\"},{\"op\":\"move\",\"from\":\"/a\",\"path\":\"/c\"}]")
+                .apply(bytesOf("{\"a\":{\"nested\":true}}"), PayloadContext.simple()).toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.has("a")).isFalse();
+        assertThat(tree.get("b").get("nested").asBoolean()).isTrue();
+        assertThat(tree.get("c").get("nested").asBoolean()).isTrue();
+    }
+
+    @Test
+    void multiOpPatchAppliesInOrder() {
+        // the second operation's target only exists once the first has run
+        Payload result = configure("[{\"op\":\"add\",\"path\":\"/a\",\"value\":{\"b\":0}},{\"op\":\"replace\",\"path\":\"/a/b\",\"value\":1}]")
+                .apply(bytesOf("{}"), PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(readBack(result).get("a").get("b").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void wholeDocumentPointerAddressesTheDocumentRoot() {
+        Payload result = configure("[{\"op\":\"replace\",\"path\":\"\",\"value\":[1,2]}]").apply(
+                bytesOf("{\"a\":1}"), PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(readBack(result)).extracting(JsonNode::asInt).containsExactly(1, 2);
+    }
+
+    @Test
+    void pointerEscapesAreDecoded() {
+        Payload result = configure("[{\"op\":\"replace\",\"path\":\"/a~1b/c~0d\",\"value\":\"hit\"}]").apply(
+                bytesOf("{\"a/b\":{\"c~d\":\"miss\"}}"), PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(readBack(result).get("a/b").get("c~d").asText()).isEqualTo("hit");
+    }
+
+    @Test
+    void testOperationPassesWhenTheValueMatches() {
+        Payload member = bytesOf("{\"card\":{\"last4\":\"1111\"}}");
+
+        Payload result = configure("[{\"op\":\"test\",\"path\":\"/card/last4\",\"value\":\"1111\"}]")
+                .apply(member, PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isSameAs(member);
+    }
+
+    @Test
+    void testOperationOnAnObjectMatchesStructuralEquality() {
+        Payload result = configure("[{\"op\":\"test\",\"path\":\"/a\",\"value\":{\"b\":[1,2]}}]").apply(
+                bytesOf("{\"a\":{\"b\":[1,2]}}"), PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isNotNull();
+    }
+
+    @Test
+    void testOperationFailsTheStepWhenTheValueDoesNotMatch() {
+        Throwable cause = failureOf(configure("[{\"op\":\"test\",\"path\":\"/a\",\"value\":2}]").apply(
+                bytesOf("{\"a\":1}"), PayloadContext.simple()));
+
+        assertThat(cause).isInstanceOf(IllegalArgumentException.class);
+        assertThat(String.valueOf(cause.getMessage())).startsWith("payload could not be patched");
+        assertThat(String.valueOf(cause.getMessage())).contains("/a");
+    }
+
+    @Test
+    void replaceOfAMissingMemberFailsTheStep() {
+        // RFC 6902 replace requires the target to exist; a missing member fails the step rather than being
+        // silently added, and the record fails under the configured onError policy
+        Throwable cause = failureOf(configure("[{\"op\":\"replace\",\"path\":\"/b\",\"value\":2}]").apply(
+                bytesOf("{\"a\":1}"), PayloadContext.simple()));
+
+        assertThat(cause).isInstanceOf(IllegalArgumentException.class);
+        assertThat(String.valueOf(cause.getMessage())).startsWith("payload could not be patched");
+    }
+
+    @Test
+    void addThroughAMissingParentFailsTheStep() {
+        Throwable cause = failureOf(configure("[{\"op\":\"add\",\"path\":\"/nope/x\",\"value\":1}]").apply(
+                bytesOf("{\"a\":1}"), PayloadContext.simple()));
+
+        assertThat(String.valueOf(cause.getMessage())).startsWith("payload could not be patched");
+    }
+
+    @Test
+    void netZeroPatchKeepsThePayloadReferenceIdentical() {
+        Payload member = bytesOf("{\"a\":1}");
+
+        Payload result = configure("[{\"op\":\"replace\",\"path\":\"/a\",\"value\":1}]")
+                .apply(member, PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isSameAs(member);
+    }
+
+    @Test
+    void emptyPatchIsANoOp() {
+        Payload member = bytesOf("{\"a\":1}");
+
+        Payload result = configure("[]").apply(member, PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isSameAs(member);
+    }
+
+    @Test
+    void nonJsonPayloadFailsWithALegibleMessage() {
+        Throwable cause = failureOf(configure("[{\"op\":\"replace\",\"path\":\"/a\",\"value\":1}]").apply(
+                Payload.ofBytes(ByteBuffer.wrap(new byte[]{ 1, 2, 3 })), PayloadContext.simple()));
+
+        assertThat(cause).isInstanceOf(IllegalArgumentException.class);
+        assertThat(String.valueOf(cause.getMessage())).contains("payload is not JSON");
+    }
+
+    @Test
+    void carriedTreeIsReusedWithoutMarshallingAndNeverMutatedInPlace() {
+        ObjectNode carried = MAPPER.createObjectNode();
+        carried.set("keep", MAPPER.getNodeFactory().textNode("me"));
+        carried.put("cvv", "123");
+        ReadTrackingContext tracking = new ReadTrackingContext(carried);
+        PayloadContext simple = PayloadContext.simple();
+        Payload member = simple.write(codec, carried);
+
+        Payload result = configure("[{\"op\":\"remove\",\"path\":\"/cvv\"}]").apply(member, tracking)
+                .toCompletableFuture().join();
+
+        assertThat(result).isNotSameAs(member);
+        assertThat(tracking.reused).isEqualTo(1);
+        assertThat(tracking.parsed).isEqualTo(0);
+        // the tree the plugin received must not have been edited in place
+        assertThat(carried.get("cvv").asText()).isEqualTo("123");
+        assertThat(readBack(result).has("cvv")).isFalse();
+        assertThat(readBack(result).get("keep").asText()).isEqualTo("me");
+    }
+
+    @Test
+    void boundConfigTreeIsAPrivateSnapshot() {
+        // mutating the tree the configuration was bound from must not affect the configured transform
+        ArrayNode patch = JsonNodeFactory.instance.arrayNode();
+        ObjectNode op = patch.addObject();
+        op.put("op", "replace");
+        op.put("path", "/a");
+        op.put("value", "before");
+        JsonApplyPatch.Config config = new JsonApplyPatch.Config(patch);
+        PayloadTransform transform = new JsonApplyPatch().configure(config, initContext());
+
+        // mutate the original bound tree in place
+        ((ObjectNode) patch.get(0)).put("value", "after");
+        // and mutate the snapshot the configuration retains in place — the transform must be insulated from both
+        ((ObjectNode) config.patch().get(0)).put("value", "after");
+
+        Payload result = transform.apply(bytesOf("{\"a\":\"before\"}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+        assertThat(readBack(result).get("a").asText()).isEqualTo("before");
+    }
+
+    // ---- configuration validation ----
+
+    @Test
+    void nullPatchIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(null), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("patch must be configured");
+    }
+
+    @Test
+    void nonArrayPatchIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createObjectNode().put("op", "replace");
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("patch must be a JSON array of operations");
+    }
+
+    @Test
+    void operationThatIsNotAnObjectIsRejectedWithItsIndex() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode().add(1).add(MAPPER.createObjectNode());
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("patch operation 0");
+    }
+
+    @Test
+    void missingOpMemberIsRejectedWithItsIndex() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "remove").put("path", "/a"))
+                .add(MAPPER.createObjectNode().put("path", "/b"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("patch operation 1")
+                .hasMessageContaining("op");
+    }
+
+    @Test
+    void nonTextOpMemberIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", 3).put("path", "/a").put("value", 1));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("non-text 'op' member");
+    }
+
+    @Test
+    void unknownOpIsRejectedWithItsIndex() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "frobnicate").put("path", "/a"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("patch operation 0")
+                .hasMessageContaining("frobnicate");
+    }
+
+    @Test
+    void missingPathMemberIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "remove"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("missing its 'path' member");
+    }
+
+    @Test
+    void nonTextPathMemberIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "remove").put("path", 5));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("non-text 'path' member");
+    }
+
+    @Test
+    void pathWithoutLeadingSlashIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "remove").put("path", "a/b"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("JSON Pointer");
+    }
+
+    @Test
+    void pointerWithAnInvalidEscapeIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "remove").put("path", "/a~2b"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("~0")
+                .hasMessageContaining("~1");
+    }
+
+    @Test
+    void pointerWithABareTildeIsRejected() {
+        // the escape-consuming library underneath leaks a StringIndexOutOfBoundsException for this input;
+        // the plugin's own validation rejects it first with a legible message
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "remove").put("path", "/a~"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("~0");
+    }
+
+    @Test
+    void moveWithoutFromIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "move").put("path", "/a"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("'from'");
+    }
+
+    @Test
+    void copyWithAnInvalidFromPointerIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "copy").put("from", "a").put("path", "/b"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("'from'")
+                .hasMessageContaining("JSON Pointer");
+    }
+
+    @Test
+    void addWithoutValueIsRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "add").put("path", "/a"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("missing its 'value' member");
+    }
+
+    @Test
+    void replaceAndTestWithoutValueAreRejected() {
+        JsonApplyPatch plugin = new JsonApplyPatch();
+        JsonNode patch = MAPPER.createArrayNode()
+                .add(MAPPER.createObjectNode().put("op", "replace").put("path", "/a"))
+                .add(MAPPER.createObjectNode().put("op", "test").put("path", "/b"));
+
+        assertThatThrownBy(() -> plugin.configure(new JsonApplyPatch.Config(patch), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("patch operation 0")
+                .hasMessageContaining("missing its 'value' member");
+    }
+
+    @Test
+    void testWithANullValueIsAccepted() {
+        // 'value' is required for test, but JSON null is a legitimate expected value
+        configure("[{\"op\":\"test\",\"path\":\"/a\",\"value\":null}]");
+    }
+
+    @Test
+    void removeWithoutValueIsAccepted() {
+        // 'value' is not part of the RFC 6902 remove operation; additional members are ignored
+        configure("[{\"op\":\"remove\",\"path\":\"/a\"}]");
+    }
+
+    @Test
+    void additionalMembersAreIgnored() {
+        configure("[{\"op\":\"remove\",\"path\":\"/a\",\"value\":1,\"comment\":\"why\"}]");
+    }
+
+    @Test
+    void wholeDocumentPointerIsAcceptedForPath() {
+        configure("[{\"op\":\"replace\",\"path\":\"\",\"value\":[]}]");
+    }
+}

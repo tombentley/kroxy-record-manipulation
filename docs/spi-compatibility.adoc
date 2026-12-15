@@ -203,7 +203,7 @@ The gate is a floor, not a ceiling. It cannot see:
 * *javadoc accuracy.* The reference and contract pages can drift from the code without a
   red build; review catches that.
 * *Non-covered modules.* Changes in `manipulation-filter`, `manipulation-plugins`,
-  `manipulation-format-json`, `manipulation-framing-confluent` and the rest are
+  `manipulation-format-json-jackson2`, `manipulation-framing-confluent` and the rest are
   unrestricted by the gate.
 
 [#running-the-gate-locally]

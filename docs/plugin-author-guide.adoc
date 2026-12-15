@@ -433,7 +433,7 @@ Rules of the codec-using shape:
   not mutate it afterwards.
 
 Complete, production examples of this shape live in-repo: `JsonRemoveProperties` and
-`JsonApplyPatch` in `manipulation-format-json` (both with change detection, startup path
+`JsonApplyPatch` in `manipulation-format-json-jackson2` (both with change detection, startup path
 validation, and no-op-preserves-bytes behaviour).
 
 [#chain-links]
@@ -524,7 +524,7 @@ the `manipulation-spi` test-jar and consumed as a `test`-scoped
 read/write round trip under the tree's equality, tree-carry identity through
 `PayloadContext`, and (optionally, with golden wire bytes) exact encoding. Extend it with
 `codec()` and `sampleTree()` hooks; override `goldenWire()`/`invalidWire()` to pin the
-wire format. `manipulation-format-json` shows the shape.
+wire format. `manipulation-format-json-jackson2` shows the shape.
 
 The payload-scope seam does not translate between formats. A codec handed bytes of an
 unexpected family fails with its own parse error; translation belongs in a plugin written
@@ -645,7 +645,7 @@ Two hard rules follow:
   format modules for the shape).
 
 Codecs and format plugins that need to move bytes for a format should be able to live in
-the flavour module alongside their codecs' tests — see `manipulation-format-json` for a
+the flavour module alongside their codecs' tests — see `manipulation-format-json-jackson2` for a
 worked example, and expect the in-repo layout to follow the `-<format>-<flavour>` naming
 as the format modules are restructured.
 
@@ -670,5 +670,5 @@ your plugin must not depend on.
   matrix, memory budget, deployment — everything on the operating side of the line.
 * Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
   (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
-  (`manipulation-format-json`, payload scope), `ApplyTo` (`manipulation-filter`, the
+  (`manipulation-format-json-jackson2`, payload scope), `ApplyTo` (`manipulation-filter`, the
   framework's own cross-scope bridge).
