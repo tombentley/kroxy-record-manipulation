@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -70,7 +69,7 @@ public abstract class PayloadCodecConformanceTest<T> {
     void tagIsStableAndWellFormed() {
         CodecTag first = codec().tag();
         assertNotNull(first, "tag() must not return null");
-        assertFalse(first.codecId().isBlank(), "codecId must not be blank");
+        assertNotNull(first.codec(), "tag().codec() must not be null");
         assertEquals(first, codec().tag(), "tag() must return an equal tag on every call");
         assertEquals(first.hashCode(), codec().tag().hashCode(), "tag() hashCode must be stable across calls");
     }

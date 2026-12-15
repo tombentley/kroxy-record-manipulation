@@ -22,12 +22,13 @@ class ReverseStringCodec implements PayloadCodec<String> {
     int reads;
     int writes;
 
-    ReverseStringCodec(String codecId, @Nullable Object schemaKey) {
-        this.tag = new CodecTag(codecId, schemaKey);
+    ReverseStringCodec(@Nullable Object schemaKey) {
+        // The third-party recipe: the codec's own class is the identity; subclasses tag as themselves.
+        this.tag = new CodecTag(getClass(), schemaKey);
     }
 
     static ReverseStringCodec jsonLike() {
-        return new ReverseStringCodec("reverse-string", null);
+        return new ReverseStringCodec(null);
     }
 
     @Override

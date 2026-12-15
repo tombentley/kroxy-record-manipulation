@@ -110,7 +110,7 @@ public final class Payload {
             ByteBuffer out = treeBacking.writer.write(treeBacking.tree);
             if (out == null) {
                 throw new IllegalStateException(
-                        "codec " + treeBacking.tag.codecId() + " returned null from write()");
+                        "codec " + treeBacking.tag.codec().getName() + " returned null from write()");
             }
             // slice() normalizes position to 0 and limit to size regardless of what the codec left behind.
             memo = out.slice().asReadOnlyBuffer();
@@ -122,11 +122,11 @@ public final class Payload {
     /**
      * Reads this payload with the given codec, reusing the carried tree when it is known to be compatible.
      *
-     * <p>The carried tree is reused iff the codec's {@link CodecTag tag} has the same codec id and schema key
-     * as the tag the tree was written with, and {@code codec.treeType()} is a class the tree is an instance of.
-     * Otherwise — a different codec family, a different schema, a different tree type — the payload is
-     * re-encoded with the carrying codec (at most one encode) and parsed with this one. That fallback is
-     * always correct, only sometimes slower.</p>
+     * <p>The carried tree is reused iff the codec's {@link CodecTag tag} has the same codec class (compared
+     * with {@code ==}) and schema key as the tag the tree was written with, and {@code codec.treeType()} is a
+     * class the tree is an instance of. Otherwise — a different codec class, a different schema, a different
+     * tree type — the payload is re-encoded with the carrying codec (at most one encode) and parsed with this
+     * one. That fallback is always correct, only sometimes slower.</p>
      *
      * <p>Inside a managed pipeline, prefer {@link PayloadContext#read(Payload, PayloadCodec)} over calling this
      * directly, so the framework can observe transcoding.</p>
@@ -141,7 +141,7 @@ public final class Payload {
         Objects.requireNonNull(codec, "codec must not be null");
         if (backing instanceof TreeBacking treeBacking) {
             CodecTag target = Objects.requireNonNull(codec.tag(), "codec tag must not be null");
-            if (treeBacking.tag.codecId().equals(target.codecId())
+            if (treeBacking.tag.codec() == target.codec()
                     && Objects.equals(treeBacking.tag.schemaKey(), target.schemaKey())
                     && codec.treeType().isInstance(treeBacking.tree)) {
                 return codec.treeType().cast(treeBacking.tree);
@@ -153,10 +153,10 @@ public final class Payload {
 
     @Override
     public String toString() {
-        // Debugging aid; prints no content, only sizes/codec ids.
+        // Debugging aid; prints no content, only sizes/codec indicator.
         if (backing instanceof BytesBacking bytesBacking) {
             return "Payload[bytes, size=" + bytesBacking.content().remaining() + "]";
         }
-        return "Payload[tree, codecId=" + ((TreeBacking) backing).tag.codecId() + "]";
+        return "Payload[tree, codec=" + ((TreeBacking) backing).tag.codec().getSimpleName() + "]";
     }
 }

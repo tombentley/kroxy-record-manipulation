@@ -30,12 +30,18 @@
  *       any thread; do not block on the calling thread — run slow work on your own executor and complete the
  *       stage when it finishes.</li>
  *   <li><b>The zero-marshalling rule.</b> {@code context.read(p, codec)} reuses the tree {@code p} already
- *       carries iff the codec's tag has the same codec id and schema key as the tag the tree was written with
- *       and the codec's tree type fits the tree; otherwise the payload is re-encoded once and parsed. The
- *       reuse is an optimisation, never a correctness assumption — fall back to re-encoding rather than
- *       guessing. {@code context.write(codec, tree)} never encodes: encoding happens at most once, the first
+ *       carries iff the codec's tag has the same codec class (compared with {@code ==}) and schema key as the
+ *       tag the tree was written with and the codec's tree type fits the tree; otherwise the payload is
+ *       re-encoded once and parsed. The reuse is an optimisation, never a correctness assumption — fall back
+ *       to re-encoding rather than guessing. {@code context.write(codec, tree)} never encodes: encoding
+ *       happens at most once, the first
  *       time {@link io.github.tombentley.kroxylicious.manipulation.payload.Payload#bytes()} is called. A stage
  *       that returns its argument payload, reference-identical, changes nothing.</li>
+ *   <li><b>Shading.</b> Codecs and SPI-visible modules must not be shaded, relocated or repackaged: the
+ *       {@code CodecTag} identifies a codec by its {@code Class} object, and the class <em>is</em> the
+ *       identity. A shaded duplicate is a different class — every tag check silently deopts to
+ *       re-encode+parse. That is never corruption, but the zero-marshalling rule stops working for any
+ *       pipeline whose steps load the shaded copy.</li>
  *   <li><b>Byte-oriented steps</b> (compression, HMAC, base64) call {@code member.bytes()}, do their work on
  *       the bytes, and return {@code Payload.ofBytes(...)}. They never trigger an encode they did not ask
  *       for, and a carried tree is encoded at most once for them.</li>
@@ -56,10 +62,10 @@
  *   <li>Exception types and wrapping are unspecified — at startup and at run time. A step or a codec may throw
  *       anything; what the calling machinery does with it, and what the stack looks like by the time it
  *       surfaces, may change. Never catch across the boundary and never rely on exception types.</li>
- *   <li>{@code codec.tag()} must be equal across calls, and is compared with {@link java.util.Objects#equals};
- *       nothing else about tag values — stability of identity, interning, hash seeds — is defined. Codec ids
- *       are opaque and are never parsed; schema keys must be value-semantic for the reuse rule to work, and
- *       it is the codec's responsibility to choose canonical ones.</li>
+ *   <li>{@code codec.tag()} must be equal across calls. The codec class is compared with {@code ==}
+ *       (identity); the schema key with {@link java.util.Objects#equals}. Nothing else about tag values —
+ *       stability of identity, interning, hash seeds — is defined. Schema keys must be value-semantic for
+ *       the reuse rule to work, and it is the codec's responsibility to choose canonical ones.</li>
  *   <li>{@code context.read} may be observed by the calling framework (e.g. transcode counters). Observation
  *       never changes the behaviour, but it is not specified away either.</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.payload.Payload} has no content equality; only

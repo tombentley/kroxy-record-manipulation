@@ -94,7 +94,7 @@ class PayloadTest {
 
     @Test
     void asReencodesWhenTheCodecsSchemaKeyDiffers() {
-        ReverseStringCodec otherSchema = new ReverseStringCodec("reverse-string", 7L);
+        ReverseStringCodec otherSchema = new ReverseStringCodec(7L);
         Payload payload = context.write(codec, "hello");
         String result = context.read(payload, otherSchema);
         assertThat(result).isEqualTo("hello");
@@ -104,8 +104,10 @@ class PayloadTest {
     }
 
     @Test
-    void asReencodesWhenTheCodecsIdDiffers() {
-        ReverseStringCodec otherCodec = new ReverseStringCodec("reverse-string-v2", null);
+    void asReencodesWhenTheCodecClassDiffers() {
+        // an anonymous subclass is a different codec class; the reuse check compares classes with ==
+        ReverseStringCodec otherCodec = new ReverseStringCodec(null) {
+        };
         Payload payload = context.write(codec, "hello");
         assertThat(context.read(payload, otherCodec)).isEqualTo("hello");
         assertThat(codec.writes).isEqualTo(1);
@@ -114,8 +116,8 @@ class PayloadTest {
 
     @Test
     void asReencodesWhenTheTreeTypeDiffers() {
-        // The anonymous subclass shares the tag ("reverse-string", null) but declares a different tree type;
-        // the carried String tree must not be handed out as a StringBuilder.
+        // StringBuilderCodec reports the same tag class (ReverseStringCodec.class) but declares a different
+        // tree type; the carried String tree must not be handed out as a StringBuilder.
         StringBuilderCodec codec2 = new StringBuilderCodec();
         Payload payload = context.write(codec, "hello");
         StringBuilder result = context.read(payload, codec2);
@@ -133,14 +135,21 @@ class PayloadTest {
 
     @Test
     void codecReturningNullFromWriteFailsWithALegibleError() {
-        ReverseStringCodec broken = new ReverseStringCodec("reverse-string", null) {
-            @Override
-            public ByteBuffer write(String tree) {
-                return null;
-            }
-        };
+        ReverseStringCodec broken = new BrokenCodec();
         Payload payload = context.write(broken, "hello");
         assertThatThrownBy(payload::bytes).isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("reverse-string");
+                .hasMessageContaining("BrokenCodec");
+    }
+
+    /** A named subclass so the failure message can name the codec class legibly. Tests only. */
+    private static final class BrokenCodec extends ReverseStringCodec {
+        private BrokenCodec() {
+            super(null);
+        }
+
+        @Override
+        public ByteBuffer write(String tree) {
+            return null;
+        }
     }
 }

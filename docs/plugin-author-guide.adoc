@@ -384,13 +384,29 @@ re-encode it does not need, and never produces an incorrect payload either way.
 
 If your plugin introduces a new payload format, you write a `PayloadCodec<T>`:
 
-* `tag()` — a `CodecTag(codecId, schemaKey)` identifying your codec and, where the
-  payloads carry a schema, the schema's identity. `codecId` is an opaque short name
-  compared by equality only; it is never parsed. `schemaKey` is null for schemaless
-  formats (JSON is the usual example); otherwise it must be an immutable, value-semantic
-  key stable across JVMs — a registry content id (a `Long`) where one is carried, else an
-  SDK-canonical fingerprint. If your schema keys are not value-semantic, the reuse check
-  silently never reuses; correctness is unaffected, performance is.
+* `tag()` — a `CodecTag(codec, schemaKey)` identifying your codec and, where the
+  payloads carry a schema, the schema's identity. `codec` is the codec's own
+  `Class` object — the class *is* the identity, compared with `==`, never parsed.
+  Identity is globally unique by class and package: there is no name to choose and
+  no convention to get wrong, and two codecs from different vendors can never
+  collide by accident. Return `new CodecTag(getClass(), schemaKey)` from `tag()`.
+  A registry-backed codec creates one codec instance per schema id, caches them
+  (ids are immutable), and tags each instance with its id —
+  `new CodecTag(ConfluentAvroCodec.class, Long.valueOf(schemaId))` — which is what
+  makes per-schema reuse work across steps. `schemaKey` is null for schemaless
+  formats (JSON is the usual example); otherwise it must be an immutable,
+  value-semantic key stable across JVMs — a registry content id (a `Long`) where
+  one is carried, else an SDK-canonical fingerprint. Note registry ids are unique
+  only within their registry; a codec serving more than one registry in one JVM
+  must widen its key (a fingerprint, not the raw id). If your schema keys are not
+  value-semantic, the reuse check silently never reuses; correctness is
+  unaffected, performance is.
+* Codecs and SPI-visible modules must not be shaded, relocated or repackaged.
+  The `Class` object in the tag is the identity; a shaded duplicate of your codec
+  is a different class, and every tag check silently deopts to re-encode+parse —
+  never corruption, but the zero-marshalling rule stops working for any pipeline
+  whose steps load the shaded copy. Shade your private implementation
+  dependencies if you must; never shade the codec class or the SPI packages.
 * `read(ByteBuffer)` / `write(T)` — parse and encode. Throw any unchecked exception with a
   legible message (for example, `payload is not JSON: ...`); the exception type your
   codec throws is your choice and unspecified at the seam.
@@ -411,8 +427,9 @@ wire format. `manipulation-format-json` shows the shape.
 The payload-scope seam does not translate between formats. A codec handed bytes of an
 unexpected family fails with its own parse error; translation belongs in a plugin written
 for it. Two guarantees worth restating because they surprise people: `codec.tag()` must be
-equal across calls and is compared with `Objects.equals` — nothing else about tag values
-is defined — and a codec that does not support a payload simply fails; that failure is
+equal across calls, the codec class is compared with `==` and the schema key
+with `Objects.equals` — nothing else about tag values is defined — and a codec that does
+not support a payload simply fails; that failure is
 the record's failure, not the pipeline's.
 
 [#configuring-the-plugin]

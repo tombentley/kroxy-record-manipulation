@@ -22,8 +22,8 @@ class JsonCodecTest {
     private final JsonCodec codec = new JsonCodec();
 
     @Test
-    void codecIdIsJsonAndSchemaKeyIsNull() {
-        assertThat(codec.tag().codecId()).isEqualTo("json");
+    void tagIsTheJsonCodecClassAndANullSchemaKey() {
+        assertThat(codec.tag().codec()).isSameAs(JsonCodec.class);
         assertThat(codec.tag().schemaKey()).isNull();
         assertThat(codec.treeType()).isEqualTo(JsonNode.class);
     }

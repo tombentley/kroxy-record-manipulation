@@ -17,46 +17,56 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CodecTagTest {
 
     @Test
-    void nullCodecIdIsRejected() {
+    void nullCodecIsRejected() {
         assertThatThrownBy(() -> new CodecTag(null, null)).isInstanceOf(NullPointerException.class);
     }
 
     @Test
-    void blankCodecIdIsRejected() {
-        assertThatThrownBy(() -> new CodecTag("", null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new CodecTag("   ", null)).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
     void nullSchemaKeyIsAllowed() {
-        assertThat(new CodecTag("json", null).schemaKey()).isNull();
+        assertThat(new CodecTag(ReverseStringCodec.class, null).schemaKey()).isNull();
     }
 
     @Test
     void sameValuesAreEqual() {
-        assertThat(new CodecTag("json", null)).isEqualTo(new CodecTag("json", null));
-        assertThat(new CodecTag("avro", 123L)).isEqualTo(new CodecTag("avro", 123L));
-        assertThat(new CodecTag("avro", "fingerprint")).isEqualTo(new CodecTag("avro", "fingerprint"));
+        assertThat(new CodecTag(ReverseStringCodec.class, null))
+                .isEqualTo(new CodecTag(ReverseStringCodec.class, null));
+        assertThat(new CodecTag(ReverseStringCodec.class, 123L))
+                .isEqualTo(new CodecTag(ReverseStringCodec.class, 123L));
+        assertThat(new CodecTag(ReverseStringCodec.class, "fingerprint"))
+                .isEqualTo(new CodecTag(ReverseStringCodec.class, "fingerprint"));
     }
 
     @Test
-    void differentCodecIdsAreNotEqual() {
-        assertThat(new CodecTag("avro", null)).isNotEqualTo(new CodecTag("protobuf", null));
+    void differentCodecClassesAreNotEqual() {
+        assertThat(new CodecTag(ReverseStringCodec.class, null))
+                .isNotEqualTo(new CodecTag(StringBuilderCodec.class, null));
     }
 
     @Test
     void differentSchemaKeysAreNotEqual() {
-        assertThat(new CodecTag("avro", 1L)).isNotEqualTo(new CodecTag("avro", 2L));
-        assertThat(new CodecTag("avro", "a")).isNotEqualTo(new CodecTag("avro", "b"));
+        assertThat(new CodecTag(ReverseStringCodec.class, 1L)).isNotEqualTo(new CodecTag(ReverseStringCodec.class, 2L));
+        assertThat(new CodecTag(ReverseStringCodec.class, "a")).isNotEqualTo(new CodecTag(ReverseStringCodec.class, "b"));
     }
 
     @Test
     void nullSchemaKeyIsNotEqualToAPresentOne() {
-        assertThat(new CodecTag("avro", null)).isNotEqualTo(new CodecTag("avro", "fingerprint"));
+        assertThat(new CodecTag(ReverseStringCodec.class, null))
+                .isNotEqualTo(new CodecTag(ReverseStringCodec.class, "fingerprint"));
     }
 
     @Test
     void hashCodeIsConsistentWithEquals() {
-        assertThat(new CodecTag("avro", 123L)).hasSameHashCodeAs(new CodecTag("avro", 123L));
+        assertThat(new CodecTag(ReverseStringCodec.class, 123L))
+                .hasSameHashCodeAs(new CodecTag(ReverseStringCodec.class, 123L));
+    }
+
+    @Test
+    void toStringShowsSimpleClassNameAndSchemaKey() {
+        assertThat(new CodecTag(ReverseStringCodec.class, 123L).toString())
+                .contains("ReverseStringCodec")
+                .contains("123");
+        assertThat(new CodecTag(ReverseStringCodec.class, null).toString())
+                .contains("ReverseStringCodec")
+                .contains("null");
     }
 }

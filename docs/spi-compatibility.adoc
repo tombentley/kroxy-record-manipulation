@@ -56,6 +56,11 @@ in a release.
   the two cases `PermanentTransformException` and `TemporaryTransformException`: the root's
   permitted set is fixed for the SPI major, subclassing a case is additive (MINOR), and
   adding a third case is MAJOR-only.
+* `CodecTag` is frozen from `0.1.0`: its `codec` attribute is a
+  `Class<? extends PayloadCodec<?>>`, compared by identity (`==`) — the class *is* the
+  identity. Changing that attribute to a string or any other type, or introducing an
+  equality-based codec comparison, is MAJOR-only. The `schemaKey` attribute stays an
+  unspecified object compared with `Objects.equals`, value-semantic by contract.
 * Deprecated API is removed only in a major release. Deprecation is otherwise free in any
   release and carries no deadline in itself.
 * The compatibility contract is the javadoc of the covered modules (the client contract), not
@@ -258,6 +263,8 @@ What you may rely on:
   compiling and linking. The sealed `TransformException` hierarchy staying closed the same
   way: `PermanentTransformException` and `TemporaryTransformException` are the only cases,
   and you may subclass either for your own structure.
+* `CodecTag` keeping its shape: a `Class` attribute for codec identity (compared by `==`)
+  and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
 * Deprecation warnings ahead of removal, and removal only in a major.
 
 What you may not rely on:

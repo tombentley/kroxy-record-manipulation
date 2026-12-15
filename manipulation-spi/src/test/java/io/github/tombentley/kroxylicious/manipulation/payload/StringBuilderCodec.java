@@ -12,11 +12,13 @@ import java.nio.charset.StandardCharsets;
 /**
  * Companion to {@link ReverseStringCodec}: the same tag and the same wire format, but trees are
  * {@link StringBuilder}. Exercises the zero-marshalling rule's tree-type check — a carried String tree must
- * not be handed out by this codec without re-marshalling. Not thread-safe — tests only.
+ * not be handed out by this codec without re-marshalling. The tag deliberately reports {@code ReverseStringCodec.class},
+ * not this class, so the codec-class check passes and the tree-type check is what rejects the reuse.
+ * Not thread-safe — tests only.
  */
 final class StringBuilderCodec implements PayloadCodec<StringBuilder> {
 
-    private final CodecTag tag = new CodecTag("reverse-string", null);
+    private final CodecTag tag = new CodecTag(ReverseStringCodec.class, null);
     int reads;
     int writes;
 

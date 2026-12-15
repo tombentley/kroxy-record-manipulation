@@ -18,20 +18,14 @@ import io.github.tombentley.kroxylicious.manipulation.payload.PayloadCodec;
 
 /**
  * A Jackson 2 codec for JSON documents, trees represented as {@link JsonNode}. The codec is schemaless: its
- * {@link CodecTag} carries the codec id {@value #CODEC_ID} and a null schema key.
+ * {@link CodecTag} carries the codec's own class and a null schema key.
  *
  * <p>Instances are stateless apart from the underlying {@link ObjectMapper}, which is configured once at class
  * load and shared; the codec is thread-safe.</p>
  */
 public final class JsonCodec implements PayloadCodec<JsonNode> {
 
-    /**
-     * The codec id this codec reports. Chosen to be opaque to the framework and not reused for any other
-     * JSON encoding.
-     */
-    public static final String CODEC_ID = "json";
-
-    private static final CodecTag TAG = new CodecTag(CODEC_ID, null);
+    private static final CodecTag TAG = new CodecTag(JsonCodec.class, null);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /**
