@@ -146,6 +146,51 @@ class SchemaRegistryEnforceTest {
     }
 
     @Test
+    void validAvroWithTrailingGarbageFailsPermanently() {
+        RecordTransform transform = configure(config("recordValue"));
+        byte[] valid = TestSupport.avroWidget("gadget", 3);
+        byte[] withGarbage = Arrays.copyOf(valid, valid.length + 2);
+        withGarbage[valid.length] = 0x01;
+        withGarbage[valid.length + 1] = 0x02;
+        TransformException failure = transformFailure(transform,
+                input0(null, TestSupport.framed(1, withGarbage)));
+        Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(failure.getMessage()).contains("value").contains("AVRO").contains("trailing");
+    }
+
+    @Test
+    void jsonWithTrailingGarbageFailsPermanently() {
+        RecordTransform transform = configure(config("recordValue"));
+        TransformException failure = transformFailure(transform,
+                input0(null, TestSupport.framed(2, TestSupport.json("{\"name\":\"gadget\"} garbage"))));
+        Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(failure.getMessage()).contains("value").contains("JSON");
+    }
+
+    @Test
+    void jsonWithConcatenatedDocumentsFailsPermanently() {
+        RecordTransform transform = configure(config("recordValue"));
+        TransformException failure = transformFailure(transform,
+                input0(null, TestSupport.framed(2, TestSupport.json("{\"name\":\"a\"}{\"name\":\"b\"}"))));
+        Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(failure.getMessage()).contains("value").contains("JSON");
+    }
+
+    @Test
+    void jsonSchemaWithoutSchemaKeywordCompilesAgainst2020Default() throws Exception {
+        registry.register(5,
+                "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}",
+                "JSON");
+        RecordTransform transform = configure(config("recordValue"));
+        assertValid(transform, null, TestSupport.framed(5, TestSupport.json("{\"name\":\"gadget\"}")));
+
+        TransformException failure = transformFailure(transform,
+                input0(null, TestSupport.framed(5, TestSupport.json("{\"name\":42}"))));
+        Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(failure.getMessage()).contains("JSON").contains("5");
+    }
+
+    @Test
     void missingFramingFailsPermanently() {
         RecordTransform transform = configure(config("recordValue"));
         TransformException failure = transformFailure(transform, input0(null, "plain string".getBytes()));

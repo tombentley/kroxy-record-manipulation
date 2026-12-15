@@ -6,23 +6,15 @@
 
 package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-
-import org.apache.avro.generic.GenericDatumReader;
-import org.apache.avro.io.BinaryDecoder;
-import org.apache.avro.io.DecoderFactory;
+import java.util.function.Supplier;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.networknt.schema.ValidationMessage;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
@@ -30,6 +22,7 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.validate.SchemaValidation;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
@@ -55,9 +48,10 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *       32-bit schema id, then the serialized payload;</li>
  *   <li>the schema id is registered in the configured registry;</li>
  *   <li>the payload conforms to that schema. For {@code AVRO} schemas the payload is decoded with the
- *       schema; a payload that does not decode fails the check. For {@code JSON} schemas the payload is
- *       parsed as JSON and validated against the schema (the dialect declared by the schema's
- *       {@code $schema} keyword is honoured, defaulting to draft 2020-12).</li>
+ *       schema — a payload that does not decode, or that decodes with bytes left over, fails the check.
+ *       For {@code JSON} schemas the payload is parsed with trailing tokens rejected and validated against
+ *       the schema (the dialect declared by the schema's {@code $schema} keyword is honoured, defaulting to
+ *       draft 2020-12; an unrecognised {@code $schema} fails the check).</li>
  * </ul>
  *
  * <p>Schema ids do not carry a subject, and steps do not see the record's topic, so the plugin cannot
@@ -83,8 +77,12 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  * latter as poison entries, so a hot topic referencing an immutable-but-broken id does not re-fetch and
  * re-compile per record.</p>
  *
- * <p>Avro payloads are decoded, not materialized: decoding discards values as it goes, so the check costs
- * one decode pass per member. JSON payloads are parsed and validated in memory. Tombstone records
+ * <p>Avro payloads are decoded in one pass per member: a {@code GenericDatumReader} materialises a
+ * {@code GenericRecord} graph that is discarded after the read. The reader is not thread-safe, so it is
+ * constructed per call and never cached. A payload whose decode leaves bytes unread fails the check
+ * (conformance, not success). JSON payloads are parsed with trailing tokens rejected and validated in
+ * memory. Both checks delegate to the shared validation helpers in {@code manipulation-framing-confluent},
+ * so this plugin and every other framing consumer apply the same rules. Tombstone records
  * (absent member) pass through per the {@code onAbsentMember} policy; note that an absent value is the only
  * member absence the filter can deliver, and both key and value are checked independently.</p>
  *
@@ -101,8 +99,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  */
 @Plugin(configType = SchemaRegistryEnforce.Config.class)
 public final class SchemaRegistryEnforce implements RecordTransformService<SchemaRegistryEnforce.Config> {
-
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /**
      * Creates the plugin.
@@ -208,50 +204,31 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     }
 
     private static void checkAvro(String what, SchemaEntry entry, ByteBuffer payload) {
-        org.apache.avro.Schema avroSchema = entry.compiledAs(org.apache.avro.Schema.class);
-        BinaryDecoder decoder = DecoderFactory.get().binaryDecoder(toBytes(payload), null);
-        try {
-            GenericDatumReader<Object> reader = new GenericDatumReader<>(avroSchema);
-            reader.read(null, decoder);
-        }
-        catch (IOException | RuntimeException e) {
-            throw new PermanentTransformException(
-                    what + " does not conform to AVRO schema id " + entry.schemaId() + ": " + rootMessage(e), e);
+        List<String> problems = conformanceProblems(what, entry, () -> SchemaValidation.validateAvro(entry, payload));
+        if (!problems.isEmpty()) {
+            throw new PermanentTransformException(what + " " + String.join("; ", problems));
         }
     }
 
     private static void checkJson(String what, SchemaEntry entry, ByteBuffer payload) {
-        com.networknt.schema.JsonSchema jsonSchema = entry.compiledAs(com.networknt.schema.JsonSchema.class);
-        byte[] bytes = toBytes(payload);
-        final JsonNode document;
+        List<String> problems = conformanceProblems(what, entry, () -> SchemaValidation.validateJson(entry, payload));
+        if (!problems.isEmpty()) {
+            throw new PermanentTransformException(what + " " + String.join("; ", problems));
+        }
+    }
+
+    private static List<String> conformanceProblems(String what, SchemaEntry entry,
+                                                    Supplier<List<String>> validate) {
         try {
-            document = MAPPER.readTree(bytes);
+            return validate.get();
         }
-        catch (IOException | UncheckedIOException e) {
-            throw new PermanentTransformException(what + " is not JSON: " + rootMessage(e), e);
+        catch (IllegalArgumentException e) {
+            // a custom compiler handed back an artifact of the wrong kind: a usage failure — categorised
+            // permanent, with the member attribution, rather than escaping as an uncategorised unchecked
+            throw new PermanentTransformException(what + " references schema id " + entry.schemaId()
+                    + " of type " + entry.rawSchemaType() + ", which did not compile to a usable artifact: "
+                    + e.getMessage(), e);
         }
-        if (document == null) {
-            throw new PermanentTransformException(what + " is not JSON (empty document)");
-        }
-        List<ValidationMessage> errors = List.copyOf(jsonSchema.validate(document));
-        if (!errors.isEmpty()) {
-            String detail = errors.stream().limit(3).map(ValidationMessage::getMessage).reduce((a, b) -> a + "; " + b).orElse("");
-            throw new PermanentTransformException(
-                    what + " does not conform to JSON schema id " + entry.schemaId() + ": " + detail
-                            + (errors.size() > 3 ? " (and " + (errors.size() - 3) + " more)" : ""));
-        }
-    }
-
-    private static byte[] toBytes(ByteBuffer buffer) {
-        ByteBuffer dup = buffer.duplicate();
-        byte[] bytes = new byte[dup.remaining()];
-        dup.get(bytes);
-        return bytes;
-    }
-
-    private static String rootMessage(Throwable e) {
-        String message = e.getMessage();
-        return message != null ? message : e.getClass().getSimpleName();
     }
 
     private static String requireService(String service) {
