@@ -48,7 +48,7 @@ class OrderingIT extends BaseIT {
                 "then", Map.of("steps", List.of(Map.of(
                         "plugin", "ApplyTo",
                         "config", Map.of(
-                                "to", "value",
+                                "recordMember", "recordValue",
                                 "via", Map.of("plugin", "UpperCasePayload"))))));
         var filter = manipulationFilter(Map.of("manipulations", List.of(manipulation)));
         var config = proxy(cluster)

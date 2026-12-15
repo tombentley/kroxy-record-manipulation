@@ -83,7 +83,7 @@ class InjectHeaderIT extends BaseIT {
                                 Map.of(
                                         "plugin", "ApplyTo",
                                         "config", Map.of(
-                                                "to", "value",
+                                                "recordMember", "recordValue",
                                                 "via", Map.of(
                                                         "plugin", "JsonRemoveProperties",
                                                         "config", Map.of("remove", List.of("$.card.cvv")))))))))));

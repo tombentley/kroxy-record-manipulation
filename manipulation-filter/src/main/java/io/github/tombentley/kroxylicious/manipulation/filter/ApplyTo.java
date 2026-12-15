@@ -21,7 +21,6 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
-import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Target;
 import io.github.tombentley.kroxylicious.manipulation.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadInitializationContext;
@@ -30,6 +29,7 @@ import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformSe
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
@@ -46,13 +46,14 @@ import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializatio
  * pipeline.
  *
  * <ul>
- *   <li><b>Target.</b> {@code to: key | value | header(<name>)}. The header form matches the exact name, never
- *       a pattern; every occurrence (including duplicates) is transformed.</li>
+ *   <li><b>Target.</b> {@code recordMember: recordKey | recordValue | headersWithKey(<name>)}. The header
+ *       form matches the exact name, never a pattern; every occurrence (including duplicates) is
+ *       transformed.</li>
  *   <li><b>Absence.</b> A member that is not there is handled here, never by the payload-scope step:
  *       {@code onAbsentMember: skip} (the default) keeps the record unchanged, {@code onAbsentMember: fail}
  *       fails the record with the failure attributed to this step, {@code onAbsentMember: clear} ensures an
  *       already-absent member stays absent —
- *       an absent key or value is left alone, and for {@code header(<name>)} every header with the name (including
+ *       an absent key or value is left alone, and for {@code headersWithKey(<name>)} every header with the name (including
  *       any with null values) is removed. A header with a null value carries no bytes, so it is treated as absent
  *       by this step.</li>
  *   <li><b>Nesting.</b> {@code via} names exactly one payload-scope step, resolved and configured at startup;
@@ -89,7 +90,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         };
         PayloadTransformService<Object> viaService = resolveVia(config.via(), context);
         PayloadTransform viaTransform = configureVia(config.via(), viaService, payloadContext);
-        return new ApplyToTransform(config.to(), config.onAbsentMember(), config.via().plugin(), viaService, viaTransform);
+        return new ApplyToTransform(config.recordMember(), config.onAbsentMember(), config.via().plugin(), viaService, viaTransform);
     }
 
     @Override
@@ -166,14 +167,14 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
 
     private static final class ApplyToTransform implements RecordTransform {
 
-        private final Target target;
+        private final RecordMemberTarget target;
         private final Absent onAbsentMember;
         private final String viaPlugin;
         private final PayloadTransformService<Object> viaService;
         private final PayloadTransform via;
         private final PayloadContext payloadContext = PayloadContext.simple();
 
-        private ApplyToTransform(Target target, Absent onAbsentMember, String viaPlugin,
+        private ApplyToTransform(RecordMemberTarget target, Absent onAbsentMember, String viaPlugin,
                                  PayloadTransformService<Object> viaService, PayloadTransform via) {
             this.target = target;
             this.onAbsentMember = onAbsentMember;
@@ -196,7 +197,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             return switch (target.kind()) {
                 case KEY -> applyScalar(resolved, true);
                 case VALUE -> applyScalar(resolved, false);
-                case HEADER -> applyHeader(resolved);
+                case HEADERS_WITH_KEY -> applyHeader(resolved);
             };
         }
 

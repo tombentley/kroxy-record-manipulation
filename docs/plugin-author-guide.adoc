@@ -325,7 +325,7 @@ configuration only as the `via:` of an `ApplyTo` step — never directly in `ste
 steps:
   - plugin: ApplyTo
     config:
-      to: value
+      recordMember: recordValue
       via:
         plugin: Shout
 ----
@@ -436,6 +436,19 @@ rejected everywhere (do not rely on optional defaults to hide typos), and lists 
 `remove: [a, b]` bind as Jackson `List<String>` — the JSON plugins validate element by
 element at startup and report the index of a bad entry. Do the same for any list or map
 you bind.
+
+[#member-targets]
+=== Member targets in your configuration
+
+If your plugin acts on a record member — the key, the value or every header with an exact
+name — reuse the shared `RecordMemberTarget` type from `manipulation-sdk` instead of
+inventing your own spelling. It parses the grammar the operators already know:
+`recordKey`, `recordValue` and `headersWithKey(<name>)` (keywords case-insensitive; the
+name is everything between the parentheses, trimmed, exact and case-sensitive). Bind a
+`RecordMemberTarget` component directly in your configuration record, exactly as `ApplyTo`
+does for its `recordMember` key; malformed spellings then fail startup with the same
+legible message everywhere in the product. The list form, `List<RecordMemberTarget>` on a
+`recordMembers` key, is the same grammar with empty lists rejected.
 
 [#testing]
 == Testing your plugin

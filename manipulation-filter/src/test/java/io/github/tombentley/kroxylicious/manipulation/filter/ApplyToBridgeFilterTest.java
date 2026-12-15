@@ -35,6 +35,7 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.StepConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.UpperCasePayload;
@@ -71,13 +72,13 @@ class ApplyToBridgeFilterTest {
 
     private static StepConfig valueUpperCase() {
         return new StepConfig("ApplyTo",
-                new ApplyToConfig(ApplyToConfig.Target.parse("value"), null,
+                new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
                         new ApplyToConfig.Via("UpperCasePayload", new UpperCasePayload.Config())));
     }
 
     private static StepConfig valueViaFailing() {
         return new StepConfig("ApplyTo",
-                new ApplyToConfig(ApplyToConfig.Target.parse("value"), null,
+                new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
                         new ApplyToConfig.Via("FailingPayload", new FailingPayload.Config("payload is not JSON"))));
     }
 

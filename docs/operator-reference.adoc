@@ -216,6 +216,41 @@ unchanged. Edits compose last-writer-wins for the key, the value and the timesta
 call order for headers.
 
 [#steps]
+[#member-targets]
+== Member targets
+
+Some plugins select a record member to act on — the key, the value, or every header with an
+exact name. Member selection is spelled with one of two keys:
+
+* `recordMember` (singular) — exactly one member;
+* `recordMembers` (a list) — one or more members, for plugins that accept several.
+
+Values:
+
+[cols="1,3",options="header"]
+|===
+| Value | Selects
+| `recordKey` | The record's key.
+| `recordValue` | The record's value.
+| `headersWithKey(<name>)` | Every header with the exact name `<name>` — case-sensitive, including null-valued occurrences.
+|===
+
+Keywords are case-insensitive; the header name is everything between the parentheses,
+trimmed, and is matched exactly and case-sensitively (it must be non-empty and contain no
+parentheses). A header with a null value carries no bytes: plugins see the header as present
+for selection purposes, but there are no bytes to transform. In a `recordMembers` list,
+naming the same member twice is deduplicated silently.
+
+Targets are validated at bind time: unknown spellings, a `recordMembers` list that is empty,
+and malformed header names all fail startup before any record is processed.
+
+Example:
+
+[source,yaml]
+----
+recordMember: headersWithKey(x-auth)   # every x-auth header on the record
+----
+
 == Built-in plugins
 
 === InjectHeader
@@ -272,18 +307,19 @@ Payload-scope plugins (currently the JSON plugins) are never addressed directly 
 ----
 - plugin: ApplyTo
   config:
-    to: value                # key | value | header(<name>) — the name is an exact, case-sensitive header name
-    onAbsentMember: skip     # skip (the default) | fail | clear
+    recordMember: recordValue  # recordKey | recordValue | headersWithKey(<name>) — the name is exact, case-sensitive
+    onAbsentMember: skip       # skip (the default) | fail | clear
     via:                     # required: the payload-scope step to apply
       plugin: JsonRemoveProperties
       config: { remove: ["$.card.cvv"] }
 ----
 
-* `to`: the key, the value, or every header with the configured exact name
-  (`header(x-trace-id)`). Every occurrence of a duplicated header is transformed.
+* `recordMember`: the key, the value, or every header with the configured exact name
+  (`headersWithKey(x-trace-id)`; see <<member-targets>>). Every occurrence of a duplicated
+  header is transformed.
 * `onAbsentMember`: what to do when the targeted member is absent — `skip` (keep the record
   unchanged, the default), `fail` (fail the record, attributed to this step), or `clear`
-  (an absent key or value is left alone; for `header(<name>)` all headers with the name are
+  (an absent key or value is left alone; for `headersWithKey(<name>)` all headers with the name are
   removed, including null-valued ones).
 * A header with a null value carries no bytes, so it is treated as absent by this step.
 * `via`: the nested plugin must be a payload-scope step; anything else is rejected at
@@ -414,7 +450,7 @@ manipulations:
       steps:
         - plugin: ApplyTo
           config:
-            to: value
+            recordMember: recordValue
             via:
               plugin: JsonRemoveProperties
               config: { remove: ["$.card.cvv"] }
@@ -568,7 +604,7 @@ binding) is rejected for, among other things:
 * a step whose plugin is unknown, fails to configure, or returns a null transform;
 * an `ApplyTo` step whose `via` plugin is not a payload-scope step (record-scope plugins cannot be
   nested) or whose `via.plugin` is unknown;
-* `header(<name>)` targets that are empty, nested, or malformed; `to`/`onAbsentMember` spellings
+* `headersWithKey(<name>)` targets that are empty, nested, or malformed; `recordMember`/`onAbsentMember` spellings
   other than the documented enums;
 * plugin-specific validation, e.g. `InjectHeader`'s missing `key`/`value` or unknown
   `replace`/`whenAbsent`; `OnError`'s missing/empty `substitute`; `JsonRemoveProperties`'
@@ -599,7 +635,7 @@ filterDefinitions:
             steps:
               - plugin: ApplyTo
                 config:
-                  to: value
+                  recordMember: recordValue
                   onAbsentMember: skip
                   via:
                     plugin: JsonRemoveProperties
@@ -630,7 +666,7 @@ manipulations:
       steps:
         - plugin: ApplyTo
           config:
-            to: value
+            recordMember: recordValue
             via:
               plugin: JsonRemoveProperties
               config: { remove: ["$.secret"] }

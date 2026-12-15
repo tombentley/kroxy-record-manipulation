@@ -22,13 +22,13 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.kroxylicious.proxy.plugin.UnknownPluginInstanceException;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
-import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Target;
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Via;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
@@ -54,7 +54,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class ApplyToTest {
 
-    private static final ApplyToConfig VALUE_UPPERCASE = new ApplyToConfig(Target.parse("value"), null, new Via("UpperCasePayload", new UpperCasePayload.Config()));
+    private static final ApplyToConfig VALUE_UPPERCASE = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
+            new Via("UpperCasePayload", new UpperCasePayload.Config()));
 
     private static TransformInitializationContext l2Context(Map<String, PayloadTransformService<?>> payloadPlugins) {
         return new TransformInitializationContext() {
@@ -193,7 +194,7 @@ class ApplyToTest {
 
     @Test
     void configureRejectsAnUnknownViaPluginAtStartup() {
-        var config = new ApplyToConfig(Target.parse("value"), null, new Via("NoSuchPlugin", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("NoSuchPlugin", java.util.Map.of()));
 
         assertThatThrownBy(() -> configure(config, payloadPlugins()))
                 .isInstanceOf(PluginConfigurationException.class)
@@ -206,7 +207,7 @@ class ApplyToTest {
         Map<String, PayloadTransformService<?>> onlyPayloadScope = payloadPlugins();
         // RecordingPlugin is not a PayloadTransformService, so it cannot be found through the L2 registry either;
         // even a direct hit as an L1 plugin does not make it legal in via
-        var config = new ApplyToConfig(Target.parse("value"), null, new Via("RecordingPlugin", new RecordingPlugin.Config("x")));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("RecordingPlugin", new RecordingPlugin.Config("x")));
 
         assertThatThrownBy(() -> new ApplyTo().configure(config, l2Context(onlyPayloadScope)))
                 .isInstanceOf(PluginConfigurationException.class)
@@ -224,7 +225,7 @@ class ApplyToTest {
         };
         Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
         plugins.put("ThrowingPayload", throwing);
-        var config = new ApplyToConfig(Target.parse("value"), null, new Via("ThrowingPayload", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("ThrowingPayload", java.util.Map.of()));
 
         assertThatThrownBy(() -> configure(config, plugins))
                 .isInstanceOf(PluginConfigurationException.class)
@@ -242,7 +243,7 @@ class ApplyToTest {
         };
         Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
         plugins.put("NullPayload", nullTransform);
-        var config = new ApplyToConfig(Target.parse("value"), null, new Via("NullPayload", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("NullPayload", java.util.Map.of()));
 
         assertThatThrownBy(() -> configure(config, plugins))
                 .isInstanceOf(PluginConfigurationException.class)
@@ -254,7 +255,7 @@ class ApplyToTest {
         var tracking = new TrackingPayloadTransformService();
         Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
         plugins.put("TrackingPayload", tracking);
-        var config = new ApplyToConfig(Target.parse("value"), null, new Via("TrackingPayload", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("TrackingPayload", java.util.Map.of()));
         ApplyTo plugin = new ApplyTo();
         RecordTransform transform = plugin.configure(config, l2Context(plugins));
 
@@ -277,7 +278,7 @@ class ApplyToTest {
 
     @Test
     void absentValueFailFailsTheRecord() {
-        var config = new ApplyToConfig(Target.parse("value"), Absent.FAIL, new Via("UpperCasePayload", new UpperCasePayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), Absent.FAIL, new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), null, new Header[0]);
 
@@ -289,7 +290,7 @@ class ApplyToTest {
 
     @Test
     void absentValueClearIsKeep() {
-        var config = new ApplyToConfig(Target.parse("value"), Absent.CLEAR, new Via("UpperCasePayload", new UpperCasePayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), Absent.CLEAR, new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), null, new Header[0]);
 
@@ -300,7 +301,7 @@ class ApplyToTest {
 
     @Test
     void absentKeySkipIsKeep() {
-        var config = new ApplyToConfig(Target.parse("key"), null, new Via("UpperCasePayload", new UpperCasePayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordKey"), null, new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(null, bytes("v"), new Header[0]);
 
@@ -311,7 +312,7 @@ class ApplyToTest {
 
     @Test
     void absentHeaderFailFailsTheRecord() {
-        var config = new ApplyToConfig(Target.parse("header(x-absent)"), Absent.FAIL,
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-absent)"), Absent.FAIL,
                 new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{ new RecordHeader("other", "x".getBytes(StandardCharsets.UTF_8)) });
@@ -323,7 +324,7 @@ class ApplyToTest {
 
     @Test
     void absentHeaderClearRemovesEveryHeaderWithTheName() {
-        var config = new ApplyToConfig(Target.parse("header(x-auth)"), Absent.CLEAR,
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), Absent.CLEAR,
                 new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{
@@ -345,7 +346,7 @@ class ApplyToTest {
                 new RecordHeader("x-upper", null),
         });
         // target the header specifically
-        var headerConfig = new ApplyToConfig(Target.parse("header(x-upper)"), Absent.SKIP,
+        var headerConfig = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-upper)"), Absent.SKIP,
                 new Via("UpperCasePayload", new UpperCasePayload.Config()));
         transform = configure(headerConfig, payloadPlugins());
 
@@ -371,7 +372,7 @@ class ApplyToTest {
 
     @Test
     void keyIsTransformedWhenTargeted() {
-        var config = new ApplyToConfig(Target.parse("key"), null, new Via("UpperCasePayload", new UpperCasePayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordKey"), null, new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("abc"), bytes("untouched"), new Header[0]);
 
@@ -383,7 +384,7 @@ class ApplyToTest {
 
     @Test
     void headerTargetTransformsEveryOccurrenceWithTheExactName() {
-        var config = new ApplyToConfig(Target.parse("header(x-auth)"), null,
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), null,
                 new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{
@@ -402,7 +403,7 @@ class ApplyToTest {
 
     @Test
     void headerTargetMatchesTheExactNameOnly() {
-        var config = new ApplyToConfig(Target.parse("header(x-auth)"), null,
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), null,
                 new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{
@@ -417,7 +418,7 @@ class ApplyToTest {
 
     @Test
     void identityPayloadLeavesTheRecordUntouched() {
-        var config = new ApplyToConfig(Target.parse("value"), null, new Via("EchoPayload", new EchoPayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("EchoPayload", new EchoPayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
@@ -428,7 +429,7 @@ class ApplyToTest {
 
     @Test
     void identityPayloadOnAllMatchingHeadersLeavesTheRecordUntouched() {
-        var config = new ApplyToConfig(Target.parse("header(x-auth)"), null, new Via("EchoPayload", new EchoPayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), null, new Via("EchoPayload", new EchoPayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{ new RecordHeader("x-auth", "aaa".getBytes(StandardCharsets.UTF_8)) });
 
@@ -452,7 +453,7 @@ class ApplyToTest {
 
     @Test
     void payloadScopeFailureFailsTheStageWithTheViaPluginNamed() {
-        var config = new ApplyToConfig(Target.parse("value"), null,
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
                 new Via("FailingPayload", new FailingPayload.Config("payload is not JSON")));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
@@ -474,7 +475,7 @@ class ApplyToTest {
         };
         Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
         plugins.put("NullOutPayload", nullOut);
-        var config = new ApplyToConfig(Target.parse("value"), null, new Via("NullOutPayload", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("NullOutPayload", java.util.Map.of()));
         RecordTransform transform = configure(config, plugins);
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 

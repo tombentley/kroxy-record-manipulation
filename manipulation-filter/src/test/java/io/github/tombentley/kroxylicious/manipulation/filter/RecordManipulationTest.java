@@ -33,6 +33,7 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.TopicName;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
 import io.github.tombentley.kroxylicious.manipulation.filter.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
@@ -354,7 +355,7 @@ class RecordManipulationTest {
     }
 
     private static StepConfig applyTo(String viaPlugin, Object viaConfig) {
-        return new StepConfig("ApplyTo", new ApplyToConfig(ApplyToConfig.Target.parse("value"), null, new ApplyToConfig.Via(viaPlugin, viaConfig)));
+        return new StepConfig("ApplyTo", new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new ApplyToConfig.Via(viaPlugin, viaConfig)));
     }
 
     @Test

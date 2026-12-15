@@ -302,7 +302,7 @@ framework (`manipulation-filter`):
 steps:
   - plugin: ApplyTo
     config:
-      to: value                 # key | value | header(x-trace-id) — closed enum; header = exact name
+      recordMember: recordValue # recordKey | recordValue | headersWithKey(x-trace-id) — closed enum; header = exact name
       onAbsentMember: skip      # skip | fail | clear   (default: skip)
       via:                      # L2 plugin, resolved + instanceof-checked at startup
         plugin: JsonRemoveProperties
@@ -337,7 +337,7 @@ config:
             config: { key: x-trace-id, value: "00-abc-01" }
           - plugin: ApplyTo
             config:
-              to: value
+              recordMember: recordValue
               via: { plugin: JsonRemoveProperties, config: { remove: ["$.card.cvv"] } }
         onError: { policy: respond }  # optional; overrides filter default
 ```
@@ -408,7 +408,7 @@ byte-identical to what the proxy writes*).
 6. **Facts the config validator enforces at startup** (fail-fast): drop×produce
    rejection; `onError` direction matrix; every referenced plugin exists and
    instanceof-checks for its layer (`ApplyTo.via` ⇒ `PayloadTransformService`);
-   `header(name)` targets exact-match only; batch edits (compression/timestamp-shift)
+   `headersWithKey(<name>)` targets exact-match only; batch edits (compression/timestamp-shift)
    wire or are rejected — never silently ignored; no configuration is accepted and then
    dropped on the floor, ever.
 
@@ -571,7 +571,7 @@ config rejected at startup, produce/fetch/share-fetch paths.
 `StageInputImpl` (resolved() rebuilt on edit change), fold construction (per-record,
 config order, `StepFailure` propagation, drop-on-produce rejected at the fold boundary),
 single window slot per record across stages, attribution (step index + plugin name), the
-`ApplyTo` bridge L1 plugin (`to: key|value|header(name)`, `onAbsentMember: skip|fail|clear`,
+`ApplyTo` bridge L1 plugin (`recordMember: recordKey|recordValue|headersWithKey(<name>)`, `onAbsentMember: skip|fail|clear`,
 `via:` instanceof-checked at startup, header exact-name only), `RecordEdit.value(...)`
 sugar validated, `manipulation-test-plugins` arrives here (RecordingPlugin,
 ScriptedFailurePlugin, LatencyPlugin). Failure ⇒ whole-partition fail-closed for now

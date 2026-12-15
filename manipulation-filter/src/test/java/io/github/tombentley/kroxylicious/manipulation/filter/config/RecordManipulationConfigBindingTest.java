@@ -16,6 +16,7 @@ import io.kroxylicious.proxy.config.ConfigParser;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.TestServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -307,7 +308,7 @@ class RecordManipulationConfigBindingTest {
                       steps:
                         - plugin: ApplyTo
                           config:
-                            to: value
+                            recordMember: recordValue
                             onAbsentMember: fail
                             via: { plugin: EchoPayload, config: {} }
                 """);
@@ -315,10 +316,24 @@ class RecordManipulationConfigBindingTest {
         assertThat(steps).hasSize(1);
         assertThat(steps.get(0).config()).isInstanceOf(ApplyToConfig.class);
         var applyTo = (ApplyToConfig) steps.get(0).config();
-        assertThat(applyTo.to().kind()).isEqualTo(ApplyToConfig.Target.Kind.VALUE);
+        assertThat(applyTo.recordMember().kind()).isEqualTo(RecordMemberTarget.Kind.VALUE);
         assertThat(applyTo.onAbsentMember()).isEqualTo(ApplyToConfig.Absent.FAIL);
         assertThat(applyTo.via().plugin()).isEqualTo("EchoPayload");
         assertThat(applyTo.via().config()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload.Config.class);
+    }
+
+    @Test
+    void applyToRejectsTheOldToKeyAtStartup() {
+        assertBindingFails("""
+                manipulations:
+                  - when: { direction: INTO_CLUSTER }
+                    then:
+                      steps:
+                        - plugin: ApplyTo
+                          config:
+                            to: value
+                            via: { plugin: EchoPayload }
+                """, "to");
     }
 
     @Test
@@ -330,12 +345,12 @@ class RecordManipulationConfigBindingTest {
                       steps:
                         - plugin: ApplyTo
                           config:
-                            to: 'header(x-auth-token)'
+                            recordMember: 'headersWithKey(x-auth-token)'
                             via: { plugin: EchoPayload }
                 """);
         var applyTo = (ApplyToConfig) config.manipulations().get(0).then().steps().get(0).config();
-        assertThat(applyTo.to().kind()).isEqualTo(ApplyToConfig.Target.Kind.HEADER);
-        assertThat(applyTo.to().headerName()).isEqualTo("x-auth-token");
+        assertThat(applyTo.recordMember().kind()).isEqualTo(RecordMemberTarget.Kind.HEADERS_WITH_KEY);
+        assertThat(applyTo.recordMember().headerName()).isEqualTo("x-auth-token");
         assertThat(applyTo.onAbsentMember()).isEqualTo(ApplyToConfig.Absent.SKIP);
         assertThat(applyTo.via().config()).isNull();
     }
@@ -349,7 +364,7 @@ class RecordManipulationConfigBindingTest {
                       steps:
                         - plugin: ApplyTo
                           config:
-                            to: value
+                            recordMember: recordValue
                             via: { plugin: NoSuchPayloadPlugin, config: {} }
                 """, "NoSuchPayloadPlugin");
     }
@@ -363,7 +378,7 @@ class RecordManipulationConfigBindingTest {
                       steps:
                         - plugin: ApplyTo
                           config:
-                            to: 'header()'
+                            recordMember: 'headersWithKey()'
                             via: { plugin: EchoPayload }
                 """, "header name");
         assertBindingFails("""
@@ -373,9 +388,9 @@ class RecordManipulationConfigBindingTest {
                       steps:
                         - plugin: ApplyTo
                           config:
-                            to: 'value(extra)'
+                            recordMember: 'recordValue(extra)'
                             via: { plugin: EchoPayload }
-                """, "to");
+                """, "recordValue");
         assertBindingFails("""
                 manipulations:
                   - when: { direction: INTO_CLUSTER }
@@ -383,7 +398,7 @@ class RecordManipulationConfigBindingTest {
                       steps:
                         - plugin: ApplyTo
                           config:
-                            to: 'header(a)b)'
+                            recordMember: 'headersWithKey(a)b)'
                             via: { plugin: EchoPayload }
                 """, "parentheses");
     }
