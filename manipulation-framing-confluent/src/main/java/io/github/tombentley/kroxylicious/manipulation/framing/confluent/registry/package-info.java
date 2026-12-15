@@ -20,8 +20,10 @@
  * type at fetch time, so compilation happens once per id, not per record. A raw type with no compiler
  * yields an entry with no compiled artifact — every consumer fails it permanent, naming the raw type.</p>
  *
- * <p>The registry client lives here too — fetching, caching and compile-at-fetch-time — so codecs and the
- * enforcer share one view of the registry: one id space, one compile path, one set of failure types.
+ * <p>The registry client lives here too — asynchronous fetching on an internal executor (never on the
+ * caller's thread; concurrent callers for one uncached id coalesce onto a single fetch and compile),
+ * caching and compile-at-fetch-time — so codecs and the enforcer share one view of the registry:
+ * one id space, one compile path, one set of failure types.
  * 404s and registry-content failures (an unusable response or schema) are cached for {@code negativeCacheTtl}
  * — the latter as poison entries — while transport failures (unreachable, 5xx) are never cached.</p>
  *

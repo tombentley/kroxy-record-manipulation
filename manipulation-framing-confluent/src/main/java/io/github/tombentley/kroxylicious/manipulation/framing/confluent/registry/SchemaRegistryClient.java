@@ -20,6 +20,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -35,16 +41,22 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * A minimal Confluent Schema Registry client: fetches schemas by id over HTTP(S), compiles them at fetch time
  * and caches them.
  *
+ * <p>Fetches and compilation never happen on the calling thread. {@link #schemaForIdAsync(int)} hands the
+ * work to an internal executor; concurrent callers for one uncached id are <em>coalesced</em> onto a single
+ * fetch and compile — exactly one HTTP request is made, however many records reference the id. The returned
+ * stage is completed by the fetch (or already complete, when the schema is cached); nothing blocks waiting
+ * on the registry.</p>
+ *
  * <p>Schema ids are immutable in the registry, so successfully fetched schemas are cached without a
  * time-to-live, bounded by {@code maxCacheEntries} (least-recently-used eviction). Failures to find a
  * schema are cached for {@code negativeCacheTtl} so that records referencing an unknown id do not
  * hammer the registry once per record. Registry-<em>content</em> failures — a 2xx body that is not JSON or
  * carries no textual {@code schema} member, an unparseable or uncompilable schema, or a non-404 4xx — are
  * cached for the same {@code negativeCacheTtl} as <em>poison</em> entries for the same reason: a hot topic
- * referencing a broken-but-immutable id must not re-fetch and re-compile per record. Positive, negative and
- * poison entries all count toward {@code maxCacheEntries}; set {@code negativeCacheTtl} to {@code 0s} to
- * disable both negative and poison caching. Transport failures (an unreachable registry, a 5xx) are never
- * cached.</p>
+ * referencing a broken-but-immutable id must not re-fetch and re-compile per record. Positive, in-flight,
+ * negative and poison entries all count toward {@code maxCacheEntries}; set {@code negativeCacheTtl} to
+ * {@code 0s} to disable both negative and poison caching. Transport failures (an unreachable registry, a 5xx)
+ * are never cached.</p>
  *
  * <p>Compilation happens at fetch time, not at record time: the compiler for the registry-reported raw schema
  * type is resolved from the registered {@link SchemaCompiler}s (the built-ins {@link AvroSchemaCompiler} and
@@ -53,13 +65,15 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * compiled artifact — every consumer fails it permanently, naming the raw type.</p>
  *
  * <p>Instances are thread-safe. Obtain one through the {@code SchemaRegistryClientFactory} named service,
- * or create one directly in tests.</p>
+ * or create one directly in tests. Closing the client shuts down its fetch executor; in-flight fetches run
+ * to completion and their stages are completed, but no new fetches are accepted.</p>
  */
 public final class SchemaRegistryClient implements AutoCloseable {
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final String V1_JSON = "application/vnd.schemaregistry.v1+json";
+    private static final AtomicInteger FETCH_THREAD_SEQUENCE = new AtomicInteger();
 
     private final HttpClient http;
     private final String baseUrl;
@@ -71,6 +85,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
     private final List<SchemaCompiler> compilers;
     private final Object cacheLock = new Object();
     private final LinkedHashMap<Integer, CacheEntry> cache;
+    private final ExecutorService fetchExecutor;
 
     /**
      * Creates a client.
@@ -78,7 +93,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
      *        a base path is preserved (e.g. {@code https://host/apis/ccompat/v7})
      * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}; null when no auth is used
      * @param requestTimeout the per-request timeout; the connect timeout is derived from it
-     * @param maxCacheEntries the maximum number of cached entries (positive, negative and poison), evicting least-recently-used first
+     * @param maxCacheEntries the maximum number of cached entries (positive, in-flight, negative and poison), evicting least-recently-used first
      * @param negativeCacheTtl how long to cache "schema id not registered" (404) and registry-content failures;
      *        {@code Duration.ZERO} disables both
      */
@@ -102,39 +117,97 @@ public final class SchemaRegistryClient implements AutoCloseable {
                 return size() > SchemaRegistryClient.this.maxCacheEntries;
             }
         };
+        this.fetchExecutor = Executors.newCachedThreadPool(fetchThreadFactory());
     }
 
     /**
-     * Returns the schema for the given id, fetching and caching it on first use.
+     * Returns the schema for the given id, fetching and compiling it on the client's internal executor on
+     * first use. The calling thread never blocks on the registry: when the schema is cached the returned
+     * stage is already complete; otherwise it is completed by the fetch. Concurrent callers for one uncached
+     * id are coalesced — exactly one HTTP request is made, no matter how many records reference the id.
      *
      * @param schemaId the registry schema id carried by the record framing
-     * @return the entry (never null)
+     * @return a stage completing with the entry (never null)
      * @throws SchemaNotFoundException if the registry has no schema with that id (permanent)
      * @throws RegistryUnavailableException if the registry cannot be reached or answers transiently — a 5xx, a network failure (temporary)
      * @throws RegistryContentException if the registry holds a schema that cannot be parsed or compiled, the response body is unusable, or the registry rejects the request (non-404 4xx) (permanent)
+     *
+     * <p>The exceptions are delivered as the stage's completion — an immediate caller sees them wrapped in
+     * {@code CompletionException}. Failures that are not negative or poison cache material (transport
+     * failures above all) are never cached: the next caller triggers a fresh fetch.</p>
      */
-    public SchemaEntry schemaForId(int schemaId) {
-        CacheEntry cached;
+    public CompletableFuture<SchemaEntry> schemaForIdAsync(int schemaId) {
         synchronized (cacheLock) {
-            cached = cache.get(schemaId);
+            CacheEntry cached = cache.get(schemaId);
             if (cached != null) {
-                if (cached.schema() != null) {
-                    return cached.schema();
+                if (cached.future() != null) {
+                    return cached.future();
                 }
                 if (cached.untilEpochMs() > System.currentTimeMillis()) {
-                    if (cached.poison() != null) {
-                        throw cached.poison();
-                    }
-                    throw new SchemaNotFoundException(schemaId);
+                    return CompletableFuture.failedFuture(cached.poison() != null
+                            ? cached.poison()
+                            : new SchemaNotFoundException(schemaId));
                 }
                 cache.remove(schemaId);
             }
+            CompletableFuture<SchemaEntry> future = new CompletableFuture<>();
+            cache.put(schemaId, CacheEntry.positive(future));
+            try {
+                fetchExecutor.execute(() -> fetchAndComplete(schemaId, future));
+            }
+            catch (RejectedExecutionException e) {
+                // the client is closed: fail the waiter rather than let it hang forever
+                cache.remove(schemaId);
+                future.completeExceptionally(new RegistryUnavailableException(
+                        "schema registry client is closed; cannot fetch schema id " + schemaId, e));
+            }
+            return future;
         }
-        SchemaEntry fetched = fetch(schemaId);
+    }
+
+    private void fetchAndComplete(int schemaId, CompletableFuture<SchemaEntry> future) {
+        final SchemaEntry fetched;
+        try {
+            fetched = fetch(schemaId);
+        }
+        catch (RuntimeException e) {
+            failAndEvict(schemaId, future, e);
+            return;
+        }
         synchronized (cacheLock) {
-            cache.put(schemaId, CacheEntry.positive(fetched));
+            CacheEntry current = cache.get(schemaId);
+            if (current != null && current.future() == future) {
+                cache.put(schemaId, CacheEntry.positive(CompletableFuture.completedFuture(fetched)));
+            }
         }
-        return fetched;
+        future.complete(fetched);
+    }
+
+    private void failAndEvict(int schemaId, CompletableFuture<SchemaEntry> future, RuntimeException error) {
+        synchronized (cacheLock) {
+            CacheEntry current = cache.get(schemaId);
+            if (current != null && current.future() == future) {
+                if (error instanceof SchemaNotFoundException) {
+                    replaceAfterFailure(schemaId, CacheEntry.negative(expiry()));
+                }
+                else if (error instanceof RegistryContentException content) {
+                    replaceAfterFailure(schemaId, CacheEntry.poison(content, expiry()));
+                }
+                else {
+                    // transport (or the unexpected): never cached — evict the in-flight entry
+                    cache.remove(schemaId);
+                }
+            }
+        }
+        future.completeExceptionally(error);
+    }
+
+    private void replaceAfterFailure(int schemaId, CacheEntry entry) {
+        if (negativeCacheTtl.isZero()) {
+            cache.remove(schemaId);
+            return;
+        }
+        cache.put(schemaId, entry);
     }
 
     private SchemaEntry fetch(int schemaId) {
@@ -158,41 +231,31 @@ public final class SchemaRegistryClient implements AutoCloseable {
         }
         int status = response.statusCode();
         if (status == 404) {
-            cacheForNegativeTtl(schemaId, CacheEntry.negative(expiry()));
             throw new SchemaNotFoundException(schemaId);
         }
         if (status >= 400 && status < 500) {
             // Non-404 4xx (e.g. 400/401/403): deterministic until the registry, its config or the
             // credentials change — permanent, fail closed (see plan decision D3), and poison-cached.
-            RegistryContentException error = new RegistryContentException(
+            throw new RegistryContentException(
                     "schema registry returned HTTP " + status + " for schema id " + schemaId);
-            cacheForNegativeTtl(schemaId, CacheEntry.poison(error, expiry()));
-            throw error;
         }
         if (status < 200 || status >= 300) {
             throw new RegistryUnavailableException(
                     "schema registry returned HTTP " + status + " for schema id " + schemaId);
         }
-        try {
-            return parse(schemaId, response.body());
-        }
-        catch (RegistryContentException e) {
-            cacheForNegativeTtl(schemaId, CacheEntry.poison(e, expiry()));
-            throw e;
-        }
+        return parse(schemaId, response.body());
     }
 
     private long expiry() {
         return System.currentTimeMillis() + negativeCacheTtl.toMillis();
     }
 
-    private void cacheForNegativeTtl(int schemaId, CacheEntry entry) {
-        if (negativeCacheTtl.isZero()) {
-            return;
-        }
-        synchronized (cacheLock) {
-            cache.put(schemaId, entry);
-        }
+    private ThreadFactory fetchThreadFactory() {
+        return runnable -> {
+            Thread thread = new Thread(runnable, "manipulation-schema-registry-fetch-" + FETCH_THREAD_SEQUENCE.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
     }
 
     private SchemaEntry parse(int schemaId, String body) {
@@ -240,22 +303,28 @@ public final class SchemaRegistryClient implements AutoCloseable {
         return List.copyOf(compilers);
     }
 
-    /** Visible for testing: the number of entries currently held (positive, negative and poison). */
+    /** Visible for testing: the number of entries currently held (positive, in-flight, negative and poison). */
     int cacheSize() {
         synchronized (cacheLock) {
             return cache.size();
         }
     }
 
+    /**
+     * Shuts down the fetch executor. In-flight fetches run to completion and their stages are completed;
+     * no new fetches are accepted afterwards.
+     */
     @Override
     public void close() {
-        // HttpClient holds no closeable resources; the cache is dropped with the instance
+        fetchExecutor.shutdown();
     }
 
-    private record CacheEntry(@Nullable SchemaEntry schema, @Nullable RegistryContentException poison, long untilEpochMs) {
+    private record CacheEntry(@Nullable CompletableFuture<SchemaEntry> future,
+                              @Nullable RegistryContentException poison,
+                              long untilEpochMs) {
 
-        static CacheEntry positive(SchemaEntry schema) {
-            return new CacheEntry(schema, null, 0);
+        static CacheEntry positive(CompletableFuture<SchemaEntry> future) {
+            return new CacheEntry(future, null, 0);
         }
 
         static CacheEntry negative(long untilEpochMs) {

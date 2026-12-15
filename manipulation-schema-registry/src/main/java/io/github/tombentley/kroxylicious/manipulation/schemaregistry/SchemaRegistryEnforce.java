@@ -7,6 +7,7 @@
 package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -27,7 +28,6 @@ import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
@@ -72,6 +72,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *
  * <p>Schemas are fetched once per id and cached by the shared
  * {@code SchemaRegistryClient} service; validators are compiled at fetch time, not per record.
+ * Fetch and compilation never happen on the calling thread: the framing is read and the payload copied
+ * synchronously, then the fetch is awaited via the returned stage — records referencing one uncached id
+ * are coalesced onto a single fetch, so the assembly thread never blocks on the registry.
  * The schema cache is bounded — see the {@code SchemaRegistryClientFactory} configuration. Unknown ids
  * and broken (unparseable) registry-served schemas are both cached for {@code negativeCacheTtl} — the
  * latter as poison entries, so a hot topic referencing an immutable-but-broken id does not re-fetch and
@@ -164,43 +167,63 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         if (((StepEdit) pending).edit().isDrop()) {
             return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
         }
-        try {
-            var resolved = input.resolved();
-            for (RecordMemberTarget member : members) {
-                boolean isKey = member.kind() == RecordMemberTarget.Kind.KEY;
-                ByteBuffer buffer = isKey ? resolved.key() : resolved.value();
-                String what = "record " + (isKey ? "key" : "value");
-                if (buffer == null) {
-                    if (absent == AbsentPolicy.FAIL) {
-                        throw new PermanentTransformException(
-                                "record has no " + (isKey ? "key" : "value") + " but onAbsentMember: fail");
-                    }
-                    continue;
+        var resolved = input.resolved();
+        List<CompletableFuture<Void>> tasks = new ArrayList<>();
+        for (RecordMemberTarget member : members) {
+            boolean isKey = member.kind() == RecordMemberTarget.Kind.KEY;
+            ByteBuffer buffer = isKey ? resolved.key() : resolved.value();
+            String what = "record " + (isKey ? "key" : "value");
+            if (buffer == null) {
+                if (absent == AbsentPolicy.FAIL) {
+                    tasks.add(CompletableFuture.failedFuture(new PermanentTransformException(
+                            "record has no " + (isKey ? "key" : "value") + " but onAbsentMember: fail")));
                 }
-                check(what, buffer, client);
+                continue;
             }
-            return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
+            ConfluentFraming.Frame frame = ConfluentFraming.read(buffer);
+            if (frame == null) {
+                tasks.add(CompletableFuture.failedFuture(new PermanentTransformException(
+                        what + " is not in Confluent wire format (expected magic byte 0x00 and a 4-byte schema id)")));
+                continue;
+            }
+            // record buffers are valid only for the duration of this invocation and must not escape to
+            // another thread, so the payload is copied and the conformance check runs on the client's
+            // fetch executor (or inline, when the schema is already cached)
+            byte[] payload = copyRemaining(frame.payload());
+            tasks.add(fetchAndCheck(what, frame.schemaId(), payload, client));
         }
-        catch (TransformException e) {
-            return CompletableFuture.failedFuture(e);
+        // configured member order is the failure order: the first member (in configuration order) whose
+        // check fails is the one the step reports
+        CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
+        for (CompletableFuture<Void> task : tasks) {
+            chain = chain.thenCompose(ignored -> task);
+        }
+        return chain.thenApply(ignored -> new StepEdit(RecordEdit.keep()));
+    }
+
+    private static CompletableFuture<Void> fetchAndCheck(String what, int schemaId, byte[] payload,
+                                                         SchemaRegistryClient client) {
+        return client.schemaForIdAsync(schemaId)
+                .thenAccept(entry -> validate(what, entry, payload));
+    }
+
+    private static void validate(String what, SchemaEntry entry, byte[] payload) {
+        ByteBuffer buffer = ByteBuffer.wrap(payload);
+        String rawType = entry.rawSchemaType();
+        switch (rawType.toUpperCase(Locale.ROOT)) {
+            case "AVRO" -> checkAvro(what, entry, buffer);
+            case "JSON" -> checkJson(what, entry, buffer);
+            default -> throw new PermanentTransformException(
+                    what + " references schema id " + entry.schemaId() + " of type " + rawType
+                            + ", which this plugin does not support (supported: AVRO, JSON)");
         }
     }
 
-    private static void check(String what, ByteBuffer buffer, SchemaRegistryClient client) {
-        ConfluentFraming.Frame frame = ConfluentFraming.read(buffer);
-        if (frame == null) {
-            throw new PermanentTransformException(
-                    what + " is not in Confluent wire format (expected magic byte 0x00 and a 4-byte schema id)");
-        }
-        final SchemaEntry entry = client.schemaForId(frame.schemaId());
-        String rawType = entry.rawSchemaType();
-        switch (rawType.toUpperCase(Locale.ROOT)) {
-            case "AVRO" -> checkAvro(what, entry, frame.payload());
-            case "JSON" -> checkJson(what, entry, frame.payload());
-            default -> throw new PermanentTransformException(
-                    what + " references schema id " + frame.schemaId() + " of type " + rawType
-                            + ", which this plugin does not support (supported: AVRO, JSON)");
-        }
+    private static byte[] copyRemaining(ByteBuffer buffer) {
+        ByteBuffer dup = buffer.duplicate();
+        byte[] bytes = new byte[dup.remaining()];
+        dup.get(bytes);
+        return bytes;
     }
 
     private static void checkAvro(String what, SchemaEntry entry, ByteBuffer payload) {
