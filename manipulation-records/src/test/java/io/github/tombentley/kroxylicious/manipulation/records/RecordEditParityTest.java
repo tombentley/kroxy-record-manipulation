@@ -237,7 +237,7 @@ class RecordEditParityTest {
     }
 
     private static MemoryRecords apply(MemoryRecords input, BatchTransform batchTransform,
-                                       RecordTransform transform, ByteBufferOutputStream out) {
+                                       RecordEditor transform, ByteBufferOutputStream out) {
         return RecordFrames.of(input)
                 .applyAsync(batchTransform, transform, out, TransformOptions.builder()
                         .windowSize(4)

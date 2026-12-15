@@ -26,11 +26,11 @@
  * <p>Minimal shape of use:</p>
  *
  * <pre>{@code
- * RecordTransform transform = (batch, record) ->
+ * RecordEditor editor = (batch, record) ->
  *         CompletableFuture.completedFuture(RecordEdit.value(mask(record.value())));
  *
  * CompletionStage<MemoryRecords> result = RecordFrames.of(records)      // records from the wire
- *         .applyAsync(transform, out,                                     // out: buffer to write into
+ *         .applyAsync(editor, out,                                     // out: buffer to write into
  *                 TransformOptions.builder()
  *                         .windowSize(50)
  *                         .executor(executor)                              // the thread that applies the transforms

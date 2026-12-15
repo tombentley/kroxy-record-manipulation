@@ -113,15 +113,15 @@ final class RecordFold {
      *                visible to steps as {@link StageInput#subject()} (never null; anonymous for anonymous clients)
      * @return the engine transform (never null)
      */
-    static io.github.tombentley.kroxylicious.manipulation.records.RecordTransform create(List<ConfiguredStep> steps,
-                                                                                         Direction direction,
-                                                                                         Executor executor,
-                                                                                         Counter recordsMeter,
-                                                                                         ErrorPolicy defaultPolicy,
-                                                                                         FailureReporter reporter,
-                                                                                         String topicName,
-                                                                                         int partitionIndex,
-                                                                                         Subject subject) {
+    static io.github.tombentley.kroxylicious.manipulation.records.RecordEditor create(List<ConfiguredStep> steps,
+                                                                                      Direction direction,
+                                                                                      Executor executor,
+                                                                                      Counter recordsMeter,
+                                                                                      ErrorPolicy defaultPolicy,
+                                                                                      FailureReporter reporter,
+                                                                                      String topicName,
+                                                                                      int partitionIndex,
+                                                                                      Subject subject) {
         List<ConfiguredStep> pipeline = List.copyOf(steps);
         Objects.requireNonNull(direction, "direction must not be null");
         Objects.requireNonNull(executor, "executor must not be null");

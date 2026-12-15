@@ -47,8 +47,8 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchTransform;
+import io.github.tombentley.kroxylicious.manipulation.records.RecordEditor;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
@@ -384,13 +384,13 @@ public final class RecordManipulationFilter implements
         for (PartitionWorkItem workItem : workItems) {
             ByteBufferOutputStream out = bufferFactory.apply(Math.max(workItem.records().sizeInBytes(), 1));
             BatchTransform batchTransform = batchTransformFor(workItem.manipulations());
-            RecordTransform recordTransform = recordTransformFor(workItem, direction, options.executor(),
+            RecordEditor recordEditor = recordTransformFor(workItem, direction, options.executor(),
                     ManipulationMetrics.recordsCounter(clusterName, direction.name()), clusterName);
             CompletableFuture<PartitionOutcome> partition = CompletableFuture
                     .<MemoryRecords> completedFuture(null)
                     // the async terminal must be invoked on the assembly executor
                     .thenComposeAsync(ignored -> RecordFrames.of(workItem.records())
-                            .applyAsync(batchTransform, recordTransform, out, options), options.executor())
+                            .applyAsync(batchTransform, recordEditor, out, options), options.executor())
                     .handle((records, error) -> {
                         if (error == null) {
                             return new PartitionOutcome(workItem, records);
@@ -540,13 +540,13 @@ public final class RecordManipulationFilter implements
 
     /**
      * The record axis: the ordered fold of the configured steps of every matching manipulation, run inside one
-     * engine transform per record (one engine window slot per record, sequential steps per record).
+     * engine editor per record (one engine window slot per record, sequential steps per record).
      */
-    private RecordTransform recordTransformFor(PartitionWorkItem workItem,
-                                               Direction direction,
-                                               Executor executor,
-                                               Counter recordsMeter,
-                                               String clusterName) {
+    private RecordEditor recordTransformFor(PartitionWorkItem workItem,
+                                            Direction direction,
+                                            Executor executor,
+                                            Counter recordsMeter,
+                                            String clusterName) {
         List<ConfiguredStep> pipeline = pipelineOf(workItem);
         ErrorPolicy defaultPolicy = init.defaultErrorPolicy();
         String topicName = workItem.topicName();

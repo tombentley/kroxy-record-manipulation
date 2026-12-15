@@ -88,7 +88,7 @@ public final class RecordFrames {
     }
 
     CompletionStage<MemoryRecords> applyInternalAsync(BatchTransform batchTransform,
-                                                      RecordTransform transform,
+                                                      RecordEditor transform,
                                                       ByteBufferOutputStream out,
                                                       TransformOptions options) {
         Objects.requireNonNull(out);
@@ -141,7 +141,7 @@ public final class RecordFrames {
      * @return a stage completing with the transformed records, or completing exceptionally if any record
      *         transform fails
      */
-    public CompletionStage<MemoryRecords> applyAsync(RecordTransform transform,
+    public CompletionStage<MemoryRecords> applyAsync(RecordEditor transform,
                                                      ByteBufferOutputStream out,
                                                      TransformOptions options) {
         return applyAsync(BatchTransform.keep(), transform, out, options);
@@ -166,7 +166,7 @@ public final class RecordFrames {
      *         transform fails
      */
     public CompletionStage<MemoryRecords> applyAsync(BatchTransform batchTransform,
-                                                     RecordTransform transform,
+                                                     RecordEditor transform,
                                                      ByteBufferOutputStream out,
                                                      TransformOptions options) {
         Objects.requireNonNull(batchTransform);

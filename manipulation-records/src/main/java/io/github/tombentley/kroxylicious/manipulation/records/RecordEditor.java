@@ -31,7 +31,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * is the caller's responsibility, not the engine's.</p>
  */
 @FunctionalInterface
-public interface RecordTransform {
+public interface RecordEditor {
 
     /**
      * Computes the edit to apply to the given record.

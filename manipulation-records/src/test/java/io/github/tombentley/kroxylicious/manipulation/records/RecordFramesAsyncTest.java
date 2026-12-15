@@ -360,7 +360,7 @@ class RecordFramesAsyncTest {
     void transformReturningNullStageFailsClosed() {
         // Given: a transform that returns no stage at all (a plugin bug)
         MemoryRecords input = singleRecordBatches(2);
-        RecordTransform broken = (batch, record) -> null;
+        RecordEditor broken = (batch, record) -> null;
 
         // When
         CompletionStage<MemoryRecords> stage = RecordFrames.of(input).applyAsync(broken, newBuffer(), options(4));
@@ -376,11 +376,11 @@ class RecordFramesAsyncTest {
     // --- harness ---
 
     /**
-     * A {@link RecordTransform} that hands back a pending future per record (keyed by the
+     * A {@link RecordEditor} that hands back a pending future per record (keyed by the
      * record's value), which the test completes explicitly. Tracks how many transforms have been invoked and
      * the peak number outstanding (invoked minus completed) to assert the window bound.
      */
-    private static final class ControllableTransform implements RecordTransform {
+    private static final class ControllableTransform implements RecordEditor {
 
         private final Map<String, CompletableFuture<RecordEdit>> byValue = new LinkedHashMap<>();
         private final boolean foreign;
@@ -439,7 +439,7 @@ class RecordFramesAsyncTest {
 
     // --- helpers ---
 
-    private static MemoryRecords apply(MemoryRecords input, RecordTransform transform) {
+    private static MemoryRecords apply(MemoryRecords input, RecordEditor transform) {
         return completed(RecordFrames.of(input).applyAsync(transform, newBuffer(), options(4)));
     }
 

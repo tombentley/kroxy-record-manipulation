@@ -730,16 +730,16 @@ class BatchEncoderTest {
 
     // --- helpers ---
 
-    private static RecordTransform keep() {
+    private static RecordEditor keep() {
         return (batch, record) -> CompletableFuture.completedFuture(RecordEdit.keep());
     }
 
-    private static MemoryRecords apply(MemoryRecords input, RecordTransform transform, ByteBufferOutputStream out) {
+    private static MemoryRecords apply(MemoryRecords input, RecordEditor transform, ByteBufferOutputStream out) {
         return apply(input, BatchTransform.keep(), transform, out);
     }
 
     private static MemoryRecords apply(MemoryRecords input, BatchTransform batchTransform,
-                                       RecordTransform transform, ByteBufferOutputStream out) {
+                                       RecordEditor transform, ByteBufferOutputStream out) {
         return RecordFrames.of(input)
                 .applyAsync(batchTransform, transform, out, TransformOptions.builder()
                         .windowSize(4)

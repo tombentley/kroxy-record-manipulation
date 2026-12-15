@@ -352,7 +352,7 @@
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordEdit.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEdit.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchTransform.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordTransform.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordEditor.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordFrames.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEncoder.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/AsyncTransformDriver.java</exclude>
@@ -391,7 +391,7 @@
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordEdit.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEdit.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchTransform.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordTransform.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordEditor.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordFrames.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEncoder.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/AsyncTransformDriver.java</include>
