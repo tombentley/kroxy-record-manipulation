@@ -17,6 +17,7 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 
 /**
  * Named service factory for the schema registry client shared by the enforcement plugin's instances.

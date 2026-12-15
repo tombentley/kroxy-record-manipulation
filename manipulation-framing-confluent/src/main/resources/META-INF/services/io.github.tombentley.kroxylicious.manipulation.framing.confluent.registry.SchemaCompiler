@@ -1,0 +1,2 @@
+io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.AvroSchemaCompiler
+io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.JsonSchemaCompiler

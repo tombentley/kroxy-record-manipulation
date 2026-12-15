@@ -20,9 +20,8 @@
  * type at fetch time, so compilation happens once per id, not per record. A raw type with no compiler
  * yields an entry with no compiled artifact — every consumer fails it permanent, naming the raw type.</p>
  *
- * <p>This package does no I/O. Fetching, caching and the client itself live here too (they land with the
- * registry client); the framing module holds the whole family so codecs and the enforcer share one view of
- * the registry: one id space, one compile path, one set of failure types.</p>
+ * <p>The registry client lives here too — fetching, caching and compile-at-fetch-time — so codecs and the
+ * enforcer share one view of the registry: one id space, one compile path, one set of failure types.</p>
  *
  * <p>Apicurio ccompat is configuration, not classes: ccompat serves the same 4-byte {@code CONFLUENT_PAYLOAD}
  * framing and the same {@code /schemas/ids/{id}} surface, keyed by {@code contentId} (default) or

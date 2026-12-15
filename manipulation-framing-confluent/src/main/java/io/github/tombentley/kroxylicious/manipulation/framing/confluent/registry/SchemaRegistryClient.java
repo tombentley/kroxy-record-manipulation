@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
+package io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,22 +14,37 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
-import java.util.Locale;
+import java.util.List;
 import java.util.Map;
+import java.util.ServiceLoader;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryUnavailableException;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.SchemaNotFoundException;
+
+import edu.umd.cs.findbugs.annotations.Nullable;
+
 /**
- * A minimal Confluent Schema Registry client: fetches schemas by id over HTTP(S) and caches them.
+ * A minimal Confluent Schema Registry client: fetches schemas by id over HTTP(S), compiles them at fetch time
+ * and caches them.
  *
  * <p>Schema ids are immutable in the registry, so successfully fetched schemas are cached without a
  * time-to-live, bounded by {@code maxCacheEntries} (least-recently-used eviction). Failures to find a
  * schema are cached for {@code negativeCacheTtlMs} so that records referencing an unknown id do not
  * hammer the registry once per record; set the TTL to 0 to disable negative caching. Other failures
  * (an unreachable registry, a broken response) are never cached.</p>
+ *
+ * <p>Compilation happens at fetch time, not at record time: the compiler for the registry-reported raw schema
+ * type is resolved from the registered {@link SchemaCompiler}s (the built-ins {@link AvroSchemaCompiler} and
+ * {@link JsonSchemaCompiler} ship with this module, plus any {@code SchemaCompiler} on the classpath made
+ * discoverable through {@code META-INF/services}). A raw type with no compiler yields an entry with no
+ * compiled artifact — every consumer fails it permanently, naming the raw type.</p>
  *
  * <p>Instances are thread-safe. Obtain one through the {@code SchemaRegistryClientFactory} named service,
  * or create one directly in tests.</p>
@@ -41,17 +56,28 @@ public final class SchemaRegistryClient implements AutoCloseable {
 
     private final HttpClient http;
     private final String baseUrl;
+    @Nullable
     private final String authorization;
     private final Duration requestTimeout;
     private final int maxCacheEntries;
     private final long negativeCacheTtlMs;
+    private final List<SchemaCompiler> compilers;
     private final Object cacheLock = new Object();
     private final LinkedHashMap<Integer, CacheEntry> cache;
 
-    SchemaRegistryClient(URI baseUrl, String basicAuthUserInfo, Duration requestTimeout, int maxCacheEntries,
-                         long negativeCacheTtlMs) {
+    /**
+     * Creates a client.
+     * @param baseUrl the base URL of the registry, e.g. {@code https://kafka-schema-registry.example.com};
+     *        a base path is preserved (e.g. {@code https://host/apis/ccompat/v7})
+     * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}; null when no auth is used
+     * @param requestTimeout the per-request timeout; the connect timeout is derived from it
+     * @param maxCacheEntries the maximum number of cached entries (positive and negative), evicting least-recently-used first
+     * @param negativeCacheTtlMs milliseconds to cache "schema id not registered" (404) responses; 0 disables negative caching
+     */
+    public SchemaRegistryClient(URI baseUrl, String basicAuthUserInfo, Duration requestTimeout, int maxCacheEntries,
+                                long negativeCacheTtlMs) {
         this.http = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
+                .connectTimeout(requestTimeout)
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
         String url = baseUrl.toString();
@@ -61,6 +87,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
         this.requestTimeout = requestTimeout;
         this.maxCacheEntries = maxCacheEntries;
         this.negativeCacheTtlMs = negativeCacheTtlMs;
+        this.compilers = loadCompilers();
         this.cache = new LinkedHashMap<>(16, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<Integer, CacheEntry> eldest) {
@@ -73,10 +100,12 @@ public final class SchemaRegistryClient implements AutoCloseable {
      * Returns the schema for the given id, fetching and caching it on first use.
      *
      * @param schemaId the registry schema id carried by the record framing
+     * @return the entry (never null)
      * @throws SchemaNotFoundException if the registry has no schema with that id
      * @throws RegistryUnavailableException if the registry cannot be reached or its response is unusable
+     * @throws RegistryContentException if the registry holds a schema that cannot be parsed or compiled
      */
-    SchemaEntry schemaForId(int schemaId) {
+    public SchemaEntry schemaForId(int schemaId) {
         CacheEntry cached;
         synchronized (cacheLock) {
             cached = cache.get(schemaId);
@@ -132,7 +161,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
         return parse(schemaId, response.body());
     }
 
-    private static SchemaEntry parse(int schemaId, String body) {
+    private SchemaEntry parse(int schemaId, String body) {
         final JsonNode root;
         try {
             root = MAPPER.readTree(body);
@@ -147,14 +176,34 @@ public final class SchemaRegistryClient implements AutoCloseable {
                     "schema registry returned no 'schema' string for schema id " + schemaId);
         }
         JsonNode typeNode = root.get("schemaType");
-        // registries predating schemaType omit it; such schemas can only be Avro
-        String rawType = typeNode == null || typeNode.isNull() ? "AVRO" : typeNode.asText().trim().toUpperCase(Locale.ROOT);
+        // registries predating schemaType omit it; such schemas can only be Avro. The raw type is carried
+        // verbatim in the entry; compilers are matched case-insensitively.
+        String rawType = typeNode == null || typeNode.isNull() ? "AVRO" : typeNode.asText().trim();
         String schemaString = schemaNode.asText();
-        return switch (rawType) {
-            case "AVRO" -> SchemaEntry.avro(schemaId, schemaString);
-            case "JSON" -> SchemaEntry.json(schemaId, schemaString);
-            default -> SchemaEntry.unsupported(schemaId, rawType);
-        };
+        SchemaCompiler compiler = compilers.stream()
+                .filter(c -> c.rawSchemaType().equalsIgnoreCase(rawType))
+                .findFirst()
+                .orElse(null);
+        if (compiler == null) {
+            return SchemaEntry.unsupported(schemaId, rawType);
+        }
+        return SchemaEntry.compiled(schemaId, rawType, compiler.compile(schemaId, schemaString));
+    }
+
+    /**
+     * Built-in compilers always win their own raw type; classpath registrants (via {@code META-INF/services})
+     * add the rest. Order does not matter beyond that: the first match on a raw type is used.
+     */
+    private static List<SchemaCompiler> loadCompilers() {
+        List<SchemaCompiler> compilers = new ArrayList<>(List.of(new AvroSchemaCompiler(), new JsonSchemaCompiler()));
+        ServiceLoader.load(SchemaCompiler.class).forEach(compiler -> {
+            boolean alreadyKnown = compilers.stream()
+                    .anyMatch(existing -> existing.rawSchemaType().equalsIgnoreCase(compiler.rawSchemaType()));
+            if (!alreadyKnown) {
+                compilers.add(compiler);
+            }
+        });
+        return List.copyOf(compilers);
     }
 
     /** Visible for testing: the number of entries currently held (positive and negative). */
@@ -169,7 +218,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
         // HttpClient holds no closeable resources; the cache is dropped with the instance
     }
 
-    private record CacheEntry(SchemaEntry schema, long negativeUntilEpochMs) {
+    private record CacheEntry(@Nullable SchemaEntry schema, long negativeUntilEpochMs) {
 
         static CacheEntry positive(SchemaEntry schema) {
             return new CacheEntry(schema, 0);

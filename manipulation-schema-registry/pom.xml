@@ -36,6 +36,11 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-filter</artifactId>
         </dependency>
+        <!-- Wire framing, the registry client/cache and the shared schema failure types -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-framing-confluent</artifactId>
+        </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>
             <groupId>io.kroxylicious</groupId>

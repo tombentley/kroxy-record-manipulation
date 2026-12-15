@@ -27,6 +27,11 @@ import com.networknt.schema.ValidationMessage;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryUnavailableException;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.SchemaNotFoundException;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
@@ -172,7 +177,7 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
 
     private static void check(Member member, ByteBuffer buffer, SchemaRegistryClient client) {
         String what = "record " + member.configName();
-        ConfluentWireFormat.Frame frame = ConfluentWireFormat.read(buffer);
+        ConfluentFraming.Frame frame = ConfluentFraming.read(buffer);
         if (frame == null) {
             throw new PermanentTransformException(
                     what + " is not in Confluent wire format (expected magic byte 0x00 and a 4-byte schema id)");
@@ -187,19 +192,21 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         catch (RegistryUnavailableException e) {
             throw new TemporaryTransformException(what + " could not be checked against the schema registry: " + e.getMessage(), e);
         }
-        switch (entry.type()) {
-            case AVRO -> checkAvro(what, entry, frame.payload());
-            case JSON -> checkJson(what, entry, frame.payload());
-            case UNSUPPORTED -> throw new PermanentTransformException(
-                    what + " references schema id " + frame.schemaId() + " of type " + entry.rawSchemaType()
+        String rawType = entry.rawSchemaType();
+        switch (rawType.toUpperCase(Locale.ROOT)) {
+            case "AVRO" -> checkAvro(what, entry, frame.payload());
+            case "JSON" -> checkJson(what, entry, frame.payload());
+            default -> throw new PermanentTransformException(
+                    what + " references schema id " + frame.schemaId() + " of type " + rawType
                             + ", which this plugin does not support (supported: AVRO, JSON)");
         }
     }
 
     private static void checkAvro(String what, SchemaEntry entry, ByteBuffer payload) {
+        org.apache.avro.Schema avroSchema = entry.compiledAs(org.apache.avro.Schema.class);
         BinaryDecoder decoder = DecoderFactory.get().binaryDecoder(toBytes(payload), null);
         try {
-            GenericDatumReader<Object> reader = new GenericDatumReader<>(entry.avroSchema());
+            GenericDatumReader<Object> reader = new GenericDatumReader<>(avroSchema);
             reader.read(null, decoder);
         }
         catch (IOException | RuntimeException e) {
@@ -209,6 +216,7 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     }
 
     private static void checkJson(String what, SchemaEntry entry, ByteBuffer payload) {
+        com.networknt.schema.JsonSchema jsonSchema = entry.compiledAs(com.networknt.schema.JsonSchema.class);
         byte[] bytes = toBytes(payload);
         final JsonNode document;
         try {
@@ -220,7 +228,7 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         if (document == null) {
             throw new PermanentTransformException(what + " is not JSON (empty document)");
         }
-        List<ValidationMessage> errors = List.copyOf(entry.jsonSchema().validate(document));
+        List<ValidationMessage> errors = List.copyOf(jsonSchema.validate(document));
         if (!errors.isEmpty()) {
             String detail = errors.stream().limit(3).map(ValidationMessage::getMessage).reduce((a, b) -> a + "; " + b).orElse("");
             throw new PermanentTransformException(

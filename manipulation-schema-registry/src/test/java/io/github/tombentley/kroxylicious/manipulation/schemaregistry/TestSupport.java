@@ -22,6 +22,7 @@ import org.apache.avro.io.EncoderFactory;
 
 import io.kroxylicious.identity.Subject;
 
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
@@ -48,7 +49,7 @@ final class TestSupport {
     /** Prepends the Confluent wire framing (magic byte + big-endian schema id) to a payload. */
     static byte[] framed(int schemaId, byte[] payload) {
         ByteBuffer buffer = ByteBuffer.allocate(5 + payload.length);
-        buffer.put(ConfluentWireFormat.MAGIC);
+        buffer.put(ConfluentFraming.MAGIC);
         buffer.putInt(schemaId);
         buffer.put(payload);
         return buffer.array();
