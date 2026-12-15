@@ -1,5 +1,7 @@
 # Plan — PR #13 (Schema registry enforcer) amalgamated with the pre-0.1.0 SPI changes
 
+**Superseded by `plan-spis.md` (SPI redesign, landed 2026-12-15), `plan-validation.md` (PR #13 reworked on the revised SPI — landed on branch `spi+validation`, PR #15) and `plan-post.md` (post-merge mop-up). Phases 1–2 landed as `plan-spis.md`'s S2 (re-sequenced after the S1 module merge); Phase 3 items are tracked as issues; Phases 4–5 were revised in those plans. Kept as the record; do not execute from this file.**
+
 **Status:** proposed; nothing implemented. The two source reviews and this plan are working documents, not yet committed.
 **Sources:** `review1.md` (design review, Tom's review ignored) and `review2.md` (Tom's review, triaged 2026-12-14, decisions recorded there). This document amalgamates them; item ids `R#` (review1) and `T#` (review2) are used throughout so the two sources remain traceable. Where both reviews describe the same item it is merged once (see traceability).
 **Reviews stay as written.** `review1.md` / `review2.md` are the record; do not rewrite them. `plan-manipulation.md` is the long-running project plan; this file is the PR-landing plan.

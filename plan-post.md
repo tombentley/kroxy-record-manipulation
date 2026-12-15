@@ -1,66 +1,77 @@
-# Plan — Post-merge mop-up
+# Plan — Post-merge mop-up (revised 2026-12-15)
 
-**Status:** proposed; nothing implemented. Supersedes `plan.md` §4 (Phase 3 issues), §6 (Phase 5 landing mechanics) and §8–9. Executed **after** `plan-validation.md`'s PR #13 is merged to `main`. Where it references SPI facts it assumes `plan-spis.md` (S1–S7) landed as planned.
+**Status:** partially executed 2026-12-15 — SPI redesign (S1–S7) and the `manipulation-format-json` → `manipulation-format-json-jackson2` rename (`7571916`) and the plan-doc retirement (`379ff27`) land on `origin/main` via PR #15 (`schema-registry-enforcer`, reviewed by Rob); `plan.md` superseded by header; issues filed (#16–#24; #14 updated). **Everything else executes after PR #15 merges.** `plan-spis.md` and `plan-validation.md` are complete; kept as the record.
 
-**Namespaces after the 2026-12-15 restructure (supersedes references below):** the contracts were nested — `spi.record`, `spi.payload`, `spi.error` (the sealed hierarchy); `HeaderView` lives in `manipulation.records` and is the single header type of engine and both scopes; the engine's `RecordTransform` is now `RecordEditor`. Where this plan names an old path or type, read it against that layout.
+**Governing constraint:** 0.1.0 (issue #12) is the release boundary. Anything marked **0.1.0** blocks the release notes for #12; the rest is ordinary follow-on work.
 
-**Governing constraint:** 0.1.0 (issue #12) is the release boundary. Anything in this plan marked **0.1.0** blocks the release notes for #12; the rest is ordinary follow-on work.
+**Migration note (2026-12-15):** local `main` in the primary worktree is irrelevant — `origin/main` is `b9310df` (pre-SPI) and nothing there sees the S-phases except through PR #15. The S1–S7 commits, the `format-json-jackson2` rename (`7571916`) and the plan-doc retirement (`379ff27`) all live on `schema-registry-enforcer` (== `origin/spi+validation` + the two new commits) and land on `origin/main` when Rob merges #15. Local `main` is to be reset to `origin/main`; do not build on it.
 
 ---
 
-## 1. Landing mechanics (from plan.md Phase 5, updated)
+## 1. Landing sequence (in order, after Rob approves #15)
 
-- User pushes `main` (S-phases + PR merge); agent cannot push (sandbox). No force-push of shared branches without explicit confirmation.
-- After merge: confirm the in-VM ITs (`FailClosedIT` with the `"temporary"` fixture, `SchemaRegistryEnforceIT`) green on CI; sweep `git grep -i 'dependen'` for stray category mentions and `git grep -i 'manipulation-payload-spi'` for stale module references in docs/config/ITs; verify `mvn -q verify` on `main`.
-- Demo (`demo/schema-registry-enforce/run-demo.sh`) needs podman (KRaft + `cp-schema-registry`) — unavailable in this sandbox; verify via CI or by the user; demo docs must match final config shape.
-- `review1.md`, `review2.md` stay untouched; `plan.md` gets a supersession header line pointing at the three new files (only permitted edit); this file and its siblings are working documents — commit or keep local at the user's discretion.
+1. User pushes `schema-registry-enforcer` → the PR #15 branch updates (adds `7571916` + `379ff27`). No `main` push involved.
+2. User merges #15 into `origin/main`. No conflicts expected — the rename is already in the branch.
+3. Post-merge verification:
+   - CI green on `main` (all modules; in-VM ITs).
+   - Confirm `FailClosedIT` green with the `"temporary"` fixture and `SchemaRegistryEnforceIT` green.
+   - Verify `mvn -q verify` on `main` fresh.
+   - Sweep living documents: `git grep -i 'dependen'`, `git grep -i 'manipulation-payload-spi'`, `git grep -i '\bmanipulation-format-json\b'` — historical mentions inside `plan*.md`/`review*.md` stay; living docs must name `format-json-jackson2`. (docs/spi-compatibility.adoc's "was developed as the manipulation-payload-spi module" line is intentional history — keep.)
+   - Demo (`demo/schema-registry-enforce/run-demo.sh`) needs podman (KRaft + `cp-schema-registry`) — unavailable in this sandbox; verify via CI or by the user; demo already spells `recordMembers:` correctly.
+   - Close PR #13 as superseded by #15.
+4. `review1.md`, `review2.md`, `plan*.md` are records — never rewritten; only `plan.md` received the permitted supersession header (2026-12-15).
 
-## 2. 0.1.0 release — #12 checklist (release notes source of truth)
+## 2. 0.1.0 release — #12 (release boundary; do at the release review)
 
-Breaking/notable lines to fold into #12 (each already produced in an S/V phase; collect here):
+Breaking/notable lines to fold into #12's body (each landed; collect here; **#12 body not yet updated**):
 
-- **Module merge (S1/M1, then restructured):** `manipulation-payload-spi` removed; payload-scope SPI types live in `manipulation-spi` as `io.github.tombentley.kroxylicious.manipulation.spi.payload` (the record-scope contract is `spi.record`, the shared failure model `spi.error`); `kroxylicious-api` is `provided` on `manipulation-spi` (plugin authors still resolve it transitively via `manipulation-records` — the SPI exposes records types — but the low-level SPI no longer drags it in directly).
-- **Sealed hierarchy (S2a/H1):** `Category` + `category()` + factories removed; `PermanentTransformException` / `TemporaryTransformException` (non-sealed subclasses for structure); metric label `category=dependency` → `temporary`; unsupported third case = MAJOR.
-- **ApplyTo (S2b/S2c):** `absent` → `onAbsentMember`; `to:` → `recordMember:`; `header(<name>)` → `headersWithKey(<name>)`; keyword case-insensitivity; member-target grammar settled (`recordKey`/`recordValue`/`headersWithKey(<name>)`).
-- **`CodecTag` (S3/T1):** `codecId:String` deleted; `CodecTag(Class<? extends PayloadCodec<?>>, Object schemaKey)`; shading rule now load-bearing — *shaded copies of SPI-visible modules never corrupt, never match either*; `JsonCodec` tag now `(JsonCodec.class, null)`.
-- **Exception propagation (S4/S-B):** nested payload-scope failures no longer flatten to permanent — temporary survives `ApplyTo`/`Chain` (response codes, `on: permanent` absorption, metric labels all flip accordingly); unknown exception types remain permanent.
-- **Record context (S5/X1, landed):** `PayloadContext.topic()/partition()/subject()/headers()` default methods; `StageInput.topic()/partition()/subject()` (abstract — framework-implemented); `subject()` is `io.kroxylicious.identity.Subject` (stable model, **not** the deprecated `Identity` bridge) with `kroxylicious-identity-api` provided on `manipulation-spi`; `partition()` is boxed `Integer` on payload scope (null out-of-band) and `int` on record scope; `HeaderView` record (initially in the payload package, since unified and moved to `manipulation.records` as the single header type of engine and both scopes); semantics = current folded view; out-of-band ⇒ null/empty; **headers reading is additive (MINOR)**.
-- **`Chain` plugin (S6/C1):** new composite payload plugin; `steps` config; case-preserved failure attribution `chain step k (pluginName)`; cycle guard; reuses the zero-marshalling rule across links.
-- **Framing library (S7/F1):** new unfrozen module `manipulation-framing-confluent` (`ConfluentFraming`, registry client/cache, `SchemaEntry` as an open container — verbatim `rawSchemaType` + opaque compiled artifact, pluggable `SchemaCompiler` with AVRO/JSON built-ins —, content/transport shared exceptions); codecs land in their format modules when a consumer exists (`-json-jackson2`, `-avro-generic`); Apicurio = same family (4-byte `CONFLUENT_PAYLOAD` in v3, `contentId` default; ccompat with `globalId` mode for v2-era data) — configuration, not classes; **legacy v2 8-byte framing deliberately unsupported** (see G6 — fail-closed with documented migration path); **header framing unsupported** (issue D).
-- **PR #13 content** (from validation plan): config keys (`requestTimeout`/`negativeCacheTtl` Durations, `onAbsentMember`, `recordMembers`), content-vs-transport split (D3 4xx permanent, D2 remote-`$ref` disallowed — call out loudly), poison cache (D1), 404 negative caching, header-framed records fail closed.
-- **`ScriptedFailurePlugin`** `category: dependency|permanent` → `temporary|permanent` (test-support but shipped).
-- **0.x policy** wording in README/release notes: 0.x remains frozen-union-additive unless the G3 decision (plan-spis.md) rewrites it — do not editorialize before the decision.
+- **Module merge (S1/S-B M1, restructured 2026-12-15):** `manipulation-payload-spi` removed; contract packages are `io.github.tombentley.kroxylicious.manipulation.spi.{record,payload,error}`; `kroxylicious-api` is `provided` on `manipulation-spi`.
+- **Sealed hierarchy (S2a):** `Category` + `category()` + factories removed; `PermanentTransformException`/`TemporaryTransformException`; metric label `category=dependency` → `temporary`.
+- **ApplyTo (S2b/S2c):** `absent` → `onAbsentMember`; `to:` → `recordMember:`; `header(<name>)` → `headersWithKey(<name>)`; keyword case-insensitivity; member-target grammar settled.
+- **`CodecTag` (S3):** `codecId` deleted; `CodecTag(Class<? extends PayloadCodec<?>>, Object schemaKey)`; shading rule load-bearing; `JsonCodec` tag `(JsonCodec.class, null)`.
+- **Exception propagation (S4):** nested payload-scope failures keep their case through `ApplyTo`/`Chain`; unknown types remain permanent.
+- **Record context (S5, landed):** `PayloadContext.topic()/partition()/subject()/headers()`; `StageInput.topic()/partition()/subject()` (abstract; effectively frozen at 0.1.0); `subject()` is `io.kroxylicious.identity.Subject`; one new provided dep `kroxylicious-identity-api` on `manipulation-spi`; headers folded-as-of-step; out-of-band ⇒ null/empty.
+- **`Chain` plugin (S6):** composite payload plugin; case-preserved attribution `chain step k (pluginName)`; cycle guard; zero-marshalling reuse documented with its caveats.
+- **`manipulation-framing-confluent` module (S7/F1):** new unfrozen module — `ConfluentFraming`, registry client/cache (async, coalesced), `SchemaEntry` as an open container with pluggable `SchemaCompiler`s (AVRO/JSON built-ins), shared content/transport exceptions. Apicurio = same family (ccompat URL config, contentId default); legacy v2 8-byte prefix unsupported (fail-closed, documented); header framing unsupported until #17.
+- **`manipulation-format-json` → `manipulation-format-json-jackson2`** (`7571916`): module + artifactId + packages `…format.json.jackson2`. **Fold into release notes.**
+- **PR #13/#15 content:** `requestTimeout`/`negativeCacheTtl` Durations, `onAbsentMember`, `recordMembers`, content-vs-transport split (D3 4xx permanent; D2 remote-`$ref` disallowed — call out loudly), poison cache (D1), 404 negative caching, header-framed records fail closed.
+- **`ScriptedFailurePlugin`** `category: dependency|permanent` → `temporary|permanent`.
 
-Also in #12: `docs/spi-compatibility.adoc` read-through against the merged module (packages, not modules), javadoc rendering check, module list grep (`records`, `spi`, `sdk`, `budget`, `format-json-jackson2`, `framing-confluent`, `plugins`, `test-plugins`, `it`), ap-compat gate activation decision (G4 — activate in the release commit), and "no known incompatibilities beyond listed breaks" statement.
+Also in #12: `docs/spi-compatibility.adoc` read-through against the merged module (packages, not modules); javadoc rendering check; module-list grep — now `records`, `spi`, `sdk`, `budget`, `format-json-jackson2`, `framing-confluent`, `schema-registry`, `plugins`, `test-plugins`, `it`; api-compat activation in the 0.1.0 release commit itself (G4); "no known incompatibilities beyond the listed breaks" statement; docs-publication decision (GitHub Pages vs release artifacts); Kafka client version matrix for the ITs; JMH benchmarks decision (`manipulation-benchmarks`); revisit "nothing is stable until the first release" wording; 0.x policy (G3) stays a **#12-review decision** (no separate issue filed — decide holistically there).
 
-## 3. Issues to file / update (from plan.md §4 Phase 3, re-numbered and re-scoped)
+## 3. Issues filed 2026-12-15 (from the plan)
 
-- **Update #14 (codec memo)** — the issue's assumptions have moved; edit it to record:
-  - Framing codecs exist (format modules — `-json-jackson2`, `-avro-generic`); tags are class-typed (`CodecTag(CodecClass, registryId)`) — the memo's key grammar is now free; `schemaKey` semantics already in place.
-  - Composition exists (`Chain`, S6): in-chain reuse works today for codec-aligned links (one decode for the pipeline) — for fused deployments this may make the memo unnecessary; the memo remains the only **ambient** mechanism.
-  - Record context (S5 landed) removes the "payload scope cannot see headers" excuse; population from record scope remains the open question (enforcer is record-scope; it cannot call `read`/`as`): either recast the enforcer into a `Chain` (see next item), or grow a record-scope channel (new frozen surface), or accept payload-scope→payload-scope reuse only.
-  - Decision framing for the issue: **(a)** drop #14 as satisfied-by-composition, **(b)** implement memo for cross-`ApplyTo` reuse with recast enforcer, **(c)** memo with record-scope hook. Each has the gates documented; benchmark evidence required before (c) is taken (new issue, below).
-- **New issue — recast `SchemaRegistryEnforce` as a payload plugin + benchmark suite.** Triggered after landing; includes: enforcer as chain-compatible `PayloadTransform` (reference-identity on success — restores byte pass-through, kills the happy-path re-encode from the abandoned naive recast), demo/docs/configs showing `via: ApplyTo(chain([enforce, JsonRemoveProperties]))`, benchmark `recordValue` with unchanged/changed downstream flows (1-decode validation), and the decision of whether to delete the record-scope enforcer or keep both as documented alternatives. **This is the intended delivery of the motivating case in #14 if #14 is dropped as (a).** Also at that point, re-review `SchemaValidation`: the Avro trailing-garbage rule migrates into the Avro codec's `read` (per the F recipe) and JSON parse strictness into `ConfluentJsonCodec`; the façade then shrinks to the enforcer-facing surface or is deleted — framing keeps the open `SchemaEntry`, the `SchemaCompiler` built-ins, the envelope and the exception split regardless of scope outcome.
-- **Issue D — header-framed wire format (robobario).** Unblocked by S5 (landed; payload-scope framing from headers); includes: `HeaderIdFraming` in the framing module **parameterized on header name and id width (int32/int64)** — this covers both Confluent header framing and Apicurio `apicurio.{key|value}.{globalId|contentId}` (v3, 8-byte BE long) with no new classes; `HeaderIdFramingAvro/JsonCodec` classes (own tag classes — class-based identity makes this clean), `recordMembers: [headersWithKey(<name>)]` support in the enforcer, accept-both vs framed-only framing negotiation, docs.
-- **Issue C — subject/topic enforcement.** Partially unblocked: subject arrives via context (X1, landed); the `{topic}` axis needs StageInput topic — also landed (same phase). Remaining: the configured-subject knob (`GET /schemas/ids/{id}/versions` — verify on Confluent **and** Apicurio ccompat before committing; per-id cacheable; no SPI change) versus automatic `{topic}-key`/`{topic}-value` derivation from the now-exposed topic. Decide (1) vs (2) after the endpoint is verified.
-- **Issue B — config naming norms.** Unchanged; datapoints now include `recordMembers`, compact durations, `onAbsentMember`, envelope grammar.
-- **Issue E** — format-specific validator config (`validateFormats: true`, Avro logical types) — untouched.
-- **Issue F** — plugin metrics — natural fit for the framing module + plugin (cache hits/misses/size, fetch outcomes, poison hits, coalesced-fetch collapsed counts once V6 lands).
-- **Issue G** — remote `$ref` allow-list (marker real-world demand first; D2 disallow stands by default).
-- **Issue H** — filter-level retry/backoff for temporary failures — unblocked by S-B hierarchy; wait for PR merge + 0.1.0; design questions as recorded (idempotency/purity declaration, budget interplay, config surface, metrics).
-- **New issue — third-party codec authoring guide hardening.** The class-typed tag's shading rule is load-bearing and untested in the wild; add: codec-conformance quickstart, "don't shade SPI-visible modules" rule with a compile-time/javadoc lint suggestion, worked `GenericRecord`/`DynamicMessage` tag example, `SchemaResolver` contract docs for registry-scoped codecs.
-- **New issue — G3 decision support.** Prep for the #12 review: written options for 0.x semver policy (keep documentary 0.x-additive + activate japicmp; or rewrite to true semver with breaking minors) with costs/benefits; owner: Tom/#12 reviewers.
+| # | Issue | Plan ref |
+|---|---|---|
+| #14 | (updated) Codec memo — assumptions moved; (a) drop-as-satisfied-by-composition, (b) memo with recast enforcer, (c) record-scope channel; benchmark-gated | §3, A |
+| #16 | Recast `SchemaRegistryEnforce` as payload plugin + benchmark suite (framing codecs land here; `SchemaValidation` re-review) | §3 |
+| #17 | Header-framed wire format (`HeaderIdFraming`, parameterized name + id width; `headersWithKey` support) | §3, D |
+| #18 | Subject/topic enforcement (verify ccompat endpoint, then route 1 vs 2; S5 already unblocks route 2's SPI side) | §3, C |
+| #19 | Config naming norms (member-target axis settled; feeds #12) | §3, B |
+| #20 | Format-specific validator configuration (`validateFormats: true` sketch) | §3, E |
+| #21 | Metrics for the enforcer / framing module | §3, F |
+| #22 | Remote `$ref` allow-list — demand-gated; D2 stands | §3, G |
+| #23 | Filter-level retry/backoff for temporary failures — post-0.1.0 | §3, H |
+| #24 | Third-party codec authoring guide hardening (shading rule) | §3 |
+
+Deliberately **not** filed: G3 decision support (stays a #12-review decision), G6 Apicurio legacy v2 (decided: no — fail closed), direction() accessor (G1 gate — consumer required).
 
 ## 4. Post-merge verification & landing
 
-- CI green on `main` post-merge (all modules; ITs in-VM); release branch cut per repo convention (direct commits on `main` for docs-level fixes; PRs for code).
-- `api-compat` activation: in the 0.1.0 release commit itself (`-Dapi.compat.reference.version=0.1.0` wired into release docs); first release publishes the baseline everything-after compares against.
-- Tag `0.1.0`; release notes = the collected #12 list; announce SPI-visible breaks loudly (plugins rebuild once for 0.1.0; this is the cheapest it will ever be).
+- Release branch cut per repo convention (direct commits on `main` for docs-level fixes; PRs for code).
+- `api-compat` activation in the 0.1.0 release commit (`-Dapi.compat.reference.version=0.1.0` wired into release docs).
+- Tag `0.1.0`; release notes = the §2 list; announce the SPI-visible breaks loudly (plugins rebuild once for 0.1.0; cheapest it will ever be).
 
 ## 5. Explicitly not doing
 
-- The cross-step **memo** — revisited only under the re-scoped #14 with chain-deployment evidence in hand; committing to it blind is how engines ossify.
-- Recasting the enforcer **in the validation PR** — already decided (V-D1); here it's the benchmark-led follow-up, not an assumption.
-- Record-scope **topic exposure** beyond what S5 added (`StageInput.topic()`) — that's issue C's decision, gated on endpoint verification.
-- Rewriting `review1.md`/`review2.md`/`plan-manipulation.md` content — records stay records; update links only.
+- The cross-step **memo** — revisited only under re-scoped #14 with chain-deployment evidence in hand.
+- Recasting the enforcer **in the validation PR** — already decided (V-D1); #16 is the follow-up, with numbers.
+- Record-scope **topic exposure** beyond what S5 added — that's #18's decision, gated on endpoint verification.
+- Rewriting `review1.md`/`review2.md`/`plan-manipulation.md` — records stay records.
 - Any change here that would need the freeze to be wrong — if something shows up that breaks the just-frozen 0.1.0 contract, it waits for the next MINOR/MAJOR, no exceptions.
+
+## 6. Baseline facts (verified 2026-12-15, pre-merge)
+
+- PR #15 branch (`schema-registry-enforcer`) = `fc4bb7d` (S1–S7 + restructure + open `SchemaEntry`) + 11 V-phase commits (`8174d51`…`1d1a5a5`) + the `format-json-jackson2` rename (`7571916`) + plan-doc retirement (`379ff27`). Enforcer on the revised SPI; framing-module registry client (async, coalesced); demo spellings correct; 36 baseline tests + new module/plugin tests green. `mvn -q verify` green (ITs in-VM, no container runtime).
+- Sweeps clean: `dependen` (only legitimate prose), `manipulation-payload-spi` (only plan-history + the intentional spi-compatibility line), `.github`/`etc` carry no module names, `.idea/` untracked (leave alone).
+- `docs/plugin-author-guide.adoc` already recommended `format-json-jackson2` as the naming-convention example — the rename makes the docs true.
