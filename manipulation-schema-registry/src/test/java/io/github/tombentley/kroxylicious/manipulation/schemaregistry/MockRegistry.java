@@ -47,7 +47,22 @@ final class MockRegistry implements AutoCloseable {
                 send(exchange, 404, "{}");
                 return;
             }
-            send(exchange, response.status(), response.body());
+            if (response.delayMillis() > 0) {
+                try {
+                    Thread.sleep(response.delayMillis());
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            try {
+                send(exchange, response.status(), response.body());
+            }
+            catch (IOException e) {
+                // the client gave up waiting (its request timeout fired); nothing to do
+                exchange.close();
+            }
         });
         server.start();
     }
@@ -65,11 +80,20 @@ final class MockRegistry implements AutoCloseable {
         String body = schemaType == null
                 ? "{\"schema\":" + quoted(schema) + ",\"id\":" + id + "}"
                 : "{\"schema\":" + quoted(schema) + ",\"schemaType\":\"" + schemaType + "\",\"id\":" + id + "}";
-        responses.put(id, new Response(200, body));
+        responses.put(id, new Response(200, body, 0));
     }
 
     void registerRaw(int id, int status, String body) {
-        responses.put(id, new Response(status, body));
+        responses.put(id, new Response(status, body, 0));
+    }
+
+    /**
+     * Registers a schema whose response is sent only after {@code delayMillis} have elapsed — for driving a
+     * client whose request timeout is shorter than the delay. The delayed response either fails silently
+     * (the client is already gone) or is written to a closed channel; neither fails the test.
+     */
+    void registerHang(int id, long delayMillis) {
+        responses.put(id, new Response(200, "{}", delayMillis));
     }
 
     String baseUrl() {
@@ -101,5 +125,5 @@ final class MockRegistry implements AutoCloseable {
         server.stop(0);
     }
 
-    private record Response(int status, String body) {}
+    private record Response(int status, String body, long delayMillis) {}
 }

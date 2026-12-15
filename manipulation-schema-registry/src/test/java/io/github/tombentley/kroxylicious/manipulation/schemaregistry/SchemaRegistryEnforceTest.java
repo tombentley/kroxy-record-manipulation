@@ -62,6 +62,10 @@ class SchemaRegistryEnforceTest {
     }
 
     private RecordTransform configure(SchemaRegistryEnforce.Config config) {
+        return configure(config, client);
+    }
+
+    private RecordTransform configure(SchemaRegistryEnforce.Config config, SchemaRegistryClient serviceClient) {
         TransformInitializationContext context = new TransformInitializationContext() {
             @Override
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
@@ -73,7 +77,7 @@ class SchemaRegistryEnforceTest {
                 if (!"registry".equals(instanceName)) {
                     throw new PluginConfigurationException("no service named '" + instanceName + "'");
                 }
-                return serviceClass.cast(client);
+                return serviceClass.cast(serviceClient);
             }
         };
         return new SchemaRegistryEnforce().configure(config, context);
@@ -339,6 +343,135 @@ class SchemaRegistryEnforceTest {
         RecordTransform transform = configure(config("recordValue"));
         TransformException failure = transformFailure(transform, input0(null, new byte[]{ 0x00, 0x00 }));
         Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+    }
+
+    @Test
+    void connectionRefusedFailsTemporarily() throws Exception {
+        int closedPort;
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+            closedPort = socket.getLocalPort();
+        }
+        try (SchemaRegistryClient unreachable = new SchemaRegistryClient(
+                java.net.URI.create("http://127.0.0.1:" + closedPort), null,
+                java.time.Duration.ofSeconds(1), 16, java.time.Duration.ofSeconds(30))) {
+            RecordTransform transform = configure(config("recordValue"), unreachable);
+            TransformException failure = transformFailure(transform,
+                    input0(null, TestSupport.framed(1, TestSupport.avroWidget("gadget", 1))));
+            Assertions.assertThat(failure).isInstanceOf(TemporaryTransformException.class);
+        }
+    }
+
+    @Test
+    void registryTimeoutFailsTemporarily() throws Exception {
+        // the registry accepts the connection but never answers within the client's request timeout
+        registry.registerHang(31, 10_000);
+        try (SchemaRegistryClient impatient = new SchemaRegistryClient(
+                java.net.URI.create(registry.baseUrl()), null,
+                java.time.Duration.ofMillis(300), 16, java.time.Duration.ofSeconds(30))) {
+            RecordTransform transform = configure(config("recordValue"), impatient);
+            TransformException failure = transformFailure(transform,
+                    input0(null, TestSupport.framed(31, TestSupport.avroWidget("gadget", 1))));
+            Assertions.assertThat(failure).isInstanceOf(TemporaryTransformException.class);
+        }
+    }
+
+    @Test
+    void bodyThatIsNotJsonFailsPermanently() {
+        registry.registerRaw(32, 200, "this is not json");
+        RecordTransform transform = configure(config("recordValue"));
+        TransformException failure = transformFailure(transform,
+                input0(null, TestSupport.framed(32, TestSupport.avroWidget("gadget", 1))));
+        Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(failure.getMessage()).contains("32").contains("not JSON");
+    }
+
+    @Test
+    void unparseableAvroSchemaFailsPermanently() {
+        registry.register(33, "{not avro at all", "AVRO");
+        RecordTransform transform = configure(config("recordValue"));
+        TransformException failure = transformFailure(transform,
+                input0(null, TestSupport.framed(33, TestSupport.avroWidget("gadget", 1))));
+        Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(failure.getMessage()).contains("33").contains("Avro");
+    }
+
+    @Test
+    void uncompilableJsonSchemaFailsPermanently() {
+        registry.register(34, "{ \"items\": 5 }", "JSON");
+        RecordTransform transform = configure(config("recordValue"));
+        TransformException failure = transformFailure(transform,
+                input0(null, TestSupport.framed(34, TestSupport.json("{\"items\":[]}"))));
+        Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(failure.getMessage()).contains("34").contains("JSON");
+    }
+
+    @Test
+    void brokenSchemaIsFetchedOnceAndServedFromThePoisonCache() {
+        registry.registerRaw(40, 200, "this is not json");
+        RecordTransform transform = configure(config("recordValue"));
+        TransformException first = transformFailure(transform,
+                input0(null, TestSupport.framed(40, TestSupport.avroWidget("gadget", 1))));
+        TransformException second = transformFailure(transform,
+                input0(null, TestSupport.framed(40, TestSupport.avroWidget("gadget", 1))));
+        Assertions.assertThat(first).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(second).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(registry.requestCount()).isEqualTo(1);
+    }
+
+    @Test
+    void poisonEntriesCountTowardMaxCacheEntriesAndAreEvictedLeastRecentlyUsed() throws Exception {
+        registry.register(41, TestSupport.AVRO_SCHEMA, "AVRO");
+        registry.registerRaw(42, 200, "garbage");
+        registry.register(43, TestSupport.AVRO_SCHEMA, "AVRO");
+        try (SchemaRegistryClient small = new SchemaRegistryClient(
+                java.net.URI.create(registry.baseUrl()), null,
+                java.time.Duration.ofSeconds(2), 2, java.time.Duration.ofSeconds(30))) {
+            RecordTransform transform = configure(config("recordValue"), small);
+            // fill the cache with one positive entry and one poison entry; both count toward the bound
+            assertValid(transform, null, TestSupport.framed(41, TestSupport.avroWidget("a", 1)));
+            transformFailure(transform, input0(null, TestSupport.framed(42, TestSupport.avroWidget("a", 1))));
+            Assertions.assertThat(registry.requestCount()).isEqualTo(2);
+            // a third id evicts the least-recently-used entry (41); the poison entry (42) survives
+            assertValid(transform, null, TestSupport.framed(43, TestSupport.avroWidget("a", 1)));
+            Assertions.assertThat(registry.requestCount()).isEqualTo(3);
+            // the poison entry is served from the cache: no fetch
+            transformFailure(transform, input0(null, TestSupport.framed(42, TestSupport.avroWidget("a", 1))));
+            Assertions.assertThat(registry.requestCount()).isEqualTo(3);
+            // 41 was evicted by the poison entry occupying a slot: it is fetched again
+            assertValid(transform, null, TestSupport.framed(41, TestSupport.avroWidget("a", 1)));
+            Assertions.assertThat(registry.requestCount()).isEqualTo(4);
+        }
+    }
+
+    @Test
+    void negativeCacheTtlZeroDisablesNegativeCaching() {
+        try (SchemaRegistryClient zeroTtl = new SchemaRegistryClient(
+                java.net.URI.create(registry.baseUrl()), null,
+                java.time.Duration.ofSeconds(2), 16, java.time.Duration.ZERO)) {
+            RecordTransform transform = configure(config("recordValue"), zeroTtl);
+            TransformException first = transformFailure(transform,
+                    input0(null, TestSupport.framed(77, TestSupport.avroWidget("gadget", 1))));
+            TransformException second = transformFailure(transform,
+                    input0(null, TestSupport.framed(77, TestSupport.avroWidget("gadget", 1))));
+            Assertions.assertThat(first).isInstanceOf(PermanentTransformException.class);
+            Assertions.assertThat(second).isInstanceOf(PermanentTransformException.class);
+            Assertions.assertThat(registry.requestCount()).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void expiredNegativeEntryIsRefetched() throws Exception {
+        try (SchemaRegistryClient shortTtl = new SchemaRegistryClient(
+                java.net.URI.create(registry.baseUrl()), null,
+                java.time.Duration.ofSeconds(2), 16, java.time.Duration.ofMillis(50))) {
+            RecordTransform transform = configure(config("recordValue"), shortTtl);
+            transformFailure(transform,
+                    input0(null, TestSupport.framed(78, TestSupport.avroWidget("gadget", 1))));
+            Thread.sleep(150);
+            registry.register(78, TestSupport.AVRO_SCHEMA, "AVRO");
+            assertValid(transform, null, TestSupport.framed(78, TestSupport.avroWidget("gadget", 1)));
+            Assertions.assertThat(registry.requestCount()).isEqualTo(2);
+        }
     }
 
 }

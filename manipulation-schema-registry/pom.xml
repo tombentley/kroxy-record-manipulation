@@ -95,6 +95,19 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- MockFilterContext/MockFilterContextAssert/RecordTestUtils for the fold-level batch test (the filter tests use the same harness) -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-filter-test-support</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The very parser the proxy uses to bind the filter's config block (YAML -> RecordManipulationConfig);
+             binding tests assert binding behaviour through it rather than through a look-alike mapper -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-runtime</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
 </project>

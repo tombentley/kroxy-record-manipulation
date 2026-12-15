@@ -28,6 +28,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.InvalidRecordException;
 import org.apache.kafka.common.errors.UnknownServerException;
+import org.apache.kafka.common.header.internals.RecordHeader;
 import org.apache.kafka.common.serialization.Serdes;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +52,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code UNKNOWN_SERVER_ERROR}.
  *
  * <p>The mock registry is an in-process HTTP server ({@link MockRegistry}); no Docker is required.</p>
+ *
+ * <p>Two limits are pinned end to end: a mixed batch is short-circuited as a whole (the offending
+ * record fails with {@code INVALID_RECORD}; sibling records in the batch fail with the batch itself;
+ * nothing reaches the broker — the KIP-467 {@code recordErrors} indices are asserted in
+ * {@code manipulation-schema-registry}'s fold test), and a record whose schema id arrives in a
+ * <em>header</em> (Confluent's header framing) is rejected — under {@code respond} with
+ * {@code INVALID_RECORD}, under {@code fail} with a dropped connection — never forwarded;
+ * header framing is not supported.</p>
  */
 @ExtendWith(KafkaClusterExtension.class)
 class SchemaRegistryEnforceIT extends BaseIT {
@@ -60,6 +69,13 @@ class SchemaRegistryEnforceIT extends BaseIT {
             ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 5_000,
             ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 2_000,
             ProducerConfig.LINGER_MS_CONFIG, 0);
+
+    // both records are produced before linger elapses, so they accumulate into one batch
+    private static final Map<String, Object> NO_RETRY_BATCHED_PRODUCER = Map.of(
+            ProducerConfig.RETRIES_CONFIG, 0,
+            ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 5_000,
+            ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 2_000,
+            ProducerConfig.LINGER_MS_CONFIG, 1_000);
 
     private static final String AVRO_SCHEMA = """
             {"type":"record","name":"Widget","fields":[{"name":"name","type":"string"},{"name":"count","type":"int"}]}
@@ -110,8 +126,12 @@ class SchemaRegistryEnforceIT extends BaseIT {
     }
 
     private NamedFilterDefinition enforcerFilter(String topic) {
+        return enforcerFilterWith(topic, Map.of("service", "registry"), "respond");
+    }
+
+    private NamedFilterDefinition enforcerFilterWith(String topic, Map<String, Object> stepConfig, String onErrorPolicy) {
         var config = Map.of(
-                "onError", Map.of("policy", "respond"),
+                "onError", Map.of("policy", onErrorPolicy),
                 "services", List.of(Map.of(
                         "name", "registry",
                         "type", "SchemaRegistryClientFactory",
@@ -121,8 +141,16 @@ class SchemaRegistryEnforceIT extends BaseIT {
                         "then", Map.of(
                                 "steps", List.of(Map.of(
                                         "plugin", "SchemaRegistryEnforce",
-                                        "config", Map.of("service", "registry")))))));
+                                        "config", stepConfig))))));
         return manipulationFilter(config);
+    }
+
+    private static ProducerRecord<String, byte[]> headerFramedRecord(String topic) {
+        // a record whose schema id arrives in a header (Confluent's header framing) carries an
+        // unframed payload; the plugin does not read headers, so the record fails closed
+        return new ProducerRecord<>(topic, null, "my-key",
+                "unframed payload".getBytes(StandardCharsets.UTF_8),
+                List.of(new RecordHeader("schema-id", "1".getBytes(StandardCharsets.UTF_8))));
     }
 
     private ConsumerRecords<String, byte[]> consumeBytes(io.kroxylicious.testing.integration.tester.KroxyliciousTester tester,
@@ -306,6 +334,140 @@ class SchemaRegistryEnforceIT extends BaseIT {
             assertThat(producer.send(new ProducerRecord<>(topic.name(), "my-key", (byte[]) null)))
                     .as("tombstones carry no bytes to validate and must pass through")
                     .succeedsWithin(Duration.ofSeconds(5));
+        }
+    }
+
+    @Test
+    void tombstoneValueWithOnAbsentMemberFailIsRejected(KafkaCluster cluster, Topic topic) {
+        var filter = enforcerFilterWith(topic.name(),
+                Map.of("service", "registry", "onAbsentMember", "fail"), "respond");
+        var config = proxy(cluster)
+                .addToFilterDefinitions(filter)
+                .addToDefaultFilters(filter.name());
+
+        try (var tester = kroxyliciousTester(config);
+                var producer = tester.producer(Serdes.String(), Serdes.ByteArray(), NO_RETRY_PRODUCER)) {
+
+            var rejected = producer.send(new ProducerRecord<>(topic.name(), "my-key", (byte[]) null));
+            assertThat(rejected)
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableThat()
+                    .withCauseInstanceOf(InvalidRecordException.class);
+
+            assertThat(consumeBytesExpectingEmpty(tester, topic.name())).isEmpty();
+        }
+    }
+
+    @Test
+    void recordMembersKeyChecksTheKeyAndLeavesTheValueAlone(KafkaCluster cluster, Topic topic) {
+        var filter = enforcerFilterWith(topic.name(),
+                Map.of("service", "registry", "recordMembers", List.of("recordKey")), "respond");
+        var config = proxy(cluster)
+                .addToFilterDefinitions(filter)
+                .addToDefaultFilters(filter.name());
+
+        try (var tester = kroxyliciousTester(config);
+                var producer = tester.producer(Serdes.ByteArray(), Serdes.ByteArray(), NO_RETRY_PRODUCER)) {
+
+            // a conforming key passes, even though the value carries no framing at all
+            assertThat(producer.send(new ProducerRecord<>(topic.name(),
+                    framed(1, avroWidget("gadget", 7)),
+                    "not a framed value".getBytes(StandardCharsets.UTF_8))))
+                    .succeedsWithin(Duration.ofSeconds(5));
+
+            // an unframed key is rejected, even though the value would frame fine
+            var rejected = producer.send(new ProducerRecord<>(topic.name(),
+                    "not a framed key".getBytes(StandardCharsets.UTF_8),
+                    framed(1, avroWidget("gadget", 7))));
+            assertThat(rejected)
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableThat()
+                    .withCauseInstanceOf(InvalidRecordException.class);
+
+            var records = consumeBytes(tester, topic.name());
+            assertThat(records).hasSize(1);
+        }
+    }
+
+    @Test
+    void mixedBatchIsShortCircuitedAndNothingReachesTheBroker(KafkaCluster cluster, Topic topic) {
+        var filter = enforcerFilter(topic.name());
+        var config = proxy(cluster)
+                .addToFilterDefinitions(filter)
+                .addToDefaultFilters(filter.name());
+        byte[] goodValue = framed(1, avroWidget("gadget", 7));
+
+        try (var tester = kroxyliciousTester(config);
+                var producer = tester.producer(Serdes.String(), Serdes.ByteArray(), NO_RETRY_BATCHED_PRODUCER)) {
+
+            // both records accumulate into one batch (linger); the proxy short-circuits it as a whole
+            var good = producer.send(new ProducerRecord<>(topic.name(), "good-key", goodValue));
+            var bad = producer.send(new ProducerRecord<>(topic.name(), "bad-key", new byte[]{ 1, 2, 3 }));
+
+            assertThat(bad)
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableThat()
+                    .withCauseInstanceOf(InvalidRecordException.class);
+            // KIP-467: siblings in a short-circuited batch fail with the batch itself — not with
+            // InvalidRecordException, which is reserved for the offending record
+            try {
+                good.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                org.assertj.core.api.Assertions.fail("expected the sibling record to fail with the short-circuited batch");
+            }
+            catch (java.util.concurrent.ExecutionException e) {
+                assertThat(e.getCause())
+                        .isInstanceOf(org.apache.kafka.common.KafkaException.class)
+                        .isNotInstanceOf(InvalidRecordException.class);
+            }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+            catch (java.util.concurrent.TimeoutException e) {
+                org.assertj.core.api.Assertions.fail(
+                        "the sibling record's producer future did not complete within 5s of the rejected batch", e);
+            }
+
+            assertThat(consumeBytesExpectingEmpty(tester, topic.name()))
+                    .as("the broker never saw the batch")
+                    .isEmpty();
+        }
+    }
+
+    @Test
+    void headerFramedRecordIsRejectedWithInvalidRecord(KafkaCluster cluster, Topic topic) {
+        var filter = enforcerFilter(topic.name());
+        var config = proxy(cluster)
+                .addToFilterDefinitions(filter)
+                .addToDefaultFilters(filter.name());
+
+        try (var tester = kroxyliciousTester(config);
+                var producer = tester.producer(Serdes.String(), Serdes.ByteArray(), NO_RETRY_PRODUCER)) {
+
+            var rejected = producer.send(headerFramedRecord(topic.name()));
+            assertThat(rejected)
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableThat()
+                    .withCauseInstanceOf(InvalidRecordException.class);
+
+            assertThat(consumeBytesExpectingEmpty(tester, topic.name())).isEmpty();
+        }
+    }
+
+    @Test
+    void headerFramedRecordWithOnErrorFailClosesTheConnection(KafkaCluster cluster, Topic topic) {
+        var filter = enforcerFilterWith(topic.name(), Map.of("service", "registry"), "fail");
+        var config = proxy(cluster)
+                .addToFilterDefinitions(filter)
+                .addToDefaultFilters(filter.name());
+
+        try (var tester = kroxyliciousTester(config);
+                var producer = tester.producer(Serdes.String(), Serdes.ByteArray(), NO_RETRY_PRODUCER)) {
+
+            var rejected = producer.send(headerFramedRecord(topic.name()));
+            assertThat(rejected).failsWithin(Duration.ofSeconds(10));
+
+            assertThat(consumeBytesExpectingEmpty(tester, topic.name())).isEmpty();
         }
     }
 }
