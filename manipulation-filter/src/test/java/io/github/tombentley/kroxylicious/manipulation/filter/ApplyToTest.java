@@ -8,6 +8,7 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import io.kroxylicious.proxy.plugin.UnknownPluginInstanceException;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Via;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
@@ -95,7 +97,15 @@ class ApplyToTest {
 
     private static RecordView record(@Nullable ByteBuffer key,
                                      @Nullable ByteBuffer value,
-                                     Header[] headers) {
+                                     Header[] wireHeaders) {
+        // The tests build wire records with Kroxylicious headers; convert once, at the boundary
+        List<HeaderView> headers = new ArrayList<>(wireHeaders.length);
+        for (Header wire : wireHeaders) {
+            byte[] wireValue = wire.value();
+            headers.add(new HeaderView(wire.key(),
+                    wireValue == null ? null : ByteBuffer.wrap(wireValue).asReadOnlyBuffer()));
+        }
+        List<HeaderView> headerViews = List.copyOf(headers);
         return new RecordView() {
             @Override
             public long offset() {
@@ -133,8 +143,8 @@ class ApplyToTest {
             }
 
             @Override
-            public Header[] headers() {
-                return headers;
+            public List<HeaderView> headers() {
+                return headerViews;
             }
 
             @Override
@@ -181,9 +191,9 @@ class ApplyToTest {
 
     private static String headerValues(ResolvedRecord resolved, String name) {
         StringBuilder sb = new StringBuilder();
-        for (Header header : resolved.headers()) {
-            if (header.key().equals(name)) {
-                sb.append(header.value() == null ? "<null>" : new String(header.value(), StandardCharsets.UTF_8)).append(',');
+        for (HeaderView header : resolved.headers()) {
+            if (header.name().equals(name)) {
+                sb.append(header.value() == null ? "<null>" : read(header.value().duplicate())).append(',');
             }
         }
         return sb.toString();
@@ -342,7 +352,7 @@ class ApplyToTest {
         StepOutcome out = joined(transform.transform(input(record, keep())));
 
         assertThat(headerValues(resolve(out, record), "x-auth")).isEqualTo("");
-        assertThat(List.of(resolve(out, record).headers())).extracting(Header::key).containsExactly("other");
+        assertThat(resolve(out, record).headers()).extracting(HeaderView::name).containsExactly("other");
     }
 
     @Test
@@ -373,7 +383,7 @@ class ApplyToTest {
 
         assertThat(read(resolved.value().duplicate())).isEqualTo("ABC");
         assertThat(read(resolved.key().duplicate())).isEqualTo("keepme");
-        assertThat(List.of(resolved.headers())).extracting(Header::key).containsExactly("h");
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("h");
     }
 
     @Test
@@ -403,8 +413,8 @@ class ApplyToTest {
         ResolvedRecord resolved = resolve(out, record);
 
         assertThat(headerValues(resolved, "x-auth")).isEqualTo("AAA,CCC,");
-        assertThat(List.of(resolved.headers())).extracting(Header::key).containsExactly("x-auth", "x-other", "x-auth");
-        assertThat(new String(resolved.headers()[1].value(), StandardCharsets.UTF_8)).isEqualTo("bbb");
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-auth", "x-other", "x-auth");
+        assertThat(read(resolved.headers().get(1).value().duplicate())).isEqualTo("bbb");
     }
 
     @Test

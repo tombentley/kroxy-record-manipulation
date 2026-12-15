@@ -8,13 +8,14 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.identity.Subject;
-import io.kroxylicious.kafka.common.header.Header;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
@@ -72,8 +73,8 @@ class StageInputImplTest {
             }
 
             @Override
-            public Header[] headers() {
-                return new Header[0];
+            public List<HeaderView> headers() {
+                return List.of();
             }
 
             @Override

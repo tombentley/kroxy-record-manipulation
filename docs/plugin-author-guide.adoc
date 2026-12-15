@@ -27,7 +27,9 @@ in `manipulation-spi`:
 * `io.github.tombentley.kroxylicious.manipulation.spi.record` — the
   record-scope contract;
 * `io.github.tombentley.kroxylicious.manipulation.spi.payload` —
-  the payload-scope contract.
+  the payload-scope contract;
+* `io.github.tombentley.kroxylicious.manipulation.spi.error` — the failure model both
+  scopes share (`TransformException` and its two sealed cases).
 
 Where this guide and the javadoc differ, the javadoc wins, and that is a documentation
 bug worth reporting. Where the javadoc is silent, the behaviour is unspecified on
@@ -282,8 +284,9 @@ Semantics that are the same on both scopes:
   `resolved()` presents at record scope: edits from steps before it are visible (including
   headers added by an earlier `InjectHeader`-style step), edits from steps after it are
   not. You never see the raw wire headers unless no earlier step touched them.
-* *`HeaderView`.* `headers()` yields `HeaderView(String name, ByteBuffer value)` — your
-  own small record from the payload-scope package, not a kroxylicious type. `name` is the
+* *`HeaderView`.* `headers()` yields `HeaderView(String name, ByteBuffer value)` — a small
+  record from the `manipulation-records` module (the engine both contracts build on), not a
+  kroxylicious type; it is the one header type the engine and both scopes use. `name` is the
   header's name (Kafka's "key"), never null; a null `value` is a null-valued header,
   mirroring record scope. The value is a read-only view sharing memory with the record
   block.
@@ -607,8 +610,8 @@ as the format modules are restructured.
 [#stability]
 == Stability and compatibility
 
-The two SPI packages (both in `manipulation-spi`) are the public
-surface of this project. Within an SPI major version, evolution is additive: existing
+The SPI packages (`spi.record`, `spi.payload` and `spi.error`, all in `manipulation-spi`)
+are the public surface of this project. Within an SPI major version, evolution is additive: existing
 types, methods and contracts do not change incompatibly, and sealed outcome types do not
 gain or lose subtypes. Nothing is stable until the first release; after that, the release
 notes and the API-compat gate say what changed. What the javadoc does not specify is

@@ -117,10 +117,13 @@ paper over drift with casts, reflection or `@SuppressWarnings`.
 
 One subtlety worth knowing before you start: some of these internal types surface in this
 project's *published* signatures — `BatchView.compression()` returns the internal
-`CompressionType`, `RecordView.headers()` and the public `ResolvedRecord` expose
-`io.kroxylicious.kafka.common.header.Header`, `RecordFrames.of(BaseRecords)` is public,
-`RecordFrames.applyAsync(...)` returns `CompletionStage<MemoryRecords>`, and the
-record-scope SPI's `RecordTransformService.configure` throws `PluginConfigurationException`.
+`CompressionType`, `RecordFrames.of(BaseRecords)` is public, `RecordFrames.applyAsync(...)`
+returns `CompletionStage<MemoryRecords>`, and the record-scope SPI's
+`RecordTransformService.configure` throws `PluginConfigurationException`. Records and views
+do **not** expose Kroxylicious's vendored `Header`: headers cross the engine and both
+contracts as `manipulation-records`' own `HeaderView`, so the pinned
+`io.kroxylicious.kafka.common.header(.internals).*` classes stay an implementation detail of
+the encoder, decoder and views.
 That coupling is deliberate (an adapter layer over the record model would re-implement
 Kafka's formats) and is discussed under <<japicmp>>.
 

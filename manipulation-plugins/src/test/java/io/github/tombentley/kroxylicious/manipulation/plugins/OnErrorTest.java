@@ -14,13 +14,12 @@ import java.util.concurrent.CompletionStage;
 import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.identity.Subject;
-import io.kroxylicious.kafka.common.header.Header;
-import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.kafka.common.record.TimestampType;
 import io.kroxylicious.kafka.common.record.internal.CompressionType;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
@@ -154,8 +153,8 @@ class OnErrorTest {
         }
 
         @Override
-        public Header[] headers() {
-            return new Header[]{ new RecordHeader("h", "x".getBytes(StandardCharsets.UTF_8)) };
+        public List<HeaderView> headers() {
+            return List.of(new HeaderView("h", ByteBuffer.wrap("x".getBytes(StandardCharsets.UTF_8)).asReadOnlyBuffer()));
         }
 
         @Override

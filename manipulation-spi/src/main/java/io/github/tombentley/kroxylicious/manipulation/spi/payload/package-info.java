@@ -51,12 +51,13 @@
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#subject()} and
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#headers()}. Headers are the
  *       headers as folded as of this step — the same view {@code StageInput.resolved()} presents at record scope —
- *       handed out as {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.HeaderView} records (the name
+ *       handed out as {@link io.github.tombentley.kroxylicious.manipulation.records.HeaderView} records (the name
  *       never null; a null buffer value is a null-valued header). Out-of-band — tests, or
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#simple()} — the accessors are
  *       absent: null, null, null and the empty list. Of these, only {@code subject()} references a type outside
- *       this contract: {@code io.kroxylicious.identity.Subject}, the stable kroxylicious identity model, supplied
- *       by the proxy at run time.</li>
+ *       this project: {@code io.kroxylicious.identity.Subject}, the stable kroxylicious identity model, supplied
+ *       by the proxy at run time. {@code headers()} references {@link io.github.tombentley.kroxylicious.manipulation.records.HeaderView} —
+ *       in-project, from the engine both contracts build on.</li>
  *   <li><b>Validity window.</b> The payload, its buffers, and every tree handed out by {@code read} are valid
  *       only until the enclosing record's processing completes: never retain them, never hand them to another
  *       thread, never mutate a wire-derived buffer's content. For wire-backed payloads, buffers share memory

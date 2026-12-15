@@ -80,8 +80,8 @@ class BatchViewTest {
         assertThat(records.get(0).hasValue()).isTrue();
         assertThat(records.get(0).headers()).singleElement()
                 .satisfies(h -> {
-                    assertThat(h.key()).isEqualTo("h");
-                    assertThat(new String(h.value(), UTF_8)).isEqualTo("x");
+                    assertThat(h.name()).isEqualTo("h");
+                    assertThat(str(h.value())).isEqualTo("x");
                 });
         assertThat(records.get(0).sizeInBytes()).isPositive();
 

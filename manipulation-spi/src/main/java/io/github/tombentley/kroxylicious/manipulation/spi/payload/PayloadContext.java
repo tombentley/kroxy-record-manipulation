@@ -10,6 +10,8 @@ import java.util.List;
 
 import io.kroxylicious.identity.Subject;
 
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
+
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**

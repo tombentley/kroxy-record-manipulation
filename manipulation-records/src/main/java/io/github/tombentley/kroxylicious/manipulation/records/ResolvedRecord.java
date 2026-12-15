@@ -7,9 +7,8 @@
 package io.github.tombentley.kroxylicious.manipulation.records;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Objects;
-
-import io.kroxylicious.kafka.common.header.Header;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -26,8 +25,8 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * throw {@link java.nio.ReadOnlyBufferException}; {@code position}, {@code limit}, {@code flip()}, {@code clear()}
  * and {@code rewind()} remain available and affect only this view, never the shared content.</p>
  *
- * <p>The headers array and its elements cannot be made read-only; they must be treated as read-only. Where the
- * edit did not change the headers it is the original record's array.</p>
+ * <p>The header list and its elements cannot be mutated; they must be treated as read-only. Where the edit
+ * did not change the headers it is the original record's header list.</p>
  *
  * <p>The timestamp is the original record's timestamp: per-record edits cannot change it. Batch-wide timestamp
  * transforms are {@link BatchEdit}'s axis and are applied when the batch is encoded, not when a record is
@@ -39,7 +38,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * @param timestamp the resolved timestamp; always the original record's timestamp
  */
 @SuppressFBWarnings("EI_EXPOSE_REP") // deliberate zero-copy views, exactly like RecordView; see the class javadoc
-public record ResolvedRecord(@Nullable ByteBuffer key, @Nullable ByteBuffer value, Header[] headers, long timestamp) {
+public record ResolvedRecord(@Nullable ByteBuffer key, @Nullable ByteBuffer value, List<HeaderView> headers, long timestamp) {
 
     // Buffers are wrapped, not copied: asReadOnlyBuffer shares content and costs two small wrappers per record.
 
@@ -51,11 +50,14 @@ public record ResolvedRecord(@Nullable ByteBuffer key, @Nullable ByteBuffer valu
      * @param value the resolved value, or null if there is none
      * @param headers the resolved headers (never null; not copied — treat as read-only)
      * @param timestamp the resolved timestamp
-     * @throws NullPointerException if {@code headers} is null
+     * @throws NullPointerException if {@code headers} is null or contains a null element
      */
     @SuppressFBWarnings("EI_EXPOSE_REP2") // the components ARE the exposed views; retention is governed by the class contract
     public ResolvedRecord {
         Objects.requireNonNull(headers, "headers must not be null");
+        for (HeaderView header : headers) {
+            Objects.requireNonNull(header, "headers must not contain null elements");
+        }
         if (key != null) {
             key = key.asReadOnlyBuffer();
         }

@@ -7,8 +7,8 @@
 package io.github.tombentley.kroxylicious.manipulation.records;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 
-import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.record.internal.Record;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
@@ -20,6 +20,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 final class RecordViewImpl implements RecordView {
 
     private final Record record;
+    private @Nullable List<HeaderView> headers;
 
     RecordViewImpl(Record record) {
         this.record = record;
@@ -63,8 +64,15 @@ final class RecordViewImpl implements RecordView {
     }
 
     @Override
-    public Header[] headers() {
-        return record.headers();
+    public List<HeaderView> headers() {
+        // Lazily wrapped and cached: records whose headers nobody reads pay nothing. Views are used for a
+        // single record's transform on one thread; a racing double-wrap would be benign anyway.
+        List<HeaderView> view = headers;
+        if (view == null) {
+            view = HeaderConversions.fromWire(record.headers());
+            headers = view;
+        }
+        return view;
     }
 
     @Override

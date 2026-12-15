@@ -26,7 +26,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.compress.Compression;
 import io.kroxylicious.kafka.common.header.Header;
-import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.kafka.common.record.internal.MemoryRecords;
 import io.kroxylicious.kafka.common.record.internal.Records;
 import io.kroxylicious.kafka.common.record.internal.SimpleRecord;
@@ -35,6 +34,7 @@ import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchTransform;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
 import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
@@ -195,7 +195,8 @@ class RecordFoldTest {
     void laterReplaceAllSupersedesEarlierHeaderState() {
         var first = step("first", input -> outcome(edit(addHeader("x-one", "1"))));
         var second = step("second", input -> outcome(edit(RecordEdit.builder()
-                .setHeaders(List.of(new RecordHeader("x-two", "2".getBytes(StandardCharsets.UTF_8))))
+                .setHeaders(List.of(new HeaderView("x-two",
+                        ByteBuffer.wrap("2".getBytes(StandardCharsets.UTF_8)).asReadOnlyBuffer())))
                 .build())));
 
         MemoryRecords out = run(List.of(first, second), OUT_OF_CLUSTER, oneRecordBatch());

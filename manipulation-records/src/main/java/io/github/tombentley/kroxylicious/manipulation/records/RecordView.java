@@ -7,8 +7,7 @@
 package io.github.tombentley.kroxylicious.manipulation.records;
 
 import java.nio.ByteBuffer;
-
-import io.kroxylicious.kafka.common.header.Header;
+import java.util.List;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -59,9 +58,10 @@ public interface RecordView {
     ByteBuffer value();
 
     /**
-     * {@return the record's headers (never null; may be empty)}
+     * {@return the record's headers (never null; may be empty). The list and its elements are read-only views
+     * sharing memory with the record block; valid only for the duration of the record's transform}
      */
-    Header[] headers();
+    List<HeaderView> headers();
 
     /**
      * {@return the record's full on-wire size in bytes (length varint + body), as it appears in the

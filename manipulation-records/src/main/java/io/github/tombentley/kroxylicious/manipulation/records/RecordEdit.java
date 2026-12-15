@@ -11,8 +11,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-import io.kroxylicious.kafka.common.header.Header;
-
 /**
  * <p>An immutable, composable description of the changes to make to a record. The editable record members are the record's key,
  * value and headers; each defaults to "keep the original".</p>
@@ -238,7 +236,7 @@ public final class RecordEdit {
          * @param headers the replacement headers (must not contain {@code null} elements)
          * @return this builder
          */
-        public Builder setHeaders(List<Header> headers) {
+        public Builder setHeaders(List<HeaderView> headers) {
             members.headers(HeaderEdits.replaceWith(headers));
             return this;
         }

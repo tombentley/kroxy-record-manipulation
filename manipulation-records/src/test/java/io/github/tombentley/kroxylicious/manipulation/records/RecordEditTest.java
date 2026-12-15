@@ -12,9 +12,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import io.kroxylicious.kafka.common.header.Header;
-import io.kroxylicious.kafka.common.header.internals.RecordHeader;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -91,8 +88,8 @@ class RecordEditTest {
         assertThat(edit.editsHeaders()).isTrue();
 
         StubRecordView record = new StubRecordView(List.of(header("a", "1")));
-        Header[] resolved = edit.members().resolveHeaders(record);
-        assertThat(resolved).extracting(Header::key).containsExactly("x");
+        List<HeaderView> resolved = edit.members().resolveHeaders(record);
+        assertThat(resolved).extracting(HeaderView::name).containsExactly("x");
     }
 
     @Test
@@ -111,7 +108,7 @@ class RecordEditTest {
 
         StubRecordView record = new StubRecordView(List.of(header("a", "1")));
         assertThat(edit.members().resolveHeaders(record))
-                .extracting(Header::key)
+                .extracting(HeaderView::name)
                 .containsExactly("a", "c");
     }
 
@@ -147,8 +144,8 @@ class RecordEditTest {
 
     // --- helpers ---
 
-    private static Header header(String key, String value) {
-        return new RecordHeader(key, bytes(value));
+    private static HeaderView header(String key, String value) {
+        return new HeaderView(key, value == null ? null : ByteBuffer.wrap(bytes(value)).asReadOnlyBuffer());
     }
 
     private static byte[] bytes(String s) {
@@ -166,10 +163,10 @@ class RecordEditTest {
 
         private final ByteBuffer key = ByteBuffer.wrap(bytes("orig-key"));
         private final ByteBuffer value = ByteBuffer.wrap(bytes("orig-value"));
-        private final Header[] headers;
+        private final List<HeaderView> headers;
 
-        private StubRecordView(List<Header> headers) {
-            this.headers = headers.toArray(new Header[0]);
+        private StubRecordView(List<HeaderView> headers) {
+            this.headers = headers;
         }
 
         @Override
@@ -208,7 +205,7 @@ class RecordEditTest {
         }
 
         @Override
-        public Header[] headers() {
+        public List<HeaderView> headers() {
             return headers;
         }
 

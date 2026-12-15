@@ -16,20 +16,18 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 
 import io.kroxylicious.identity.Subject;
-import io.kroxylicious.kafka.common.header.Header;
-import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
@@ -214,21 +212,11 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         /**
          * Builds the per-invocation context for the nested payload-scope step: the topic, partition index and
          * client subject of the record being processed, plus the headers as folded as of this step (the resolved
-         * view this bridge already resolved — never the raw wire headers). Built fresh per invocation; the
-         * underlying read/write behaviour is the stateless pass-through of {@link PayloadContext#simple()}.
+         * view this bridge already resolved — never the raw wire headers). The underlying read/write behaviour
+         * is the stateless pass-through of {@link PayloadContext#simple()}.
          */
         private static PayloadContext recordContext(StageInput input, ResolvedRecord resolved) {
-            return new RecordContext(input.topic(), input.partition(), input.subject(), headerViews(resolved));
-        }
-
-        private static List<HeaderView> headerViews(ResolvedRecord resolved) {
-            Header[] headers = resolved.headers();
-            List<HeaderView> views = new ArrayList<>(headers.length);
-            for (Header header : headers) {
-                byte[] value = header.value();
-                views.add(new HeaderView(header.key(), value == null ? null : ByteBuffer.wrap(value).asReadOnlyBuffer()));
-            }
-            return List.copyOf(views);
+            return new RecordContext(input.topic(), input.partition(), input.subject(), resolved.headers());
         }
 
         private void close() {
@@ -257,14 +245,15 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
 
         private CompletionStage<StepOutcome> applyHeader(ResolvedRecord resolved, PayloadContext payloadContext) {
             String name = Objects.requireNonNull(target.headerName());
-            Header[] headers = resolved.headers();
+            List<HeaderView> headers = resolved.headers();
             List<Integer> targets = new ArrayList<>();
             boolean nullValued = false;
-            for (int i = 0; i < headers.length; i++) {
-                if (!headers[i].key().equals(name)) {
+            for (int i = 0; i < headers.size(); i++) {
+                HeaderView header = headers.get(i);
+                if (!header.name().equals(name)) {
                     continue;
                 }
-                if (headers[i].value() == null) {
+                if (header.value() == null) {
                     nullValued = true;
                 }
                 else {
@@ -286,24 +275,25 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             List<CompletionStage<Payload>> calls = new ArrayList<>(targets.size());
             for (int index : targets) {
                 // header values are non-null here (null-valued occurrences were filtered out)
-                Payload payload = Payload.ofBytes(ByteBuffer.wrap(headers[index].value()));
+                Payload payload = Payload.ofBytes(headers.get(index).value());
                 inputs.add(payload);
                 calls.add(viaCall(payload, what, payloadContext));
             }
             return CompletableFuture.allOf(calls.toArray(new CompletableFuture[0])).thenApply(ignored -> {
-                Header[] resultHeaders = headers.clone();
+                List<HeaderView> resultHeaders = new ArrayList<>(headers);
                 boolean changed = false;
                 for (int t = 0; t < targets.size(); t++) {
                     Payload out = calls.get(t).toCompletableFuture().join();
                     if (out != inputs.get(t)) {
                         changed = true;
-                        resultHeaders[targets.get(t)] = new RecordHeader(name, toByteArray(out.bytes()));
+                        ByteBuffer replacement = ByteBuffer.wrap(toByteArray(out.bytes())).asReadOnlyBuffer();
+                        resultHeaders.set(targets.get(t), new HeaderView(name, replacement));
                     }
                 }
                 if (!changed) {
                     return new StepEdit(RecordEdit.keep());
                 }
-                return new StepEdit(RecordEdit.builder().headers(HeaderEdits.replaceWith(List.of(resultHeaders))).build());
+                return new StepEdit(RecordEdit.builder().headers(HeaderEdits.replaceWith(resultHeaders)).build());
             });
         }
 

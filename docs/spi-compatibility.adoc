@@ -19,7 +19,7 @@
 This page defines the compatibility policy for the published API of two modules:
 
 * `manipulation-records` — the engine types that appear in the plugin contracts (batch and
-  record views, the edit model, `ResolvedRecord`, the batch ordinal);
+  record views, the edit model, `ResolvedRecord`, `HeaderView`, the batch ordinal);
 * `manipulation-spi` — the plugin contracts, as three packages under the
   `io.github.tombentley.kroxylicious.manipulation.spi` tree:
   `io.github.tombentley.kroxylicious.manipulation.spi.record` (the record-scope contract),

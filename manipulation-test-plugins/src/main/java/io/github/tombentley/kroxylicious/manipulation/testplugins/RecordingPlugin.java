@@ -132,7 +132,7 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
                         ResolvedRecord resolved = input.resolved();
                         keySize = resolved.key() == null ? -1 : resolved.key().remaining();
                         valueSize = resolved.value() == null ? -1 : resolved.value().remaining();
-                        headerCount = resolved.headers().length;
+                        headerCount = resolved.headers().size();
                     }
                 }
                 invocations.add(new Invocation(input.original().offset(), input.batch().batchOrdinal(), shape,
