@@ -1,0 +1,73 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: PROCEDURE
+
+[#byte-oriented]
+= Writing a byte-oriented payload-scope plugin
+
+[role="_abstract"]
+Write a payload-scope plugin whose transformation is defined on bytes by reading the
+member's bytes, transforming them, and returning a new payload.
+
+.Prerequisites
+
+* The `manipulation-spi` artifact on your compile classpath.
+* A transformation that is naturally expressed on bytes, not on a parsed tree.
+
+.Procedure
+
+. Create the plugin class implementing `PayloadTransformService`. The example upper-cases
+  ASCII letters in the member:
++
+[source,java]
+----
+@Plugin(configType = Shout.Config.class)
+public final class Shout implements PayloadTransformService<Shout.Config> {
+
+    public record Config() {}
+
+    public Shout() {
+        // created by the plugin framework
+    }
+
+    @Override
+    public PayloadTransform configure(Config config, PayloadInitializationContext context) {
+        return (member, ctx) -> {
+            ByteBuffer in = member.bytes();
+            byte[] bytes = new byte[in.remaining()];
+            in.get(bytes);
+            for (int i = 0; i < bytes.length; i++) {
+                if (bytes[i] >= 'a' && bytes[i] <= 'z') {
+                    bytes[i] -= 32;  // ASCII lowercase to upper
+                }
+            }
+            return CompletableFuture.completedFuture(Payload.ofBytes(ByteBuffer.wrap(bytes)));
+        };
+    }
+}
+----
+. Register the plugin by putting its fully-qualified class name in your jar's
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`,
+  exactly as for record-scope plugins.
+. Reference the plugin from configuration only as the `via:` of an `ApplyTo` step —
+  never directly in `steps:`:
++
+[source,yaml]
+----
+steps:
+  - plugin: ApplyTo
+    config:
+      recordMember: recordValue
+      via:
+        plugin: Shout
+----
+
+.Verification
+
+Drive the transform in a unit test: `configure` with a stub
+`PayloadInitializationContext`, then invoke with a `Payload` built from known bytes and
+assert on the result. See <<testing>>.

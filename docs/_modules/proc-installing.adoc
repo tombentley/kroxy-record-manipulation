@@ -1,0 +1,98 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: PROCEDURE
+
+[#installing]
+= Installing the filter
+
+[role="_abstract"]
+Install the filter by building it from source and putting its jars — and the jars of the
+plugins you use — on the proxy's classpath, then reference it from the proxy configuration.
+
+.Prerequisites
+
+* A running Kroxylicious proxy whose configuration you control (`filterDefinitions` and
+  `virtualClusters`).
+* A JDK 21+ toolchain and Maven 3.8.8+ if you build the project yourself.
+* The set of plugins you intend to use, identified — see the table in step 2.
+
+.Procedure
+
+. Build the project from source:
++
+[source,shell]
+----
+mvn verify
+----
+. Put the following jars on the proxy's classpath (in addition to the jars the proxy
+  already ships):
++
+[cols="1,3",options="header"]
+|===
+| Jar | Provides
+
+| `manipulation-filter` | The filter plugin itself.
+| `manipulation-records`, `manipulation-spi`, `manipulation-budget` | The engine, the plugin SPIs (record scope, payload scope and the named-service contract) and the memory budget.
+| `manipulation-plugins` | `InjectHeader` and `OnError`.
+| `manipulation-format-json-jackson2` | `JsonRemoveProperties` and `JsonApplyPatch` (only if used).
+| `manipulation-schema-registry` | `SchemaRegistryEnforce`, the Confluent Schema Registry enforcement step (only if used).
+| `manipulation-framing-confluent` | The Confluent wire framing, the shared registry client the enforcement step consumes, and the shared validation helpers (only if used).
+|===
++
+The JSON plugins additionally need `com.jayway.jsonpath:json-path`,
+`com.flipkart.zjsonpatch:zjsonpatch` (and their transitive dependencies, such as
+`json-smart`) on the classpath; these are not shaded. The proxy already provides Jackson 2
+and SLF4J.
++
+The schema registry enforcement step additionally needs `org.apache.avro:avro`,
+`com.networknt:json-schema-validator` and their transitive dependencies (such as
+`commons-compress`, `itu` and `jackson-dataformat-yaml`) on the classpath.
++
+include::../_snippets/snip-kroxylicious-pin.adoc[]
++
+(Maintainers: see the link:upgrading-kroxylicious.adoc[upgrade playbook] for how the pin
+is bumped and what to check.)
+. Reference the filter from the proxy configuration's `filterDefinitions` list by plugin
+  name (the class's simple name, or its fully-qualified name), then add it to the
+  `filters` list of each virtual cluster it should apply to:
++
+[source,yaml]
+----
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      manipulations:
+        - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+          then:
+            steps:
+              - plugin: InjectHeader
+                config: { key: x-trace-id, value: "00-abc-01" }
+virtualClusters:
+  - name: my-cluster
+    target:
+      cluster: my-ref
+    filters:
+      - manipulation
+    # ...
+----
+
+.Verification
+
+. Start the proxy and confirm it comes up without a filter-configuration error. The
+  filter fails startup rather than first record — an unknown plugin name, a malformed
+  `when` clause or an illegal policy combination all abort the proxy at boot; see
+  <<startup-validation>>.
+. Produce a test record that matches a manipulation (for example, to the `orders`
+  topic with the configuration above) and consume it. The injected header (for example
+  `x-trace-id: 00-abc-01`) is present on the record as it arrives at the broker.
+. If nothing matches — or the header is missing — check `manipulation.records` and
+  `manipulation.errors` on the proxy's Prometheus endpoint to see whether the record was
+  seen and what happened to it. See <<metrics>>.
+
+.Additional resources
+* link:upgrading-kroxylicious.adoc[Upgrading Kroxylicious]

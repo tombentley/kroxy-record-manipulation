@@ -1,0 +1,33 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#inject-header]
+= InjectHeader
+
+[role="_abstract"]
+The built-in record-scope `InjectHeader` plugin stamps each matched record with a
+statically configured header.
+
+[source,yaml]
+----
+- plugin: InjectHeader
+  config:
+    key: x-trace-id          # required, non-empty
+    value: "00-abc-01"       # required, a static string, encoded as UTF-8
+    replace: last            # first | last (default) | none — what to do when a matching header exists
+    whenAbsent: addLast      # noop | addFirst | addLast (default) — what to do when none exists
+----
+
+* With no `replace`/`whenAbsent` configured, the plugin sets the header: the last existing
+  occurrence is replaced, or a new header is appended when none exists.
+* `replace: none` leaves an existing header untouched (first configured wins);
+  `whenAbsent: noop` only updates an existing header and never adds one.
+* Whether the record already carries the header is tested against the record as seen at
+  this point in the pipeline (with earlier stages' edits applied), not against the
+  record from the wire.
+* The value is encoded as UTF-8; binary header values cannot be expressed.

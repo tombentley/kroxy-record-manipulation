@@ -1,0 +1,77 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#record-scope-contract-in-brief]
+= The record-scope contract, in brief
+
+[role="_abstract"]
+The shape of the record-scope contract: when your code is called, on which thread, what
+it returns, and what it may not assume. This is a summary; the normative version,
+including the must-not-assume clauses, is the `manipulation-spi` package-info javadoc.
+
+*Lifecycle.* `configure` once at startup, on the startup thread; the configured
+transform invoked once per record; `close` at shutdown (default does nothing; after it
+returns, the transform is never invoked again). Failure in `configure` fails startup
+rather than the first record.
+
+*Threading.* Transforms are invoked on the calling flow's assembly thread, sequentially
+with respect to the other steps for the same record. Steps for different records may run
+concurrently — a bounded number at a time — so transform instances must be thread-safe.
+The returned stage may be completed on any thread. Never block the assembly thread: if
+you are slow (I/O, a registry call), do the work on your own executor and complete the
+stage when it finishes.
+
+*Outcomes.* A step returns a `StepOutcome`: `StepEdit` (the changes to make) or
+`StepFailure` (why the record could not be processed, plus where). Returning null fails
+the record. `RecordEdit.keep()` is the only identity; a null buffer in an edit *clears*
+the key or value, it does not keep it. An edit may carry `RecordEdit.drop()` — whether a
+drop is honoured is the flow's decision, never the step's; steps must not branch on flow
+or direction.
+
+*Record metadata.* `StageInput.offset()`, `timestamp()`, `sequence()` and
+`sizeInBytes()` carry the wire record's metadata: the absolute log offset and the
+timestamp exactly as carried by the message, the producer-assigned sequence number or -1
+when the batch carries none, and the full on-wire size in bytes (unreliable for legacy
+magic < 2 batches). Steps cannot change these values — they describe the record as read
+from the wire, so `resolved()` always carries the same timestamp.
+
+*Composition.* Steps before yours are visible via `StageInput.pending()`; their edits
+are composed onto yours (scalars last-writer-wins; header patches concatenate in call
+order; a later wholesale header replacement supersedes all earlier header state), or an
+incoming failure is carried through. Unless your step absorbs failures, return an
+incoming `StepFailure` unchanged. The first step that returns an edit instead of the
+incoming failure absorbs it; a record that passes every step without absorption is
+reported to the flow's terminal failure policy.
+
+*Resolved view.* `StageInput.resolved()` gives you the record with the pending outcome
+applied — the same bytes that will be written if no later step changes anything, so a
+masking step sees exactly what a signing step will sign. It throws
+`IllegalStateException` when the pending outcome is a failure or a drop; check the
+pending outcome first if you cannot handle that.
+
+*Views and buffers.* The batch view, `resolved()` and everything obtained from it —
+buffers shared with the record block, possibly zero-copy — are valid only for the
+duration of the step invocation. Do not retain them, do not mutate them, do not hand
+them to another thread.
+
+*Attribution.* A `StepFailure` carries `stepIndex` (0-based, in configured order) and
+`pluginName`. These are guarantees: later steps passing the failure through do not
+rewrite them, and the framework reports them. When your step fails, the failure you
+raise — by throwing, by completing the stage exceptionally, or by returning a
+`StepFailure` — is reported as your step's failure.
+
+*What you must not assume.* The stack and attribution wrapping applied to a failure
+across a step boundary is unspecified — never catch-and-rely on message text. The two
+cases of `TransformException` do travel intact: a `TemporaryTransformException` you
+throw is still recognised as temporary when the pipeline, `OnError`, the filters or
+`ApplyTo` inspect the failure, and any other exception type is treated as permanent.
+`pending()` is not necessarily a `StepEdit`. `resolved()` is not a total function. The
+exact bound on in-flight records is unspecified; do not build back-pressure or batching
+decisions on it. The permitted subtypes of `StepOutcome` are fixed for the lifetime of
+an SPI major version. Behaviour the javadoc does not specify is unspecified on purpose,
+and may change without notice.

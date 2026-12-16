@@ -55,6 +55,7 @@
         <module>manipulation-schema-registry</module>
         <module>manipulation-test-plugins</module>
         <module>manipulation-it</module>
+        <module>docs</module>
     </modules>
 
     <!--

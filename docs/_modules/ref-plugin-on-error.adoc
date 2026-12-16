@@ -1,0 +1,34 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#on-error]
+= OnError
+
+[role="_abstract"]
+The built-in record-scope `OnError` plugin absorbs failures reported by earlier steps in
+the pipeline.
+
+[source,yaml]
+----
+- plugin: OnError
+  config:
+    on: permanent            # permanent (the default) | any
+    substitute:
+      clearValue: true       # clearKey | clearValue | clearHeaders; at least one must be true
+----
+
+When the pending outcome for the record is a failure whose kind matches `on`, the
+configured substitution is applied instead and the failure is absorbed — later steps see
+the substituted record, not the failure. `on: permanent` absorbs only permanent failures;
+temporary failures (a registry, a key service, I/O) are left in place for the configured
+error policy to handle. Use `on: any` to absorb those too. Substituting a step that would
+otherwise fail the partition is the intended way to degrade gracefully per record, e.g.
+clearing the value of a record that cannot be parsed.
+
+Failures absorbed by an `OnError` step are visible to later steps as ordinary edits;
+failures that reach the terminal policy are logged and counted. See <<error-handling>>.

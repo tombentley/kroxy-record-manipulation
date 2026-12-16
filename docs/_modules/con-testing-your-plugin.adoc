@@ -1,0 +1,38 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#testing]
+= Testing your plugin
+
+[role="_abstract"]
+The plugin model is built to be testable without a proxy: your plugin is a plain Java
+object with a stub-able context, and the failure modes you care about are checkable in
+unit tests.
+
+*Unit tests.* Your plugin is a plain Java object. Call `configure` with a stub
+`TransformInitializationContext` / `PayloadInitializationContext` (two methods each —
+trivial to stub, or mock with your favourite library), then drive `transform` with a
+`StageInput` double. `manipulation-test-plugins` in this repository shows a working
+pattern for recording/scripted doubles. For payload-scope steps, `PayloadContext.simple()`
+gives you a stateless context with no observation, which is all a unit test needs.
+
+*Conformance.* Extend `PayloadCodecConformanceTest` for any codec — see
+<<zero-marshalling>>.
+
+*Integration.* The in-repo integration tests (`manipulation-it`) run a real proxy
+against a real in-VM Kafka cluster with a plugin jar on the classpath — the same shape
+a Proxy User deployment takes. That harness is reusable if your tests depend on the
+same testing artifacts; it is the only way to exercise the full produce/fetch paths,
+and worth it for any plugin whose correctness argument depends on byte-level wire
+behaviour.
+
+*Byte-level parity.* If your plugin edits members, it may rely on the fact that a
+record left untouched passes through byte-for-byte. Test the untouched path: a no-op
+plugin must never force a re-encode. For tree-carrying plugins, asserting the returned
+payload is reference-identical to the input when nothing changed is the cheapest way to
+pin this down.

@@ -1,0 +1,12 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+IMPORTANT: The filter consumes Kroxylicious's *internal* record model
+(`io.kroxylicious.kafka.common.record.internal.*`) and the generated message classes. There
+is no stability promise on those packages. The version of Kroxylicious the project is built
+against is pinned by the `kroxylicious.version` property (currently *0.25.1*); that pinned
+version must match the Kroxylicious deployment you run. Budget for checking this on every
+proxy upgrade.

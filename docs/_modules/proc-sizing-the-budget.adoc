@@ -1,0 +1,61 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: PROCEDURE
+
+[#sizing]
+= Sizing the memory budget
+
+[role="_abstract"]
+Start with the documented defaults, observe the budget metrics, and adjust the budget
+and its reservation factors to your traffic and your heap headroom.
+
+.Procedure
+
+. Start with the defaults. Observe the budget metrics (see <<metrics>>) and adjust:
+. If `manipulation.budget.permits_held` is pinned at the configured limit while
+  `manipulation.budget.waiters` is consistently above zero, the budget is too small
+  for your current load (or that is exactly how you want the proxy to signal the load
+  by throttling). Either raise `inflightBudgetBytes` — provided the proxy has heap
+  headroom at the cost of the rest of its working set — or narrow which topics the
+  manipulations match. Unmatched traffic is never charged, so narrowing the match is
+  the cheaper lever when only some topics need rewriting.
+. If `manipulation.budget.acquire_wait` percentiles approach the proxy's
+  deferred-stage timeout (~20 s), connections will start being closed before a
+  reservation is granted. Treat this as a capacity problem: raise the budget, add
+  proxy capacity, or reduce record sizes.
+. If `permits_held` never approaches the limit, the budget is not the constraint; no
+  tuning is needed.
+. Lower the budget when the proxy is under memory pressure and record processing is a
+  significant resident-set contributor — at the price of throttling. Do not set the
+  budget below your largest expected message; such messages are still processed, but
+  only ever on an idle pool.
+. Raise `compressionRatio` if your typical compressed→decompressed expansion exceeds
+  the configured factor (very compressible payloads expand > 5×). Under-reservation
+  does not cause incorrect processing — the decode caps are the backstop — it only
+  makes the throttle less faithful, so a message may consume more heap than its
+  reservation suggested.
+. Raise `outputToInputSizeRatio` if you recompress into a codec that expands (e.g.
+  forcing `none` on a compressed batch also decompresses it). Defaults are sensible
+  for same-codec recompression.
+. Set `decompressedBatchLimitBytes` above the largest batch you legitimately expect
+  (fetch responses can carry up to `fetch.max.bytes` per partition). Too low ⇒
+  legitimate traffic fails with `DecompressionLimitException` (fail-closed). Too
+  high ⇒ a hostile batch may allocate up to the cap before failing. Default is
+  64 MiB.
+. Set `maxRecordsPerBatch` above the largest batch by record count you legitimately
+  expect. Too low ⇒ legitimate traffic fails.
+. Confirm `windowSize` (top level, default 50) if you need to bound memory more
+  tightly or suspect the window throttles within a partition. It bounds the engine's
+  in-flight records per partition transform, not the Layer A budget; it does not
+  multiply across connections. Raise only if measurement shows the window throttling
+  within a partition; lower it to bound memory more tightly at the cost of
+  serializing within a partition.
+
+.Additional resources
+* <<resource-control-model>>
+* <<resource-control>>
+* <<metrics>>

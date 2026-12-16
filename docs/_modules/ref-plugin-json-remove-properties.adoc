@@ -1,0 +1,46 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#json-remove-properties]
+= JsonRemoveProperties
+
+[role="_abstract"]
+The built-in payload-scope `JsonRemoveProperties` step removes properties matching
+configured JSONPath expressions from each JSON payload. Suited to redaction — stripping
+CVVs, tokens or PII before a record leaves a trust boundary. Used as the `via:` of an
+`ApplyTo` step targeting the key, the value, or a header.
+
+include::../_snippets/snip-json-mapper-rails.adoc[]
+
+[source,yaml]
+----
+via:
+  plugin: JsonRemoveProperties
+  config:
+    remove:                  # required, at least one path; each must start with '$'
+      - $.card.cvv
+      - $.orders[*].token
+----
+
+* `readFeatures` / `deserializationFeatures` (optional) override the strict default
+  mapper — see the rails above.
+* Paths are compiled at startup; an invalid path (or one not starting with `$`) fails
+  startup with a message naming the entry. A path targeting the whole document (`$`) or
+  containing a negative array index or negative slice bound is rejected at startup as
+  well — such a path would silently remove nothing, which is not a redaction.
+* A path that matches nothing is a no-op — at any depth, including a path segment whose
+  shape does not fit the document. Only what matches is removed.
+* Wildcard matches are applied element by element; elements of an array that do not
+  match are left alone. Every configured path is matched against the same document
+  before anything is removed; a matched array element is removed by splicing it out —
+  indices never shift under another configured path, so removing
+  `["$.a[0]", "$.a[1]"]` removes the original first and second elements, never the third.
+  Unions (`[0,1]`) and positive slices (`[1:3]`) remove exactly the resolved slots.
+* A payload that is not JSON fails the step with a message beginning `payload is not JSON`.
+* If nothing was removed, the payload is carried through reference-identical, preserving
+  the fast path (no re-encode).

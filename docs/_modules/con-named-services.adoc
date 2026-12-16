@@ -1,0 +1,36 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#named-services]
+= Named services
+
+[role="_abstract"]
+A named service is a shared object, created once at startup from configuration, that one
+or more steps in the filter definition use — for example the schema registry client shared
+by the `SchemaRegistryEnforce` steps.
+
+Named services are configured in the filter definition's `services` block and referenced
+from plugins by name:
+
+include::../_snippets/snip-services-yaml.adoc[]
+
+* *Created once, at startup.* Each `services` entry is instantiated on the startup thread
+  before any step is configured; a service that fails to be created fails startup.
+  Services created so far are closed before startup fails.
+* *Closed at shutdown.* Each created service is closed when the filter shuts down, after
+  the configured steps have been closed.
+* *Names are unique.* Duplicate service names fail startup.
+* *Shared by reference.* Plugins resolve a service by name from the `services` block —
+  they never construct it themselves. Two manipulations that both reference `registry`
+  share one client, one cache and one lifecycle.
+* *Individual services are documented with their types.* The one named service this
+  release ships is `SchemaRegistryClientFactory`, consumed by `SchemaRegistryEnforce`; see
+  <<schema-registry-enforce>>.
+
+// Reused-in: modules/proc-writing-a-named-service.adoc (developer guide) shares the
+// services YAML example through _snippets/snip-services-yaml.adoc.

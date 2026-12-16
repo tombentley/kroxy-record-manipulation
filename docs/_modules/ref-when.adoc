@@ -1,0 +1,47 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#configuration-when]
+= `when`: which records a manipulation applies to
+
+[role="_abstract"]
+The `when` clause selects the records a manipulation applies to: a direction, an optional
+topic selection, and an optional client-subject selection. Absent selections match
+everything on that axis.
+
+[cols="1,3",options="header"]
+|===
+| Key | Meaning
+
+| `direction` | _Required._ `INTO_CLUSTER` (produce requests) or `OUT_OF_CLUSTER` (fetch and share-fetch responses).
+| `inTopic` | _Optional._ The topic half of the selection. Absent means all topics. Exactly one of `withName` (exact name), `withNameIn` (a list of names), `withNameMatching` (a regular expression matched against the whole topic name).
+| `clientSubject` | _Optional._ The client-subject half of the selection; absent means all clients, including anonymous ones. Contains `containsPrincipal` with `withType` (the fully-qualified class name of the principal implementation, e.g. `io.kroxylicious.proxy.authentication.User`) and exactly one of `withName`, `withNameIn`, `withNameMatching` (a regular expression matched against the whole principal name).
+|===
+
+[source,yaml]
+----
+when:
+  direction: INTO_CLUSTER
+  inTopic: { withNameMatching: "orders-.*" }
+  clientSubject:
+    containsPrincipal:
+      withType: io.kroxylicious.proxy.authentication.User
+      withNameMatching: "app-.*"
+----
+
+== Selection semantics
+
+* The exact-one-of rule for `inTopic` and for `clientSubject.containsPrincipal` is
+  checked when the filter starts; violations fail startup.
+* `clientSubject` never matches anonymous clients: a client with no authentication
+  configured has no principals, so no principal criterion holds.
+* Topic-id resolution (produce v13+ and fetch v13+ identify topics by id when the
+  client used a topic id): if the proxy cannot resolve the name for a topic id, the
+  topic is left untouched — the failure is counted (`manipulation.name_mapping_failures`),
+  logged, and the topic matches no manipulation. Share-fetch always identifies topics by
+  id, so resolution always applies there.

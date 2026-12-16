@@ -1,0 +1,25 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+[cols="1,3",options="header"]
+|===
+| Value | Selects
+
+| `recordKey` | The record's key.
+| `recordValue` | The record's value.
+| `headersWithKey(<name>)` | Every header with the exact name `<name>` — case-sensitive, including null-valued occurrences.
+|===
+
+Keywords are case-insensitive; the header name is everything between the parentheses,
+trimmed, and is matched exactly and case-sensitively (it must be non-empty and contain no
+parentheses). A header with a null value carries no bytes: plugins see the header as present
+for selection purposes, but there are no bytes to transform. In a `recordMembers` list,
+naming the same member twice is deduplicated silently.
+
+[source,yaml]
+----
+recordMember: headersWithKey(x-auth)   # every x-auth header on the record
+----

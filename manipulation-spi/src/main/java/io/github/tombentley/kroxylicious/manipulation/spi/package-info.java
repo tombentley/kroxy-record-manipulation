@@ -18,8 +18,8 @@
  *       {@code ServiceFactory}, through which plugins obtain shared, filter-scoped resources.</li>
  * </ul>
  *
- * <p>The covered contract is this package tree wherever it lives, not any module layout; see the project's
- * SPI-compatibility policy ({@code docs/spi-compatibility.adoc}).</p>
+ * <p>The covered contract is this package tree wherever it lives, not any module layout; see the
+ * project's SPI-compatibility policy.</p>
  *
  * <p>The proxy supplies the Kroxylicious artifacts at run time: {@code kroxylicious-api} and
  * {@code kroxylicious-identity-api} are {@code provided} dependencies of this module, and nothing here may

@@ -1,0 +1,34 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#troubleshooting]
+= Troubleshooting the filter
+
+[role="_abstract"]
+Symptoms reported by the proxy or its clients, the cause behind each, and what to do.
+
+[cols="2,2,3",options="header"]
+|===
+| Symptom | Likely cause | Resolution
+
+| Proxy fails at startup with `Unknown plugin instance for name` | The plugin's jar is missing from the classpath, or a stale jar is shadowing the one just built. | Put every required jar on the proxy's classpath (see <<installing>>); rebuild with `mvn verify` and replace stale artifacts — a stale jar produces exactly this failure, not a version hint.
+| Proxy fails at startup with an unsupported class/method error (`NoClassDefFoundError`, `NoSuchMethodError`) | The `kroxylicious.version` the filter was built against does not match the Kroxylicious deployment running it. | Match the pin to the deployment, or upgrade the proxy — see <<installing>> and link:upgrading-kroxylicious.adoc[upgrading Kroxylicious].
+| Proxy fails at startup naming a configuration key | A key is unknown, a malformed duration or byte size, an unknown enum value, or an illegal combination (e.g. `drop` with `INTO_CLUSTER`). | Configuration is fail-fast; fix the named key — see <<startup-validation>>.
+| A record that should match is untouched | `when` does not match: wrong direction, topic name mismatch, or the proxy could not resolve a topic id (fetch/produce v13+, share-fetch). | Check the `when` clause; check `manipulation.name_mapping_failures` — see <<metrics>> and <<configuration-when>>.
+| `DecompressionLimitException` or a batch rejected for size/records | A batch exceeded `decompressedBatchLimitBytes` or `maxRecordsPerBatch` — possibly a legitimate batch, possibly a hostile one. | Raise the cap if legitimate traffic needs it, or keep it and treat the records as poison — see <<resource-control>>.
+| The producing connection is closed with no response | The effective policy is `fail` (the default): the whole produce request failed and the connection is closed. | Switch `onError` to `respond` to answer every partition fail-closed with `INVALID_RECORD`/`UNKNOWN_SERVER_ERROR` instead — see <<error-handling>>.
+| Client sees `InvalidRecordException` / `UnknownServerException` | `respond` policy: permanent / temporary failure respectively. `recordErrors` is present only on produce v8+. | For permanent: the record is at fault. For temporary (e.g. registry down): retry is safe — the broker never saw the request.
+| Registry-backed records fail with `INVALID_RECORD` though the registry is healthy | The registry rejects the request itself — bad credentials, wrong base path — which surfaces as a permanent failure. | Check `basicAuthUserInfo` (plaintext in the config file) and the `url` (base path for Apicurio ccompat) — see <<schema-registry-enforce>>.
+| Expected redaction silently missing | A `passthrough` policy somewhere in the matched set discards every manipulation's edits for the record. | Remove `passthrough`; use `fail`/`respond` or `OnError` — see <<error-handling>>.
+| Records fail with `payload is not JSON` | The payload is not JSON (wrong framing, wrong format assumption) or is not valid UTF-8. | Fix the producer, or target the correct format — the step is fail-closed by design.
+| One bad schema id poisons every record referencing it | Registry-content failures are negative-cached for `negativeCacheTtl` (default 30s). | This is the cache working as designed; fix the schema or set `negativeCacheTtl: 0s` to disable.
+| `manipulation.*` metrics are absent | `management.endpoints.prometheus` is not configured on the proxy. | Configure the Prometheus export — see <<metrics>>.
+|===
+
+If none of these match, the failure text itself names the step (`stepIndex`, `plugin`)
+and the category (`permanent`/`temporary`) on the WARN log line — start there.

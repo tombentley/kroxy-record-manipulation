@@ -1,0 +1,97 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#error-handling]
+= Error handling
+
+[role="_abstract"]
+Every failure is attributable — to a step (pipeline index and plugin name travel on the
+failure), or to the engine (a decode-time cap trip, an engine failure; never attributable
+to a plugin). A failure unattributable to a step always fails the message, whatever the
+configured policies are.
+
+The `onError` policy in effect for a failure is the one configured on the manipulation
+the failing step was configured in, or the filter-wide default when the step carries
+none. `onError` is always a map with `policy` as the only discriminant; unknown keys,
+unknown policies and unknown values are rejected at startup.
+
+[cols="1,2,2",options="header"]
+|===
+| Policy | `INTO_CLUSTER` (produce requests) | `OUT_OF_CLUSTER` (fetch and share-fetch responses)
+
+| `fail` (default)
+| The whole message fails: the request is not forwarded, nothing is written back to the client, nothing partial is emitted, and the connection is closed by the proxy. If any partition of a produce request fails with `fail`, the whole request fails even if other partitions would have been answered per another policy.
+| The response is not delivered: the failed message fails, nothing is written to the client, nothing partial is emitted, and the connection is closed by the proxy. Sibling partitions are not delivered either.
+
+| `drop`
+| _Rejected at startup._ Dropping records is only supported for `OUT_OF_CLUSTER`.
+| The record is excised from the batch; the rest of the message delivers normally. The failure is logged and counted.
+
+| `respond`
+| The broker never sees the produce request (KIP-467-style short-circuit). Every partition of the request is answered with an error, fail-closed: any partition whose manipulation failed carries `INVALID_RECORD` (permanent) with one `recordErrors` entry naming the position of the offending record _within its batch_ (0-based, in wire order, plus the failure message), or `UNKNOWN_SERVER_ERROR` when the failure was a temporary failure (no `recordErrors`; the broker never saw the request and the client may retry). Partitions whose manipulation did not fail carry `INVALID_RECORD` when any failure in the request is permanent, or `UNKNOWN_SERVER_ERROR` when every failure was a temporary failure. `recordErrors` requires produce v8+; it is silently absent on earlier versions.
+| Each failed partition is rewritten in place with no records (`records=null`) and an error code: `INVALID_RECORD` for a permanent failure, `UNKNOWN_SERVER_ERROR` for a temporary failure. Sibling partitions deliver normally.
+
+| `passthrough`
+| The record is forwarded untouched; the failure is logged (WARN) and counted. Never the default.
+| The record is forwarded untouched; the failure is logged (WARN) and counted. Never the default.
+|===
+
+== Notes
+
+* The `OnError` plugin absorbs failures _before_ the terminal policy sees them (see
+  <<on-error>>); the first absorber in step order wins and the record proceeds down the
+  pipeline with the substitution applied. Failures absorbed by the terminal policy
+  (`passthrough`, `drop`) are logged and counted; failures absorbed by an `OnError` step
+  are visible to later steps as ordinary edits.
+* `passthrough` is explicit opt-in; no path silently passes a failed record through.
+* Decode-time cap trips (see <<resource-control>>) are engine failures, never
+  attributable to a step, and always behave as `fail` — even under `onError:
+  passthrough`.
+* Every failure is logged at WARN with `topic`, `partition`, `direction`, `policy`,
+  `category` (`permanent` or `temporary`), `stepIndex` and `plugin`, and counted with
+  `manipulation.errors\{policy,category,...\}` (see <<metrics>>).
+* Under `respond`, Java clients do not expose `recordErrors`; clients observe the
+  partition error codes — `InvalidRecordException` (permanent) or `UnknownServerException`
+  (temporary, retriable). Fetch-side, clients observe the partition error codes on the
+  affected partitions; sibling partitions are unaffected.
+
+WARNING: `passthrough` discards the edits of _every_ manipulation, not just the failing
+one. When several manipulations match the same topic, their steps are combined into one
+pipeline and the failure of one manipulation's step short-circuits later steps of
+_other_ manipulations too: they observe the pending failure and pass it through without
+doing their work. `passthrough` then emits the record byte-for-byte — including any
+redaction, masking or signing another manipulation would have applied. The same happens
+when the other manipulation ran earlier in the pipeline: its already accumulated edits
+are discarded wholesale. If any manipulation in a matched set is configured with
+`passthrough`, treat it as disabling transformation for the whole record, including the
+redactions of manipulations you do not own. Prefer `fail` or `respond` (the default is
+`fail`), or `OnError` for a targeted repair; do not mix `passthrough` with redacting
+manipulations on the same topic. A safer, composition-friendly error model is planned —
+see #25.
+
+== Example: degrade to a client-visible error instead of a connection drop
+
+[source,yaml]
+----
+manipulations:
+  - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+    then:
+      onError: { policy: respond }
+      steps:
+        - plugin: ApplyTo
+          config:
+            recordMember: recordValue
+            via:
+              plugin: JsonRemoveProperties
+              config: { remove: ["$.card.cvv"] }
+----
+
+A record whose value is not JSON fails this manipulation; under `respond`, the producing
+client receives a produce response with `INVALID_RECORD` for the guilty partition (and
+`INVALID_RECORD` on the other partitions of the request) instead of having its
+connection closed and receiving no response at all.

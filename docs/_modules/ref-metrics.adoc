@@ -1,0 +1,29 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#metrics]
+= Metrics
+
+[role="_abstract"]
+The filter registers meters on the micrometer global registry, which the proxy exports
+on its Prometheus management endpoint when `management.endpoints.prometheus: {}` is
+configured (names are translated to Prometheus conventions, e.g. counters acquire a
+`_total` suffix depending on the registry version).
+
+[cols="1,1,3",options="header"]
+|===
+| Name | Type | Meaning and labels
+
+| `manipulation.records` | counter | Records processed by the pipeline. Labels: `virtual_cluster`, `direction` (`INTO_CLUSTER`/`OUT_OF_CLUSTER`).
+| `manipulation.errors` | counter | Failures observed while applying manipulations. Incremented once per record absorbed by the terminal policy (`passthrough`/`drop`) and once per failed partition under `fail`/`respond`. Labels: `virtual_cluster`, `direction`, `policy` (`fail`/`drop`/`respond`/`passthrough`), `category` (`permanent`/`temporary`). A failure absorbed by an `OnError` step is not counted.
+| `manipulation.name_mapping_failures` | counter | Topic-id → topic-name resolution failures (produce v13+, fetch v13+); the affected topics are left untouched. Labels: `virtual_cluster`, `direction`.
+| `manipulation.budget.permits_held` | gauge | Bytes currently reserved from the inflight budget. May go temporarily negative while an oversized reservation (larger than the pool) is outstanding.
+| `manipulation.budget.waiters` | gauge | Acquisitions queued and waiting for capacity in the inflight budget.
+| `manipulation.budget.acquire_wait` | timer | How long acquisitions that could not be served immediately waited before being granted.
+| `manipulation.budget.releases` | counter | The number of times a permit was released to the budget.
+|===

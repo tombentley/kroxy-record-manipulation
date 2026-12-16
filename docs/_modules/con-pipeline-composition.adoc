@@ -1,0 +1,37 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#pipeline-composition]
+= How matching manipulations compose
+
+[role="_abstract"]
+When several manipulations match the same record, the filter applies all of them, in
+configured order — batch-level edits per axis last-writer-wins, record-level steps as one
+ordered pipeline.
+
+* Batch-level edits (`compressionType`, `shiftTimestampBy`) compose last-writer-wins per
+  axis: the last configured manipulation that sets an axis wins that axis for the batch.
+* Record-level steps run as one ordered pipeline: the matching manipulations' steps are
+  concatenated, in configured order, and run in that order on every matched record.
+* A manipulation with no batch edits and no steps is an all-keep manipulation: matched
+  records pass through byte-for-byte, at zero decode cost. An empty `steps` list with a
+  configured batch edit applies only the batch edit.
+* Every step always runs, even after an earlier step fails; a step that does not absorb
+  failures returns an incoming failure unchanged. Edits compose last-writer-wins for the
+  key, the value and the timestamp, and in call order for headers. See <<steps>>.
+* If the pending outcome for a record is a failure when the pipeline reaches the end, the
+  failure is reported to the flow's terminal error policy. See <<error-handling>>.
+
+Batch edits are never silently dropped: a batch that cannot be encoded with the edits
+applied (for example a legacy-format batch) fails the transform rather than dropping the
+edits.
+
+.Additional resources
+* <<configuration-then>>
+* <<steps>>
+* <<error-handling>>

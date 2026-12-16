@@ -1,0 +1,92 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: PROCEDURE
+
+[#writing-a-named-service]
+= Writing a named service
+
+[role="_abstract"]
+A named service is a shared object — a schema registry client, say — configured once in
+the filter definition's `services` block, created at startup and closed at shutdown, and
+resolved by plugins by name. This module shows how to write one.
+
+.Prerequisites
+
+* The `manipulation-spi` artifact on your compile classpath (the `spi.service` package).
+* The service's implementation dependencies on your jar's classpath as usual; the SPI
+  modules themselves are provided by the proxy.
+
+.Procedure
+
+. Create the factory class. It implements `ServiceFactory<C, S extends AutoCloseable>`,
+  where `C` is the configuration record for the service and `S` the service type, and
+  it carries `@Plugin(configType = C.class)` naming the create config's type. A public
+  no-argument constructor is required:
++
+[source,java]
+----
+@Plugin(configType = RegistryFactory.Config.class)
+public final class RegistryFactory implements ServiceFactory<RegistryFactory.Config, Registry> {
+
+    public record Config(@JsonProperty("url") String url) {}
+
+    public RegistryFactory() {
+        // created by the plugin framework
+    }
+
+    @Override
+    public Registry create(Config config) {
+        // Called once at startup, on the startup thread.
+        // Throw an unchecked exception (for example PluginConfigurationException) to
+        // fail startup rather than to run misconfigured.
+    }
+}
+----
+. Register the factory by putting its fully-qualified class name in your jar's
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
++
+[source]
+----
+com.example.manipulation.RegistryFactory
+----
+. Declare the service in the proxy configuration and refer to it by name:
++
+include::../_snippets/snip-services-yaml.adoc[]
+. Resolve the service from a plugin at configuration time — never per record —
+  with the initialization context handed to `configure`:
++
+[source,java]
+----
+Registry registry = context.serviceClient(Registry.class, "registry");
+----
+
+.Ownership and lifecycle rules
+
+* The caller of `serviceClient` does not own the returned service; its lifecycle is
+  managed by the filter. Do not close it. (By contrast, `pluginInstance` hands you
+  ownership of the returned plugin instance.)
+* `create` is called once per configured `services` entry, at startup, on the startup
+  thread; a runtime exception fails startup instead of running misconfigured. Named
+  services are created before the configured steps are configured, so a plugin's
+  `configure` may resolve its `serviceClient` immediately.
+* The created service is closed by the filter at shutdown — after the configured steps
+  (which may depend on it) have been closed, each in reverse order of creation.
+  `close()` is invoked exactly once per created service, on every shutdown path; if
+  more than one resource fails to close, the first failure is thrown with later
+  failures suppressed.
+* A service may be used concurrently by any number of plugin invocations in flight at
+  once (different records, different partitions); implementations must be thread-safe.
+  The lookup itself is cheap and must stay cheap — do not do work per record behind it.
+* Duplicate service names fail startup. A service that fails to be created fails
+  startup; services created so far are closed before startup fails.
+
+.Verification
+
+* Configure the service with a deliberately broken config (a missing `url`, say) and
+  confirm the proxy fails at startup with your message, not on the first record.
+* Drive `create` and `close` from a unit test, and exercise the consumer through a
+  managed pipeline or your stub context.

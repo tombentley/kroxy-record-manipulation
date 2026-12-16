@@ -1,0 +1,72 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#examples]
+= Complete examples
+
+[role="_abstract"]
+Complete, copyable configurations: one redacting traffic leaving the cluster while
+stamping traffic entering it, one degrading a bad record to its erased value instead of
+failing the partition.
+
+== Redact card data leaving the cluster, stamp requests entering
+
+[source,yaml]
+----
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: fail }
+      manipulations:
+        # Mask CVV in a JSON value before it leaves the cluster
+        - when: { direction: OUT_OF_CLUSTER, inTopic: { withName: card-transactions } }
+          then:
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  onAbsentMember: skip
+                  via:
+                    plugin: JsonRemoveProperties
+                    config: { remove: ["$.card.cvv"] }
+        # Stamp an ingress marker on records entering the cluster
+        - when: { direction: INTO_CLUSTER, inTopic: { withNameIn: [orders, payments] } }
+          then:
+            steps:
+              - plugin: InjectHeader
+                config: { key: x-received-by, value: "edge-proxy" }
+virtualClusters:
+  - name: my-cluster
+    target:
+      cluster: my-ref
+    filters:
+      - manipulation
+----
+
+== Clear a bad value rather than fail the partition
+
+[source,yaml]
+----
+manipulations:
+  - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+    then:
+      # default policy: fail — but the OnError step absorbs the failure first,
+      # so a non-JSON record loses its value instead of failing the partition
+      steps:
+        - plugin: ApplyTo
+          config:
+            recordMember: recordValue
+            via:
+              plugin: JsonRemoveProperties
+              config: { remove: ["$.secret"] }
+        - plugin: OnError                # a later step sees the substituted record, not the failure
+          config:
+            on: permanent
+            substitute: { clearValue: true }
+----

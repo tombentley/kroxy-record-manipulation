@@ -1,0 +1,51 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#errors]
+= Errors and failure semantics
+
+[role="_abstract"]
+When a step fails, the record fails as permanent or temporary, and what happens to the
+record next is the flow's decision — not the step's. This module explains the two
+categories and how they survive the payload-scope seam.
+
+*At startup*, failures are `PluginConfigurationException` (record scope) or any unchecked
+exception (payload scope) — both fail startup before any record is processed.
+
+*At run time*, a step fails a record by throwing, by completing its stage
+exceptionally, or by returning a `StepFailure`. Raise a `PermanentTransformException`
+for failures attributable to the record or your configuration (a malformed payload —
+retrying will not help) and a `TemporaryTransformException` for failures of something
+you depend on (a registry, a key service, I/O — retrying later may succeed). Both are
+subclasses of `TransformException`; the hierarchy is sealed and these are the only two
+permitted cases. Subclass a case if you want structure of your own — e.g.
+`class RegistryUnavailableException extends TemporaryTransformException` — the
+categorisation is preserved by the machinery. What you must not do is add a third case:
+that is a MAJOR. Whether a failure is permanent or temporary does not dictate what the
+flow does about it.
+
+*Across the payload-scope seam* the same rule applies with one refinement: what travels
+is the *categorisation*, not the type. If your payload-scope step throws (or its stage
+completes exceptionally with) a `PermanentTransformException` or a
+`TemporaryTransformException` — or a subclass of either — the calling machinery
+(`ApplyTo`) preserves the case: the record fails as that case, exactly as if the throw
+had happened at record scope. For attribution your failure is re-wrapped in a wrapper
+that names the plugin and the record member, with your failure as the cause — but the
+case is never flipped. Any other exception type is treated as permanent, exactly as at
+record scope. The specific stack and attribution wrapping are unspecified beyond the
+categorisation — never catch across the seam or rely on message text. Subclassing a
+case for structure, as with `RegistryUnavailableException` above, is recognised across
+the seam the same as at record scope.
+
+Whether a failure fails the partition, is absorbed by an `OnError` step further down the
+pipeline, or is absorbed by the terminal `onError` policy (`fail`, `drop`, `respond`,
+`passthrough`) is the flow's decision, not yours — except that returning a
+`StepFailure` unchanged is how you decline to absorb, and returning a `StepEdit`
+instead of an incoming failure is how you absorb. The full policy matrix, what the
+client observes, and how to operate it are documented in the Proxy User reference's
+error-handling section.
