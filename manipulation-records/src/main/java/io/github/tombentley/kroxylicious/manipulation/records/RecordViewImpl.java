@@ -15,12 +15,17 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
  * A {@link RecordView} backed by the upstream {@link Record}. Key and value are the record's own
- * (zero-copy) buffers.
+ * (zero-copy) buffers, canonicalised to read-only views positioned at 0; each accessor call returns a
+ * fresh independent view of the content.
  */
 final class RecordViewImpl implements RecordView {
 
     private final Record record;
     private @Nullable List<HeaderView> headers;
+    private boolean keyResolved;
+    private @Nullable ByteBuffer key;
+    private boolean valueResolved;
+    private @Nullable ByteBuffer value;
 
     RecordViewImpl(Record record) {
         this.record = record;
@@ -49,7 +54,14 @@ final class RecordViewImpl implements RecordView {
     @Override
     @Nullable
     public ByteBuffer key() {
-        return record.key();
+        if (!keyResolved) {
+            // Lazily canonicalised and cached: the content is fixed for the record. A fresh view is handed
+            // out per call; views are used for a single record's transform on one thread, and a racing
+            // double-wrap would be benign anyway.
+            key = BufferViews.canonicalOrNull(record.key());
+            keyResolved = true;
+        }
+        return BufferViews.freshOrNull(key);
     }
 
     @Override
@@ -60,7 +72,13 @@ final class RecordViewImpl implements RecordView {
     @Override
     @Nullable
     public ByteBuffer value() {
-        return record.value();
+        if (!valueResolved) {
+            // Lazily canonicalised and cached: the content is fixed for the record. A fresh view is handed
+            // out per call; see key() for the caching rationale.
+            value = BufferViews.canonicalOrNull(record.value());
+            valueResolved = true;
+        }
+        return BufferViews.freshOrNull(value);
     }
 
     @Override

@@ -19,7 +19,10 @@ import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
  *
  * <p>The buffers returned by {@link #original()} and {@link #resolved()}, the views themselves, and the headers
  * array are valid only for the duration of the step's invocation: they share memory with the record batch and
- * must not be retained, mutated or handed to another thread.</p>
+ * must not be retained, mutated or handed to another thread. Every buffer is an independent read-only view whose
+ * position and limit belong to the caller: repositioning it does not affect any other view of the same bytes —
+ * see the buffer-view contract in the {@linkplain io.github.tombentley.kroxylicious.manipulation.records}
+ * package documentation.</p>
  */
 public interface StageInput {
 

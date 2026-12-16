@@ -39,8 +39,8 @@ final class HeaderConversions {
     }
 
     /**
-     * Materialises the views as wire headers for the encoder. Copies each value — the encoder writes the
-     * bytes, it does not keep them.
+     * Materialises the views as wire headers for the encoder. Copies each value by absolute index — the
+     * views' positions and limits are irrelevant; the encoder writes the bytes, it does not keep them.
      * @param headers the header views (never null)
      * @return the wire headers
      */
@@ -51,8 +51,12 @@ final class HeaderConversions {
             ByteBuffer value = view.value();
             byte[] bytes = null;
             if (value != null) {
-                bytes = new byte[value.remaining()];
-                value.duplicate().get(bytes);
+                int start = value.position();
+                int len = value.remaining();
+                bytes = new byte[len];
+                for (int j = 0; j < len; j++) {
+                    bytes[j] = value.get(start + j);
+                }
             }
             out[i] = new RecordHeader(view.name(), bytes);
         }
