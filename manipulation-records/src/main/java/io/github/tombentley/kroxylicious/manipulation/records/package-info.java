@@ -39,6 +39,29 @@
  * MemoryRecords transformed = result.toCompletableFuture().join();        // wraps `out`'s buffer
  * }</pre>
  *
+ * <p>What a caller must know:</p>
+ * <ul>
+ *   <li>Everything derived from the wire buffer is valid only for the duration of the record's transform —
+ *       views, buffers, {@link io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord}. Do not
+ *       retain them, hand them to another thread, or use them after the transform returns.</li>
+ *   <li>A manipulation that makes no edits emits the batches <em>byte-for-byte</em>; unedited records in an
+ *       edited batch are spliced in with their original bytes. Record offsets, the producer id and epoch, the
+ *       base sequence, the transactional flag and the partition leader epoch are not editable — they survive
+ *       any edit the model permits. Control batches are copied verbatim, never decoded.</li>
+ *   <li>All-keep input yields output identical to the input; edits to legacy (magic &lt; 2) batches, and
+ *       timestamp shifts of delete-horizon batches, fail the batch rather than mis-encode it.</li>
+ *   <li>The edit model is last-writer-wins per member within a record. {@code RecordEdit.keep()} is the
+ *       identity. Where an edit does not change a record's headers, the resolved record carries the original
+ *       record's header list object; anything beyond that (e.g. identity of members) is unspecified.</li>
+ *   <li>{@link io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord} is, by contract,
+ *       exactly what the encoder writes: every later step and the wire output observe the same bytes.</li>
+ *   <li>Batches are emitted in strict wire order, and each batch atomically. At most {@code windowSize}
+ *       transforms per batch pass are in flight; the exact admission timing is unspecified.</li>
+ *   <li>Decompression is checked against a cap <em>before</em> offending bytes are materialised
+ *       ({@link io.github.tombentley.kroxylicious.manipulation.records.DecodeLimits}); exceeding the cap
+ *       fails that batch, nothing is emitted for it.</li>
+ * </ul>
+ *
  * <p><b>The buffer-view contract.</b> Every {@code ByteBuffer} the SPI hands out for reading — record keys and
  * values, header values, resolved key/value views — is an independent read-only view onto shared memory. Each
  * accessor call returns a fresh view positioned at 0; {@code position} and {@code limit} belong to the caller,

@@ -6,8 +6,13 @@
 
 /**
  * The configuration model of the manipulation filter: the YAML shape an operator configures, as records.
- * The binding rules are the proxy's config parser's semantics; validation beyond YAML binding is performed
- * when the filter starts, with failures reported as startup errors.
+ *
+ * <p>Binding comes from the proxy's configuration parser, which is strict: an unknown key anywhere in the
+ * filter's configuration fails startup. Required keys are marked with {@code @JsonProperty(required = true)};
+ * anything else defaults, and every default is documented on the record component. Beyond YAML binding,
+ * cross-field and value validation is performed when the filter starts — by the compact constructors of the
+ * records here and by the filter's initialization — with failures reported as startup errors that name the
+ * offending key.</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)

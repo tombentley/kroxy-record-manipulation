@@ -131,8 +131,9 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
      *        bound is what stops a tiny payload declaring an unbounded number of zero-byte elements. Avro's own
      *        {@code org.apache.avro.limits.*} system properties, if set, apply in addition
      */
-    public record Config(@JsonProperty String service, @JsonProperty List<RecordMemberTarget> recordMembers,
-                         @JsonProperty String onAbsentMember,
+    public record Config(@JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String service,
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable List<RecordMemberTarget> recordMembers,
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String onAbsentMember,
                          @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Integer avroMaxDecodedItems) {
 
         /** Defensive copy, so neither the caller's list nor the stored one can be mutated afterwards. */

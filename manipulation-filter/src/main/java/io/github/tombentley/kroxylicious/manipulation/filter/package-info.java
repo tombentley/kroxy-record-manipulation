@@ -12,6 +12,13 @@
  * forms; at request time, partitions whose topic and direction match are transformed and unmatched partitions
  * are forwarded untouched.</p>
  *
+ * <p>This module is internal to the project: it is not covered by the SPI-compatibility policy and may change
+ * in any release. Its operator-facing identifier is the Kroxylicious plugin type name ({@code RecordManipulation});
+ * operators reference it by implementation name in the proxy configuration, so renaming it is a deployment
+ * break even though it is not an API break. Unmatched messages are forwarded untouched and are never charged
+ * to the inflight budget; matched messages reserve an estimated permit before processing and release it on
+ * every completion path.</p>
+ *
  * <p>Packages: {@code config} carries the configuration model; {@code service} carries the plugin interface for
  * shared named services. The record-axis fold, the per-step stage input and the ApplyTo bridge (the
  * record-scope-to-payload-scope device) live in this package; the fold classes are package-private, while
