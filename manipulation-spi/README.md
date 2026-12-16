@@ -50,7 +50,7 @@ kit third-party codec developers run to prove their codec.
 | NFR-DEP-02 | `kroxylicious-api` / `kroxylicious-identity-api` `provided`; `manipulation-records` keeps the internal-model coupling and re-exposes `kroxylicious-api` at normal scope. | `pom.xml`; `docs/upgrading-kroxylicious.adoc#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `spi.payload.package-info` ("Shading") |
 
-Collaborates on: FR-PIPE-04…06 (the pipeline calls into these types), NFR-BUILD-01/02.
+Collaborates on: FR-PIPE-04…06 (the pipeline calls into these types), NFR-BUILD-01, NFR-BUILD-02.
 
 ## Threat model
 

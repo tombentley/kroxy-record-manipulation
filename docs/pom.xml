@@ -39,6 +39,15 @@
                          with an underscore (_modules/, _snippets/) are internal and skipped. -->
                     <sourceDirectory>${project.basedir}</sourceDirectory>
                     <outputDirectory>${project.build.directory}/docs/html</outputDirectory>
+                    <!-- Copy no resources: point the resource copy at an internal (_-prefixed)
+                         directory, from which resources are never copied. Without this, the
+                         plugin defaults to copying every non-AsciiDoc file under here —
+                         including its own output, which re-ingests target/ on every build. -->
+                    <resources>
+                        <resource>
+                            <directory>${project.basedir}/_snippets</directory>
+                        </resource>
+                    </resources>
                     <preserveDirectories>false</preserveDirectories>
                     <attributes>
                         <source-highlighter>coderay</source-highlighter>

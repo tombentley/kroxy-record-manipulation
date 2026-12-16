@@ -28,8 +28,9 @@ Javadoc is the contract for what each plugin does (see each class).
 
 ## Requirements
 
-This module owns no requirements; it *verifies* them. It exists so that `manipulation-it` and the unit suites can
-assert FR-ERR-01…06, FR-PIPE-03, FR-ERR-04, NFR-SAFE-01 and friends end-to-end deterministically. It must not leak
+This module owns **UC-10** — build and unit-test a plugin or codec without a proxy. The scripted, recording
+and latency-injecting plugins stand in for real deployments so `manipulation-it` and the unit suites can assert
+FR-ERR-01…06, FR-PIPE-03, FR-ERR-04, NFR-SAFE-01 and friends end-to-end deterministically. It must not leak
 into shipped behaviour: requirement coverage is only as good as the discipline to never use it outside tests.
 
 ## Threat model
