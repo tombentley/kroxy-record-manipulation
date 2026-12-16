@@ -684,10 +684,10 @@ Two hard rules follow:
   them as separate implementations over the shared parsing pipeline (see the in-repo
   format modules for the shape).
 
-Codecs and format plugins that need to move bytes for a format should be able to live in
+Codecs and format plugins that need to move bytes for a format belong in
 the flavour module alongside their codecs' tests — see `manipulation-format-json-jackson2` for a
-worked example, and expect the in-repo layout to follow the `-<format>-<flavour>` naming
-as the format modules are restructured.
+worked example: the codec and the shared mapper machinery live in the module's root package, and
+each transformation lives in its own package within the module.
 
 [#stability]
 == Stability and compatibility

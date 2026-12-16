@@ -66,10 +66,10 @@ pipeline.
 - **Jackson 2, deliberately.** Aligned with the rest of the stack (proxy, Jackson BOM); a `-jackson3` flavour
   would be a separate module and never a co-installed one.
 - **Reference implementation of the flavour convention.** `manipulation-format-<format>-<flavour>`, codec +
-  co-located manipulations in one module, everything in its own package when it grows enough to warrant one.
-  *Current layout note:* the two manipulations and the codec live in the shared root package today — the
-  decided per-transformation-package layout (see the plan's G5 decision) has not been applied to this module yet;
-  package structure may change without an API break (it isn't an API).
+  co-located manipulations in one module, each transformation in its own package within the module
+  (`removeproperties`, `applypatch`); the codec and the shared mapper machinery (`FeatureConfigurations`) stay
+  in the shared root package. Third-party format plugins may depend on this module for the
+  codec — that supported path is unaffected by the layout.
 - **Features are configuration, not code.** `FeatureConfigurations` applies operator mapper overrides on top of
   the strict defaults, validated at startup.
 - **RFC 6902 patch validated once, applied to a copy.** Startup validation is the gate; run time is strict and
