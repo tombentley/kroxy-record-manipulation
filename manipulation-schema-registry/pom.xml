@@ -31,11 +31,6 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-records</artifactId>
         </dependency>
-        <!-- The named-service contract (ServiceFactory) lives in the filter module -->
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-filter</artifactId>
-        </dependency>
         <!-- Wire framing, the registry client/cache and the shared schema failure types -->
         <dependency>
             <groupId>${project.groupId}</groupId>
@@ -93,6 +88,14 @@
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Test harness only: the fold-level batch and binding tests drive the filter in-VM. The
+             named-service contract (ServiceFactory) lives in manipulation-spi, which this module
+             already depends on; nothing here links against the filter at runtime. -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-filter</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- MockFilterContext/MockFilterContextAssert/RecordTestUtils for the fold-level batch test (the filter tests use the same harness) -->

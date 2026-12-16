@@ -32,11 +32,11 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.SubjectMatch
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.TopicName;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
-import io.github.tombentley.kroxylicious.manipulation.filter.service.ServiceFactory;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
 

@@ -5,12 +5,12 @@
  */
 
 /**
- * Plugin interfaces for named services shared by this filter's plugins.
+ * Plugin interfaces for named services shared by the Record Manipulation filter's plugins.
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)
 @DefaultAnnotation(NonNull.class)
-package io.github.tombentley.kroxylicious.manipulation.filter.service;
+package io.github.tombentley.kroxylicious.manipulation.spi.service;
 
 import edu.umd.cs.findbugs.annotations.DefaultAnnotation;
 import edu.umd.cs.findbugs.annotations.DefaultAnnotationForParameters;

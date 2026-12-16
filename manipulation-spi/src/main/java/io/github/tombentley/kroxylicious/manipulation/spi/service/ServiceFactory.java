@@ -4,13 +4,13 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.filter.service;
+package io.github.tombentley.kroxylicious.manipulation.spi.service;
 
 /**
- * Plugin interface for named services shared by this filter's plugins: objects with a startup configuration,
- * created when the filter starts and closed with it (for example a schema registry client). A service is
- * registered by implementation name in the filter's {@code services} configuration and referred to by plugins
- * through the initialization context.
+ * Plugin interface for named services shared by the Record Manipulation filter's plugins: objects with a
+ * startup configuration, created when the filter starts and closed with it (for example a schema registry
+ * client). A service is registered by implementation name in the filter's {@code services} configuration and
+ * referred to by plugins through the initialization context.
  *
  * <p>Implementations are plugins: they are annotated with {@code @Plugin} naming the
  * {@link #create(Object) create} config's type, and discovered through the plugin framework's service

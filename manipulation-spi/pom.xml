@@ -20,7 +20,7 @@
     <artifactId>manipulation-spi</artifactId>
 
     <name>Record Manipulation — Plugin SPI</name>
-    <description>The plugin SPIs: record scope (RecordTransform, RecordTransformService, StepOutcome and the fold contract) and payload scope (Payload, PayloadCodec, CodecTag, PayloadContext).</description>
+    <description>The plugin SPIs: record scope (RecordTransform, RecordTransformService, StepOutcome and the fold contract), payload scope (Payload, PayloadCodec, CodecTag, PayloadContext) and the named-service contract (ServiceFactory).</description>
 
     <properties>
         <api.compat.skip>false</api.compat.skip>

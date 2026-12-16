@@ -45,7 +45,7 @@ Then put the following jars on the proxy's classpath (in addition to the jars th
 already ships):
 
 * `manipulation-filter` — the filter plugin itself
-* `manipulation-records`, `manipulation-spi`, `manipulation-budget` — the engine, the plugin SPIs and the memory budget
+* `manipulation-records`, `manipulation-spi`, `manipulation-budget` — the engine, the plugin SPIs (record scope, payload scope and the named-service contract) and the memory budget
 * `manipulation-plugins` — `InjectHeader` and `OnError`
 * `manipulation-format-json-jackson2` — `JsonRemoveProperties` and `JsonApplyPatch` (only if used)
 * `manipulation-schema-registry` — `SchemaRegistryEnforce`, the Confluent Schema Registry

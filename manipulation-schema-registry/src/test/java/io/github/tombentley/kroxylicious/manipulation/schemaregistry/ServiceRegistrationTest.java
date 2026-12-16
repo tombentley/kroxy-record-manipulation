@@ -12,8 +12,8 @@ import java.util.stream.StreamSupport;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.filter.service.ServiceFactory;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
 
 /**
  * Verifies the jar's service registrations resolve the way the proxy's plugin registry needs them.

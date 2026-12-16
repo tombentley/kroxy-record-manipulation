@@ -14,7 +14,7 @@ import io.kroxylicious.proxy.plugin.Plugin;
  */
 @Plugin(configType = TestServiceFactory.Config.class)
 public class TestServiceFactory
-        implements io.github.tombentley.kroxylicious.manipulation.filter.service.ServiceFactory<TestServiceFactory.Config, TestServiceFactory.Service> {
+        implements io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory<TestServiceFactory.Config, TestServiceFactory.Service> {
 
     /**
      * The plugin's configuration.

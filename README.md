@@ -17,7 +17,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | Module | Description |
 |---|---|
 | `manipulation-records` | Core engine: batch/record views, edit model, byte-splicing encoder, async bounded-window driver (ported from Kroxylicious) |
-| `manipulation-spi` | Plugin SPIs: record scope (a plugin transforms whole records) and payload scope (one record member's bytes; self-contained payload package) |
+| `manipulation-spi` | Plugin SPIs: record scope (a plugin transforms whole records), payload scope (one record member's bytes; self-contained payload package) and the named-service contract (`ServiceFactory`) |
 | `manipulation-sdk` | SDK helpers for plugin authors |
 | `manipulation-budget` | Inflight byte-permit budget bounding record-processing memory |
 | `manipulation-filter` | The Kroxylicious filter plugin itself |

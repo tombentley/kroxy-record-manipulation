@@ -20,11 +20,12 @@ This page defines the compatibility policy for the published API of two modules:
 
 * `manipulation-records` — the engine types that appear in the plugin contracts (batch and
   record views, the edit model, `ResolvedRecord`, `HeaderView`, the batch ordinal);
-* `manipulation-spi` — the plugin contracts, as three packages under the
+* `manipulation-spi` — the plugin contracts, as four packages under the
   `io.github.tombentley.kroxylicious.manipulation.spi` tree:
   `io.github.tombentley.kroxylicious.manipulation.spi.record` (the record-scope contract),
-  `io.github.tombentley.kroxylicious.manipulation.spi.payload` (the payload-scope contract) and
-  `io.github.tombentley.kroxylicious.manipulation.spi.error` (the failure model both scopes share).
+  `io.github.tombentley.kroxylicious.manipulation.spi.payload` (the payload-scope contract),
+  `io.github.tombentley.kroxylicious.manipulation.spi.error` (the failure model both scopes share) and
+  `io.github.tombentley.kroxylicious.manipulation.spi.service` (the named-service contract, `ServiceFactory`).
 
 The covered contract is the *packages*, not the module layout. The payload-scope contract
 was developed as the `manipulation-payload-spi` module and merged into `manipulation-spi`
@@ -75,6 +76,10 @@ in a release.
    never implement them. The pre-release `original()` accessor was removed before `0.1.0`
    and never shipped: `resolved()` plus the metadata accessors replace it, and its removal
    is not a break of this policy.
+ * `ServiceFactory` is frozen from `0.1.0`: the named-service contract a plugin implements to back the
+   filter's `services` configuration. It moved from the internal `manipulation-filter` module to
+   `spi.service` before the first release and never shipped from `manipulation-filter`: the move is
+   not a break of this policy.
  * `PayloadContext` carries `topic()`, `partition()`, `subject()` and `headers()` as
    *default* methods from `0.1.0` — the interface stays MINOR-additive in both directions
    forever after (existing implementations keep theirs; `simple()` keeps reporting the
@@ -284,6 +289,9 @@ What you may rely on:
   and you may subclass either for your own structure.
 * `CodecTag` keeping its shape: a `Class` attribute for codec identity (compared by `==`)
   and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
+* The named-service contract — `io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
+  the interface a service jar implements to back the filter's `services` configuration; frozen as to
+  type and meaning from `0.1.0`.
 * The record context (`StageInput.topic()`/`partition()`/`subject()`, the per-record metadata
   accessors `offset()`/`timestamp()`/`sequence()`/`sizeInBytes()`, and the matching
   `PayloadContext` default methods plus `headers()` with `HeaderView`): the values are
