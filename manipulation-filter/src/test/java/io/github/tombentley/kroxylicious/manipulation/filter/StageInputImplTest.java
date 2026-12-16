@@ -132,12 +132,20 @@ class StageInputImplTest {
     }
 
     @Test
-    void batchAndOriginalAreTheViewsPassedAtConstruction() {
+    void batchIsTheViewPassedAtConstruction() {
         BatchView batch = null;
-        RecordView original = fakeRecord();
-        StageInputImpl input = new StageInputImpl(batch, original, new StepEdit(RecordEdit.keep()), TOPIC, PARTITION, SUBJECT);
+        StageInputImpl input = new StageInputImpl(batch, fakeRecord(), new StepEdit(RecordEdit.keep()), TOPIC, PARTITION, SUBJECT);
 
         assertThat(input.batch()).isSameAs(batch);
-        assertThat(input.original()).isSameAs(original);
+    }
+
+    @Test
+    void exposesTheWireRecordMetadata() {
+        StageInputImpl input = new StageInputImpl(null, fakeRecord(), new StepEdit(RecordEdit.keep()), TOPIC, PARTITION, SUBJECT);
+
+        assertThat(input.offset()).isEqualTo(7L);
+        assertThat(input.timestamp()).isEqualTo(100L);
+        assertThat(input.sequence()).isEqualTo(-1);
+        assertThat(input.sizeInBytes()).isEqualTo(1);
     }
 }

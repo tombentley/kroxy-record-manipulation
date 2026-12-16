@@ -401,13 +401,13 @@ class RecordFoldTest {
         for (int i = 0; i < 6; i++) {
             int stepIndex = i;
             six.add(step("step-" + i, input -> {
-                int current = inFlight.computeIfAbsent(input.original().offset(), k -> new AtomicInteger()).incrementAndGet();
+                int current = inFlight.computeIfAbsent(input.offset(), k -> new AtomicInteger()).incrementAndGet();
                 maxInFlight.accumulateAndGet(current, Math::max);
                 try {
                     return keep();
                 }
                 finally {
-                    inFlight.get(input.original().offset()).decrementAndGet();
+                    inFlight.get(input.offset()).decrementAndGet();
                 }
             }));
         }
@@ -522,7 +522,7 @@ class RecordFoldTest {
         // and its index across the whole partition's records
         MemoryRecords input = concat(twoRecordsAt(0L, "keep0", "keep1"), twoRecordsAt(2L, "keep2", "fail-me"));
         var failer = step("failer", in -> {
-            ByteBuffer value = in.original().value();
+            ByteBuffer value = in.resolved().value();
             byte[] bytes = new byte[value.remaining()];
             value.get(bytes);
             if ("fail-me".equals(new String(bytes, StandardCharsets.UTF_8))) {

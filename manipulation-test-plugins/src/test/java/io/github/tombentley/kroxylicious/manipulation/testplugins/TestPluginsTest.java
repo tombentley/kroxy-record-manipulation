@@ -15,7 +15,6 @@ import io.kroxylicious.identity.Subject;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
@@ -117,8 +116,8 @@ class TestPluginsTest {
     }
 
     /**
-     * A minimal {@link StageInput} for tests that never touches the views: {@code batch()}, {@code original()}
-     * and {@code resolved()} throw unsupported.
+     * A minimal {@link StageInput} for tests that never touches the views: {@code batch()}, {@code offset()},
+     * {@code timestamp()}, {@code sequence()}, {@code sizeInBytes()} and {@code resolved()} throw unsupported.
      */
     private record FakeStageInput(StepOutcome pending) implements StageInput {
 
@@ -143,7 +142,22 @@ class TestPluginsTest {
         }
 
         @Override
-        public RecordView original() {
+        public long offset() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long timestamp() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int sequence() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int sizeInBytes() {
             throw new UnsupportedOperationException();
         }
 

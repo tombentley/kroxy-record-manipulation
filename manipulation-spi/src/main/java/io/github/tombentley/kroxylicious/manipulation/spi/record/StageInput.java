@@ -13,11 +13,11 @@ import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 
 /**
- * Everything a step may know about one record as it is processed: the batch it belongs to, the record as read
- * from the wire, the outcome of the steps configured before it — and where the record is and on whose
- * behalf it is being processed.
+ * Everything a step may know about one record as it is processed: the batch it belongs to, the metadata of the
+ * record as read from the wire, the outcome of the steps configured before it — and where the record is and
+ * on whose behalf it is being processed.
  *
- * <p>The buffers returned by {@link #original()} and {@link #resolved()}, the views themselves, and the headers
+ * <p>The buffers returned by {@link #resolved()}, the views themselves, and the headers
  * array are valid only for the duration of the step's invocation: they share memory with the record batch and
  * must not be retained, mutated or handed to another thread. Every buffer is an independent read-only view whose
  * position and limit belong to the caller: repositioning it does not affect any other view of the same bytes —
@@ -60,9 +60,39 @@ public interface StageInput {
     BatchView batch();
 
     /**
-     * {@return the record exactly as read from the wire, untouched by any step (never null)}
+     * The record's absolute offset in the log, exactly as carried by the message. Reporting it lets a step
+     * correlate and attribute; a step cannot change it. In a managed pipeline this value is always known; test
+     * doubles may return any fixed value.
+     *
+     * @return the offset
      */
-    RecordView original();
+    long offset();
+
+    /**
+     * The record's timestamp, exactly as carried by the message. Steps cannot change it; the resolved record
+     * carries the same timestamp. In a managed pipeline this value is always known; test doubles may return
+     * any fixed value.
+     *
+     * @return the timestamp
+     */
+    long timestamp();
+
+    /**
+     * The record's producer-assigned sequence number, or -1 when the batch carries none (mirroring
+     * {@link RecordView#sequence()}). Steps cannot change it.
+     *
+     * @return the sequence number, or -1
+     */
+    int sequence();
+
+    /**
+     * The record's full on-wire size in bytes (length varint + body), as it appears in the message, unaffected
+     * by any step. For legacy (magic &lt; 2) records this does not describe the on-wire encoding reliably; see
+     * {@link RecordView#sizeInBytes()}.
+     *
+     * @return the on-wire size in bytes
+     */
+    int sizeInBytes();
 
     /**
      * The outcome of the steps configured before this one, folded: for the first step, a {@link StepEdit}

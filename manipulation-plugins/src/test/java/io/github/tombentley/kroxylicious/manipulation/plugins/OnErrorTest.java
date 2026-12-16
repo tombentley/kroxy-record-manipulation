@@ -186,8 +186,23 @@ class OnErrorTest {
             }
 
             @Override
-            public RecordView original() {
-                return RECORD;
+            public long offset() {
+                return RECORD.offset();
+            }
+
+            @Override
+            public long timestamp() {
+                return RECORD.timestamp();
+            }
+
+            @Override
+            public int sequence() {
+                return RECORD.sequence();
+            }
+
+            @Override
+            public int sizeInBytes() {
+                return RECORD.sizeInBytes();
             }
 
             @Override

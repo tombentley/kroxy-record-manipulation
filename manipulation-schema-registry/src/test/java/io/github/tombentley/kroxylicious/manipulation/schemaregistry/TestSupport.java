@@ -103,6 +103,7 @@ final class TestSupport {
     }
 
     static StageInput stageInput(StepOutcome pending, ResolvedRecord resolved) {
+        RecordView backing = recordView(resolved.key(), resolved.value());
         return new StageInput() {
             @Override
             public String topic() {
@@ -125,8 +126,23 @@ final class TestSupport {
             }
 
             @Override
-            public RecordView original() {
-                return recordView(resolved.key(), resolved.value());
+            public long offset() {
+                return backing.offset();
+            }
+
+            @Override
+            public long timestamp() {
+                return backing.timestamp();
+            }
+
+            @Override
+            public int sequence() {
+                return backing.sequence();
+            }
+
+            @Override
+            public int sizeInBytes() {
+                return backing.sizeInBytes();
             }
 
             @Override

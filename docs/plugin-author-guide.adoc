@@ -220,6 +220,12 @@ the key or value, it does not keep it. An edit may carry `RecordEdit.drop()` —
 drop is honoured is the flow's decision, never the step's; steps must not branch on flow
 or direction.
 
+*Record metadata.* `StageInput.offset()`, `timestamp()`, `sequence()` and `sizeInBytes()` carry the
+wire record's metadata: the absolute log offset and the timestamp exactly as carried by the message,
+the producer-assigned sequence number or -1 when the batch carries none, and the full on-wire size in
+bytes (unreliable for legacy magic < 2 batches). Steps cannot change these values — they describe the
+record as read from the wire, so `resolved()` always carries the same timestamp.
+
 *Folding.* Steps before yours are visible via `StageInput.pending()`; their edits are
 composed onto yours (scalars last-writer-wins; header patches concatenate in call order; a
 later wholesale header replacement supersedes all earlier header state), or an incoming
@@ -234,10 +240,9 @@ masking step sees exactly what a signing step will sign. It throws
 `IllegalStateException` when the pending outcome is a failure or a drop; check the pending
 outcome first if you cannot handle that.
 
-*Views and buffers.* The batch view, the wire record view, `resolved()` and everything
-obtained from them — buffers shared with the record block, possibly zero-copy — are valid
-only for the duration of the step invocation. Do not retain them, do not mutate them, do
-not hand them to another thread.
+*Views and buffers.* The batch view, `resolved()` and everything obtained from it — buffers shared
+with the record block, possibly zero-copy — are valid only for the duration of the step invocation.
+Do not retain them, do not mutate them, do not hand them to another thread.
 
 *Attribution.* A `StepFailure` carries `stepIndex` (0-based, in configured order) and
 `pluginName`. These are guarantees: later steps passing the failure through do not rewrite
@@ -270,7 +275,7 @@ step is nested in a managed pipeline and absent out-of-band:
 | `topic()` | `String topic()` — the topic name, already resolved for id-referenced topics; never null | `String topic()` — the same; null out-of-band
 | `partition()` | `int partition()` — the 0-based partition index, as carried by the message | `Integer partition()` — the same; null out-of-band (boxed so partition 0 is distinguishable from absent)
 | `subject()` | `io.kroxylicious.identity.Subject subject()` — the client on whose behalf the record is processed; never null | `io.kroxylicious.identity.Subject subject()` — the same; null out-of-band
-| `headers()` | via `resolved()` / `original()` | `List<HeaderView> headers()` — folded as of this step; empty out-of-band
+| `headers()` | via `resolved()` | `List<HeaderView> headers()` — folded as of this step; empty out-of-band
 |===
 
 Semantics that are the same on both scopes:

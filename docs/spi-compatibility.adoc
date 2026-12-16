@@ -69,6 +69,12 @@ in a release.
    `io.kroxylicious.identity.Subject`, is frozen into the contract with them: it is the
    stable kroxylicious identity model, not the deprecated `io.kroxylicious.identity.Identity`
    bridge and not the deprecated `io.kroxylicious.proxy.authentication.Subject`.
+   `StageInput` also carries the per-record metadata accessors `offset()`, `timestamp()`,
+   `sequence()` and `sizeInBytes()` from `0.1.0` — abstract methods the framework implements
+   from the wire record (the sequence number is -1 when the batch carries none); plugins
+   never implement them. The pre-release `original()` accessor was removed before `0.1.0`
+   and never shipped: `resolved()` plus the metadata accessors replace it, and its removal
+   is not a break of this policy.
  * `PayloadContext` carries `topic()`, `partition()`, `subject()` and `headers()` as
    *default* methods from `0.1.0` — the interface stays MINOR-additive in both directions
    forever after (existing implementations keep theirs; `simple()` keeps reporting the
@@ -278,7 +284,8 @@ What you may rely on:
   and you may subclass either for your own structure.
 * `CodecTag` keeping its shape: a `Class` attribute for codec identity (compared by `==`)
   and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
-* The record context (`StageInput.topic()`/`partition()`/`subject()`, and the matching
+* The record context (`StageInput.topic()`/`partition()`/`subject()`, the per-record metadata
+  accessors `offset()`/`timestamp()`/`sequence()`/`sizeInBytes()`, and the matching
   `PayloadContext` default methods plus `headers()` with `HeaderView`): the values are
   present in a managed pipeline, frozen as to type and meaning; out-of-band, the
   payload-scope accessors stay absent (null/empty) — that behaviour is frozen too.

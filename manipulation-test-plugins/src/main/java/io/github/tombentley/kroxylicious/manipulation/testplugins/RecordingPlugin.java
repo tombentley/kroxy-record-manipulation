@@ -135,7 +135,7 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
                         headerCount = resolved.headers().size();
                     }
                 }
-                invocations.add(new Invocation(input.original().offset(), input.batch().batchOrdinal(), shape,
+                invocations.add(new Invocation(input.offset(), input.batch().batchOrdinal(), shape,
                         keySize, valueSize, headerCount));
             }
             finally {

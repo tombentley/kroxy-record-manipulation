@@ -18,7 +18,6 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -131,7 +130,22 @@ class RecordTransformServiceTest {
             }
 
             @Override
-            public RecordView original() {
+            public long offset() {
+                throw new UnsupportedOperationException("not needed by this test");
+            }
+
+            @Override
+            public long timestamp() {
+                throw new UnsupportedOperationException("not needed by this test");
+            }
+
+            @Override
+            public int sequence() {
+                throw new UnsupportedOperationException("not needed by this test");
+            }
+
+            @Override
+            public int sizeInBytes() {
                 throw new UnsupportedOperationException("not needed by this test");
             }
 

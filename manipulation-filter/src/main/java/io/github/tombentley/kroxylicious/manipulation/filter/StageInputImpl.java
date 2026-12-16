@@ -65,8 +65,23 @@ final class StageInputImpl implements StageInput {
     }
 
     @Override
-    public RecordView original() {
-        return original;
+    public long offset() {
+        return original.offset();
+    }
+
+    @Override
+    public long timestamp() {
+        return original.timestamp();
+    }
+
+    @Override
+    public int sequence() {
+        return original.sequence();
+    }
+
+    @Override
+    public int sizeInBytes() {
+        return original.sizeInBytes();
     }
 
     @Override

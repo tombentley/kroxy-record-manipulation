@@ -45,7 +45,7 @@ import io.kroxylicious.testing.filter.record.RecordTestUtils;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
@@ -562,7 +562,8 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void passthroughTerminalPolicyEmitsTheRecordUntouchedEvenWithPriorSteps() {
-        // an earlier step made an edit; the terminal passthrough still emits the raw record
+        // an earlier step made an edit; the terminal passthrough still emits the raw record.
+        // the failing step only ever sees the folded bytes, so it fires on the edited value
         var editor = new ConfiguredStep("editor", new RecordTransform() {
             @Override
             public CompletionStage<StepOutcome> transform(StageInput input) {
@@ -570,7 +571,7 @@ class RecordManipulationFilterErrorTest {
                         new StepEdit(RecordEdit.value(ByteBuffer.wrap("edited".getBytes(UTF_8)))));
             }
         }, FAIL);
-        var failer = new ConfiguredStep("failer", failingOnValue("bad", false), PASSTHROUGH);
+        var failer = new ConfiguredStep("failer", failingOnValue("edited", false), PASSTHROUGH);
         var filter = filterWith(INTO_CLUSTER, List.of(editor, failer), FAIL);
         var request = produceRequest(TOPIC, "bad");
         var header = new RequestHeaderData();
@@ -615,15 +616,16 @@ class RecordManipulationFilterErrorTest {
     }
 
     /**
-     * A step that throws (synchronously) a failure of the given kind when the record's value equals
-     * {@code failingValue}; anything else it keeps. Incoming failures are passed through unchanged.
+     * A step that throws (synchronously) a failure of the given kind when the record's value, as folded as of
+     * this step (the only view a step has), equals {@code failingValue}; anything else it keeps.
+     * Incoming failures are passed through unchanged.
      */
     private static RecordTransform failingOnValue(String failingValue, boolean temporary) {
         return input -> {
             if (input.pending() instanceof StepFailure failure) {
                 return CompletableFuture.completedFuture(failure);
             }
-            String value = valueAsString(input.original());
+            String value = valueAsString(input.resolved());
             if (failingValue.equals(value)) {
                 throw temporary
                         ? new TemporaryTransformException("dependency unavailable")
@@ -656,7 +658,7 @@ class RecordManipulationFilterErrorTest {
         };
     }
 
-    private static String valueAsString(RecordView record) {
+    private static String valueAsString(ResolvedRecord record) {
         ByteBuffer value = record.value();
         if (value == null) {
             return null;
