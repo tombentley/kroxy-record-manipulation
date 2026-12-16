@@ -62,9 +62,13 @@
  *       only until the enclosing record's processing completes: never retain them, never hand them to another
  *       thread, never mutate a wire-derived buffer's content. For wire-backed payloads, buffers share memory
  *       with the record block. The record context's headers share memory with the record block the same way.</li>
- *   <li><b>Trees are shared and mutable.</b> In-place edit of the tree is the efficient fold. A tree passed
- *       to {@code context.write} is treated as owned by the payload from that point on; do not mutate it
- *       afterwards.</li>
+ *   <li><b>Trees have one owner at a time.</b> {@code read} may return the tree the payload carries rather than
+ *       a copy, and reading takes ownership of it. A step that modifies the tree must return
+ *       {@code context.write(codec, tree)}; the input payload is then <em>spent</em> — it must not be returned,
+ *       read again, or passed on. Return the input payload only if the tree was not modified. To keep an input
+ *       usable — try-or-keep, branching, a fallback when an edit may throw — snapshot it first with
+ *       {@code Payload.ofBytes(member.bytes())}, or edit a copy. A tree passed to {@code context.write} is
+ *       owned by the returned payload from that call on; do not mutate it afterwards.</li>
  *   <li><b>No format translation at the seam.</b> The contract does not map between payload formats. A codec
  *       handed bytes of an unexpected family fails with its own parse error; translation belongs in a plugin
  *       written for it.</li>

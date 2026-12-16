@@ -21,9 +21,12 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * <p>Payloads are identity-compared ({@code ==}) only. A transform whose result is reference-identical to its
  * argument is signalling "no change"; equality of content is deliberately not defined.</p>
  *
- * <p>Payload <em>content</em> is not immutable: a stage that wrote a tree may still hold a reference to it,
- * and mutating it corrupts the payload. Trees are handed out in good faith for in-place editing; a stage that
- * wants a stable input must copy what it needs.</p>
+ * <p>Payload <em>content</em> is not immutable, and trees have one owner at a time: a tree read from this
+ * payload may be the very tree this payload carries, and modifying it spends the payload. Reading takes
+ * ownership of the tree; a modified tree must be handed back with {@code context.write(codec, tree)}, after
+ * which this payload must not be returned, read again, or passed on; an unmodified one may be. Those rules are
+ * stated with the read/write contract in {@link PayloadContext}. A stage that wants a stable, reusable input
+ * must snapshot it first ({@code Payload.ofBytes(bytes())}), or edit a copy.</p>
  *
  * <p>Nothing a payload hands out — buffers from {@link #bytes()}, trees from {@link #as(PayloadCodec)} — may
  * be retained past the point where the record's processing completes, or handed to another thread. For

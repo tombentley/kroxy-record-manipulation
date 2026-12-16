@@ -421,9 +421,14 @@ Rules of the codec-using shape:
   written by a tag-compatible codec, you get that exact tree back without re-parsing;
   otherwise the payload is re-encoded once and parsed. The reuse is an optimisation, never
   a correctness assumption.
-* Edit the tree in place — the tree is shared and mutable, and in-place edit is the
-  efficient fold. Trees are valid only until the enclosing record's processing completes:
-  never retain them and never hand them to another thread.
+* One owner at a time. `context.read` may return the very tree the payload carries —
+  reading takes ownership of it. If you modify the tree, return `context.write(codec, tree)`,
+  and the input payload is then spent: do not return it, read it again, or pass it on.
+  Return the input payload only if the tree was not modified. To keep an input usable
+  (try-or-keep, branching, a fallback when an edit may throw), snapshot it first with
+  `Payload.ofBytes(member.bytes())`, or edit a copy. Trees are valid only until the
+  enclosing record's processing completes: never retain them and never hand them to another
+  thread.
 * `context.write(codec, tree)` returns a payload that carries the tree; it encodes
   nothing. Encoding happens at most once, the first time `bytes()` is called on the
   payload — typically when the record is finally written out.

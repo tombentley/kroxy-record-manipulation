@@ -34,6 +34,13 @@ public interface PayloadContext {
      * Reads the payload with the given codec. Behaves exactly as {@link Payload#as(PayloadCodec)}: the carried
      * tree is returned as-is iff the tags match and the tree type fits; otherwise the payload is re-encoded
      * with its carrying codec (at most one encode) and parsed with this one.
+     *
+     * <p>Reading takes ownership of the returned tree: {@code read} may return the very tree the payload carries.
+     * A step that modifies the tree must return {@link #write(PayloadCodec, Object)} with the modified tree, and
+     * the argument {@code payload} is then <em>spent</em> — it must not be returned, read again, or passed on.
+     * Return {@code payload} only if the tree was not modified. To keep {@code payload} usable — try-or-keep,
+     * branching, a fallback when an edit may throw — snapshot it first with
+     * {@code Payload.ofBytes(payload.bytes())}, or edit a copy.</p>
      * @param payload the member's payload (never null)
      * @param codec the codec to read with (never null)
      * @param <T> the tree type
@@ -47,7 +54,9 @@ public interface PayloadContext {
      * Creates a tree-carried payload. Nothing is encoded at this call; encoding happens at most once, when
      * {@link Payload#bytes()} is first called. The tree is not copied and is treated as owned by the returned
      * payload: do not retain a reference to it, and do not mutate it after this call returns, or the payload's
-     * bytes and all later reads of it become undefined.
+     * bytes and all later reads of it become undefined. Passing a modified tree obtained from
+     * {@link #read(Payload, PayloadCodec)} here is the correct hand-back; doing so spends the input payload
+     * the tree was read from — it must not be returned, read again, or passed on.
      * @param codec the codec that produced (and can re-encode) the tree (never null)
      * @param tree the tree (never null)
      * @param <T> the tree type
