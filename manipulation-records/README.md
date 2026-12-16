@@ -17,9 +17,10 @@ Authors copyright headers (see `CONTRIBUTING.md` and `etc/license-kroxylicious.t
 
 ## Public API
 
-**Public, frozen API** — the module's package `io.github.tombentley.kroxylicious.manipulation.records` is one of
-the two API modules covered by the SPI-compatibility policy. Binary compatibility is enforced by the `api-compat`
-japicmp profile in CI from the first release onward; evolution is additive-only within a major line. See
+**Public API, covered by the SPI-compatibility policy** — the module's package
+`io.github.tombentley.kroxylicious.manipulation.records` is one of the two API modules covered by that policy
+(see the root README's SPI stability section). Once the freezing release is cut, evolution is additive-only
+within a major line and the `api-compat` japicmp gate enforces it in CI. See
 [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) ("policy at a glance").
 
 The module depends directly on Kroxylicious's **internal** record model
@@ -32,29 +33,21 @@ use; unspecified behaviour is unspecified on purpose.
 
 ## Requirements
 
-Requirements localised from the requirements document (IDs stable; wording corrected where the source was
-imprecise — see notes). Evidence cites classes and tests in this module unless stated.
+Requirements localised from the requirements document (IDs stable). Evidence cites classes and tests in this module unless stated.
 
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
 | FR-ENG-01 | Unedited batches are copied byte-for-byte; unedited records in edited batches are spliced byte-identical; all-keep manipulations leave messages byte-identical. | `BatchEncoder`; `matchingAllKeepManipulationProducesByteEqualRecords` |
-| FR-ENG-02 | Encoding preserves offsets, producer id/epoch, base sequence, transactional flag and partition leader epoch; drop survivors keep offsets; all-dropped batches are retained empty. | `BatchEdit`; `fetchDropRemovesRecordAndPreservesSurvivorOffsets`, `droppingEveryRecordRetainsEmptyBatch` (ITs) |
+| FR-ENG-02 | Encoding preserves offsets, producer id/epoch, base sequence (carried implicitly by the batch-header copy), transactional flag and partition leader epoch; drop survivors keep offsets; all-dropped batches are retained empty. | `BatchEdit`; `fetchDropRemovesRecordAndPreservesSurvivorOffsets`, `droppingEveryRecordRetainsEmptyBatch` (ITs) |
 | FR-ENG-03 | Control batches are copied verbatim, never decoded. | `BatchTransform`; `commitTransactionControlBatchIsCopiedThroughVerbatim` |
 | FR-ENG-04 | Batches are emitted in wire order regardless of completion order. | `AsyncTransformDriver`; `emitsBatchesInOrderDespiteScrambledCompletion` (`manipulation-it` `OrderingIT`) |
 | FR-BATCH-01 | `compressionType` re-encodes as `none`/`gzip`/`snappy`/`lz4`/`zstd` (`preserve` default); `shiftTimestampBy` adds a whole-millisecond delta. | `BatchEdit`, `BatchEncoder`; `RecompressionIT` |
-| FR-PIPE-07 | At most `windowSize` transforms in flight per batch pass, one slot per record; completions are marshalled back onto the assembly executor. | `AsyncTransformDriver`, `TransformOptions`; `oneWindowSlotIsOccupiedPerRecordAndStepsNeverOverlapForTheSameRecord` |
+| FR-PIPE-07 | At most `windowSize` transforms in flight per batch pass — the bound applies per transformation pass (one driver per partition per message, `windowSize` slots each), one slot per record; completions are marshalled back onto the assembly executor. | `AsyncTransformDriver`, `TransformOptions`; `oneWindowSlotIsOccupiedPerRecordAndStepsNeverOverlapForTheSameRecord` |
 | FR-RES-03 | Decode enforces `decompressedBatchLimitBytes` (64 MiB) and `maxRecordsPerBatch` (10 000) *before* materialising offending bytes; YAML keys live under `resourceControl` (the engine receives them via `TransformOptions`/`DecodeLimits`). | `RecordStreamDecoder`, `DecodeLimits`; `recordDeclaringGiganticBodyIsRefusedBeforeAnyAllocation` |
 | NFR-PERF-03 | Views are zero-copy and valid only during one invocation; unchanged members are not re-encoded. | `BatchView`, `RecordView`, `ResolvedRecord` |
 | NFR-COMPAT-01 | This module evolves additively within a major; the `api-compat` japicmp gate breaks the build on binary incompatibility or semver violation, 0.x included. | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
 
-*Corrected wordings:* FR-PIPE-07's "per partition" is an idealisation — the bound applies per transformation
-pass (one driver per partition per message, `windowSize` slots each). FR-RES-03's key placement (`resourceControl`)
-and the two `compressionRatio`/`outputToInputSizeRatio` reservation multipliers were omitted from the source
-document; both live here. FR-ENG-02's "base sequence" is carried implicitly by the batch-header copy rather than
-field-by-field. *Rejected as written:* NFR-BUILD-02 (every package must have `package-info.java`) was false when
-surveyed and is now satisfied — see `CONTRIBUTING.md`.
-
-Collaborates on: FR-PIPE-01…06 (the engine executes the pipeline; the fold lives in `manipulation-filter`),
+Collaborates on: FR-PIPE-01…06 (the engine executes the pipeline; the record-axis pipeline lives in `manipulation-filter`),
 FR-ERR-05 (decode/engine failures surface as unattributable failures → `fail`), NFR-SAFE-01 (fail closed).
 
 ## Threat model
@@ -109,14 +102,8 @@ retain). `RecordFrames#applyAsync` takes the record editor; `TransformOptions` c
 and decode caps. Budget your reads: this module does not throttle itself — pair it with `manipulation-budget`
 (as `manipulation-filter` does) for a process-wide memory bound.
 
-## Testing
-
-`RecordFramesTest`/`BatchEncoderTest`/`RecordFramesAsyncTest`/`DecodeLimitTest` (record-level semantics),
-`RecordEditParityTest` (resolved == encoded), and `manipulation-it` (`OrderingIT`, `JsonMaskIT`, `FetchSideIT`)
-run the engine against an in-VM Kafka behind a real proxy. Run `mvn verify` in this module, or `-pl manipulation-records`.
-
 ## See also
 
-- [docs/plugin-author-guide.adoc](../docs/plugin-author-guide.adoc) — engine-visible behaviour from a plugin's seat
+- [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — engine-visible behaviour from a plugin's seat
 - `manipulation-spi` — the plugin contracts built on this engine
 - `manipulation-budget` — the byte-permit pool the filter uses with it

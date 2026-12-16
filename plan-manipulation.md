@@ -20,11 +20,11 @@ and bounded resource usage. It requires **no changes to `kroxylicious-runtime` o
 
 Deliver a production-usable Kroxylicious filter, `manipulation`, that rewrites Kafka
 records in flight — masking, header injection, recompression, record encryption
-groundwork, signing groundwork — as an ordered fold of single-purpose plugins, with:
+groundwork, signing groundwork — as an ordered pipeline of single-purpose plugins, with:
 
-- a small, deliberately layered SPI for plugin authors (L1 record scope, L2 payload
+- a small, deliberately layered SPI for plugin developers (L1 record scope, L2 payload
   scope; L0 engine is framework-internal but public Java API),
-- a config surface an operator can read in one sitting,
+- a config surface a Proxy User can read in one sitting,
 - fail-closed correctness (nothing partial, ever) with an explicit, direction-validated
   error policy,
 - a hard, observable bound on memory attributable to record processing, so
@@ -119,7 +119,7 @@ L2  manipulation-spi        (spi.payload pkg)  One record member in, one out, by
                             immutable self-describing Payload, PayloadCodec
                             (+ zero-marshalling rule). Masking, record member
                             encryption, redaction, format conversion.
-                            (Merged into `manipulation-spi` pre-0.1.0;
+                            (Merged into `manipulation-spi` pre-freeze;
                             references Subject — one kroxylicious type,
                             added in S5 — and manipulation.records.HeaderView,
                             the unified header type, in-project.)
@@ -128,9 +128,9 @@ L2  manipulation-spi        (spi.payload pkg)  One record member in, one out, by
 Principles (carried from `../kroxy-dm/plan-spi-layers.md`):
 
 1. The engine's edit model is the shared vocabulary; nothing mutates a shared record
-   in place; composition is a fold, not a type-level pipe (`RecordEdit.andThen`).
+   in place; composition is ordered application, not a type-level pipe (`RecordEdit.andThen`).
 2. Expensive setup happens once at `configure()` on the startup thread; fail fast there.
-3. SPIs are published reluctantly, frozen promptly, versioned semver from 0.1.0.
+3. SPIs are published reluctantly, frozen promptly, versioned semver from the first release.
 4. Every flexibility knob is paid for either inside a plugin (private grammar) or in a
    single named framework device (`ApplyTo`, the only cross-layer device). The framework
    grammar itself stays O(1) — no programming language in YAML.
@@ -203,7 +203,7 @@ public interface RecordTransform {
 public interface StageInput {
     BatchView batch();             // e.g. "am I in a transactional batch?"; batch ordinal
     RecordView original();         // bytes as read from the wire, untouched
-    StepOutcome pending();         // fold result so far (keep()-equivalent = StepEdit(keep()))
+    StepOutcome pending();         // pipeline result so far (keep()-equivalent = StepEdit(keep()))
     ResolvedRecord resolved();     // original + pending applied; encoder-identical resolution
 }
 
@@ -219,9 +219,9 @@ public record StepFailure(TransformException cause, int stepIndex, String plugin
         implements StepOutcome {}
 ```
 
-Semantics (contract, enforced at the fold boundary and in review):
+Semantics (contract, enforced at the pipeline boundary and in review):
 
-- **Ordering**: config order is significant. `StepEdit` folds via
+- **Ordering**: config order is significant. `StepEdit` composes via
   `edit.andThen(newEdit)` — scalar last-writer-wins (key, value, timestamp); header
   patches concatenate in call order; a later `REPLACE_ALL` supersedes earlier header
   state.
@@ -230,14 +230,14 @@ Semantics (contract, enforced at the fold boundary and in review):
   stage may absorb. First absorber wins; if none absorbs, the terminal `onError` policy
   applies (§4.4). Absorb precedence: any-position decorators see upstream failures.
 - **Drop rule**: the engine cannot see direction, so `StepOutcome` may carry
-  `RecordEdit.drop()` only in fetch-direction folds; the filter constructs folds per
+  `RecordEdit.drop()` only in fetch-direction pipelines; the filter constructs pipelines per
   direction and rejects drop-emitting stages on `INTO_CLUSTER` (fail-closed, one check
-  in the fold loop).
+  in the pipeline loop).
 - **Threading**: `configure` on the startup thread; `transform` invoked on the assembly
   executor; the returned stage may complete on any thread (the driver marshals
   completions onto the assembly executor); `StageInput` is per-record, single-threaded
-  within the fold.
-- **Window accounting**: per record across the whole fold, not per stage — a five-stage
+  within the pipeline.
+- **Window accounting**: per record across the whole pipeline, not per stage — a five-stage
   pipeline occupies one in-flight slot.
 - **Errors**: a stage throwing, or completing exceptionally, or propagating
   `StepFailure` fails the partition atomically (subject to `onError`); attribution
@@ -342,7 +342,7 @@ config:
       then:
         compressionType: zstd        # batch axis — preserve (default) | none | gzip | snappy | lz4 | zstd; wired or rejected at startup, never silently dropped
         shiftTimestampBy: 5m
-        steps:                       # record axis — ordered fold
+        steps:                       # record axis — ordered pipeline
           - plugin: InjectHeader
             config: { key: x-trace-id, value: "00-abc-01" }
           - plugin: ApplyTo
@@ -375,7 +375,7 @@ ResolvedRecord resolve(RecordView original);
 ```
 
 `ResolvedRecord` is what a signing stage sees after a masking stage: the masked value
-bytes, already in hand — no re-serialization, no re-read of the source block. The fold
+bytes, already in hand — no re-serialization, no re-read of the source block. The pipeline
 threads it (`StageInput.resolved()`). Parity between `resolve()` and the encoder is
 asserted by test (the strongest invariant in the engine: *what a plugin observes is
 byte-identical to what the proxy writes*).
@@ -384,9 +384,9 @@ byte-identical to what the proxy writes*).
 
 1. **Stage output** is `StepOutcome` only; `keep()` is the only identity; a null buffer
    means "clear the record member" (spelled `clearKey()/clearValue()` in the edit builder),
-   never "keep"; drop is fetch-only and enforced at the fold boundary.
+   never "keep"; drop is fetch-only and enforced at the pipeline boundary.
 2. **Ordering**: config order significant and documented; header `REPLACE_ALL`
-   supersedes; scalars last-writer-wins; fold cost O(stages × record).
+   supersedes; scalars last-writer-wins; pipeline cost O(stages × record).
 3. **Threading**: as in §3.2. Plugins never block the dispatch thread; plugins must be
    thread-safe (shared instances, multiple event loops); the engine marshals completions
    onto the assembly executor.
@@ -412,7 +412,7 @@ byte-identical to what the proxy writes*).
    - Validation is layered: self-contained rules in the `ErrorPolicy` compact
      constructor (whitelist, coherence); direction-dependent rules in
      `RecordManipulation.initialize` (drop × INTO_CLUSTER ⇒ reject, etc.).
-5. **Resources**: one window slot per record across the fold (all stages), W is a hard
+5. **Resources**: one window slot per record across the pipeline (all stages), W is a hard
    cap after the issue-gate fix; decode-time caps reject bombs; the global byte budget
    (P9) layers on top — plugins never see any of it.
 6. **Facts the config validator enforces at startup** (fail-fast): drop×produce
@@ -439,7 +439,7 @@ manipulation/                      parent pom (dependencyManagement, build, CI)
 ├── manipulation-sdk/              SDK helpers (Framing, SchemaFingerprints) [phase P11+]
 ├── manipulation-budget/           InflightBudget: async byte-permit pool [P9]
 ├── manipulation-filter/           the Kroxylicious filter plugin (FilterFactory):
-│                                  config, compiled manipulations, fold, ApplyTo bridge,
+│                                  config, compiled manipulations, pipeline, ApplyTo bridge,
 │                                  batch axis, onError plumbing, KIP-467 respond, metrics
 ├── manipulation-plugins/          small genuinely-useful L1 plugins:
 │                                  InjectHeader, OnError (absorber decorator)
@@ -520,7 +520,7 @@ Depends on `manipulation-records` (for `BatchView`/`RecordView`/`RecordEdit`/`Re
 `PermanentTransformException` / `TemporaryTransformException` non-sealed cases; unchecked; attribution strings), `TransformInitializationContext`
 (`serviceClient`/`pluginInstance` — mirrors the kroxylicious interface plugins already
 know), package-info contract docs (threading, thread-safety, lifecycle) that state the
-client contract only, per §3 principle 6: what a plugin author must know — plus explicit
+client contract only, per §3 principle 6: what a plugin developer must know — plus explicit
 must-not-assume clauses (e.g. exception types and wrapping are unspecified, and callers
 must not rely on them); implementation detail stays in regular comments. package-info
 carries a minimal worked example of the intended usage so the contract is discoverable
@@ -532,7 +532,7 @@ behaviour. Also landed as part of the phase: `TransformException` hierarchy seal
 `RecordEdit.resolve()`); the sealed `StepOutcome` is documented as fixed for the lifetime
 of an SPI major version; the `api-compat` japicmp profile is wired (activates on
 `-Dapi.compat.reference.version=<released>`; only the API modules opt in). CI passes the
-last released version from 0.1.0 onwards (P18). *Tests*: compile-level API tests (service loader wiring), javadoc lint;
+last released version from the first release onwards (P18). *Tests*: compile-level API tests (service loader wiring), javadoc lint;
 `japicmp` baseline established from day one so accidental API breaks fail the build.
 
 **P5 — L2 SPI module** (`manipulation-payload-spi`). *Landed* — commit `b74d72d`.
@@ -555,7 +555,7 @@ Config records (`RecordManipulationConfig` with `onError` default + `manipulatio
 `services`; `When` with `Direction`/`TopicName`/`SubjectMatch`; `Then` with batch axis
 (`compressionType`, `shiftTimestampBy`) and `steps:` list (empty allowed); `StepConfig`
 (plugin + config)); `RecordManipulation` FilterFactory (plugin registration, fail-fast
-validation: direction matrix skeleton, drop×produce rejection deferred to fold but
+validation: direction matrix skeleton, drop×produce rejection deferred to pipeline but
 validated here where statically known); `RecordManipulationFilter` implementing
 `ProduceRequestFilter`/`FetchResponseFilter`/`ShareFetchResponseFilter`; compiled
 manipulation matchers (topic/subject/direction); **robustness carried from review**:
@@ -572,27 +572,27 @@ else — one duration format across the proxy's config; ISO-8601 input is reject
 The executor is taken in `createFilter`, not
 `initialize` (the initialize-time context carries no dispatch executor — the
 investigation's call would have failed startup on a real proxy). Empty steps +
-non-empty pipeline items are rejected at startup; the fold itself is P7.
+non-empty pipeline items are rejected at startup; the pipeline itself is P7.
 *Tests* (with `kroxylicious-filter-test-support`'s `MockFilterContext`, not a vendor;
 `manipulation-test-plugins` arrives in P7):
 config bind, direction/topic/subject/predicate matching, passthrough byte-equality,
 null-records fetch partition passthrough, name-mapping failure passthrough, unsupported
 config rejected at startup, produce/fetch/share-fetch paths.
 
-**P7 — The fold: pipelines of stages** (`manipulation-filter`, `manipulation-spi`, `test-plugins`). *Landed* — commit `9e5e48f`.
-`StageInputImpl` (resolved() rebuilt on edit change), fold construction (per-record,
-config order, `StepFailure` propagation, drop-on-produce rejected at the fold boundary),
+**P7 — Pipelines of stages** (`manipulation-filter`, `manipulation-spi`, `test-plugins`). *Landed* — commit `9e5e48f`.
+`StageInputImpl` (resolved() rebuilt on edit change), pipeline construction (per-record,
+config order, `StepFailure` propagation, drop-on-produce rejected at the pipeline boundary),
 single window slot per record across stages, attribution (step index + plugin name), the
 `ApplyTo` bridge L1 plugin (`recordMember: recordKey|recordValue|headersWithKey(<name>)`, `onAbsentMember: skip|fail|clear`,
 `via:` instanceof-checked at startup, header exact-name only), `RecordEdit.value(...)`
 sugar validated, `manipulation-test-plugins` arrives here (RecordingPlugin,
 ScriptedFailurePlugin, LatencyPlugin). Failure ⇒ whole-partition fail-closed for now
 (connection closed, attribution logged + metric); `onError` policies land in P8.
-*Tests*: fold ordering, last-writer-wins, header concat, `REPLACE_ALL` supersede,
-`StepFailure` attribution (index + name), one window slot across a 6-stage fold
+*Tests*: pipeline ordering, last-writer-wins, header concat, `REPLACE_ALL` supersede,
+`StepFailure` attribution (index + name), one window slot across a 6-stage pipeline
 (instrumented plugin asserting max concurrent stages per record == 1), `ApplyTo`
 behaviours (onAbsentMember→skip/fail/clear, header exact name, one-level nesting enforced,
-wrong-layer `via` plugin rejected at startup), drop-on-produce mid-fold rejection,
+wrong-layer `via` plugin rejected at startup), drop-on-produce mid-pipeline rejection,
 batch axis + record pipeline compose (recompress + mask in one pass).
 
 **P8 — Error model end-to-end** (`manipulation-filter`, `manipulation-plugins`). *Landed* — commit `401d522`.
@@ -656,9 +656,9 @@ asserting work serializes, nothing is dropped, budget is released on failure, an
 **P10 — Useful plugin: header injection** (`manipulation-plugins`). *Landed* — commit `ab8a64e`.
 `InjectHeader` (L1): `key`, `value` (static string, or `${epochMilli}`-style single
 placeholder if wanted — keep minimal: static value only in v1), `whenAbsent`/`replace`
-option via `HeaderEdits`. Demonstrates L1 + header fold interacting with record-axis
+option via `HeaderEdits`. Demonstrates L1 + header pipeline interacting with record-axis
 stages. *Tests*: inject/replace/first/last semantics, composition with a value-step in
-one fold, ITs cover client-visible effect in P13.
+one pipeline, ITs cover client-visible effect in P13.
 
 **P11 — Useful plugins: JSON format** (`manipulation-format-json`). *Landed* — commit `9efefc8`.
 Jackson-2-backed `PayloadCodec<JsonNode>` (+ `CodecTag("json", null)` — schemaless)
@@ -733,7 +733,7 @@ single-broker in-VM KRaft by default, no docker) + `kroxylicious-integration-tes
 `org.apache.kafka:kafka_2.13` declared test-scoped (its BOM marks it `provided`, so it must
 be brought explicitly) — JUnit 5, `failsafe` bound to `verify`, so `mvn -B -ntp verify` in CI
 runs them; there is no docker dependency anywhere. Scenarios (each a class):
-`InjectHeaderIT` (produce→consume header seen by consumer; produce-path fold with a
+`InjectHeaderIT` (produce→consume header seen by consumer; produce-path pipeline with a
 value step composes), `JsonMaskIT` (produce CREDIT_CARD value masked to zeroes,
 verified by consuming), `FailClosedIT` (stage fails → connection closed / or KIP-467
 `respond` surface seen client-side with correct `recordErrors`), `FetchSideIT`
@@ -827,17 +827,17 @@ Decisions made landing the phase:
   gained a `foreign` mode; the three new tests cover ordering under scrambled completion,
   the already-complete fast path, and exceptional completion through the hop.
 
-**P16 — Operator reference** (`docs/operator-reference.adoc`, asciidoc). *Landed* — commit `3fad057`. Full config
+**P16 — Proxy User reference** (`docs/proxy-user-reference.adoc`, asciidoc). *Landed* — commit `3fad057`. Full config
 schema incl. `resourceControl` and the `onError` table; the direction × policy matrix;
 fail-closed semantics; budget sizing guidance (what to set, how to observe the budget
 metrics, when to raise or lower); linked from the README.
 
 Decisions made landing the phase:
-- The page is standalone prose: no plan references, no layer shorthand — operator-facing
+- The page is standalone prose: no plan references, no layer shorthand — Proxy User-facing
   terminology only (record-scope/payload-scope steps as configured in `steps:`/`via:`).
 - Installing section covers the jar set and the unshaded third-party deps the JSON plugins
   need (`json-path`, `zjsonpatch` and transitives), and the `kroxylicious.version` pin an
-  operator must match against their deployment.
+  Proxy User must match against their deployment.
 - The `manipulation.errors` counter's real semantics are documented precisely: once per
   record absorbed by the terminal policy (`passthrough`/`drop`), once per failed partition
   under `fail`/`respond`; `OnError`-absorbed failures are not counted (only the terminal
@@ -852,7 +852,7 @@ Decisions made landing the phase:
 - No asciidoc toolchain exists in the build; the page is validated structurally by hand
   (balanced blocks, anchors resolve) until the docs get a toolchain.
 
-**P17 — Plugin-author guide** (`docs/plugin-author-guide.adoc`, asciidoc). *Landed* — commit `5ac3e82`. The P4/P5
+**P17 — Plugin-developer guide** (`docs/plugin-developer-guide.adoc`, asciidoc). *Landed* — commit `5ac3e82`. The P4/P5
 package-info contracts made prose: record-scope and payload-scope concepts,
 lifecycle, threading, error semantics and the zero-marshalling rule; a minimal worked record-scope
 example and a minimal worked payload-scope example (both compiled against the build before landing);
@@ -864,10 +864,10 @@ Decisions made landing the phase:
   method parameter — a compile-time error). Fixed in the same phase; javadoc examples should be compiled
   when touched, not just eyeballed.
 - The guide points at the package-info javadoc as the normative contract throughout; summaries are kept
-  shallow deliberately so the contract does not fork. No plan references, no layer shorthand; operator-facing
+  shallow deliberately so the contract does not fork. No plan references, no layer shorthand; Proxy User-facing
   terminology only.
 - Covers both scopes (record-scope, payload-scope), the cross-scope bridge (`ApplyTo`), lifecycle, threading,
-  outcomes/fold, error semantics, configuration binding (strict binder, absent `config:` ⇒ null), plugin-name
+  outcomes/pipeline, error semantics, configuration binding (strict binder, absent `config:` ⇒ null), plugin-name
   resolution, packaging (services file ⇒ silent undiscovered-plugin failure mode), testing (incl. the
   `PayloadCodecConformanceTest` kit) and stability expectations — additive-only within an SPI major, nothing
   stable until the first release.
@@ -876,12 +876,12 @@ Decisions made landing the phase:
 
 **P18 — SPI compatibility policy + japicmp in CI** (`docs/spi-compatibility.adoc`,
 asciidoc). *Landed* — commit `7e1886c`. Semver policy for the API modules (`manipulation-records`,
-`manipulation-spi`, the latter covering the record- and payload-scope packages): frozen at 0.1.0 except additive;
+`manipulation-spi`, the latter covering the record- and payload-scope packages): frozen from the freezing release except additive;
 `japicmp` gates in CI against the last released version; what counts as additive; how a
 release bumps the pin. CI wiring: a job resolves the last released version (git tag; else a
 published GitHub release, resolving the version from Maven Central; no Central call at all
 when neither exists) and passes `-Dapi.compat.reference.version=…`; a no-op while no release
-exists; mandatory from 0.1.0 onwards.
+exists; mandatory from the freezing release onwards.
 
 Decisions made landing the phase:
 - The baseline is resolved dynamically, never pinned in the pom (as the phase always implied):
@@ -891,8 +891,8 @@ Decisions made landing the phase:
   never consulted (so CI is green before the first release even if Central rate-limits); only
   if a published release exists is the version resolved from the published Maven metadata for
   `manipulation-spi` on Central). There is no pin
-  to bump — cutting 0.1.0 (tag + publish) activates the gate for the next CI run by itself.
-  Resolution failure once any release exists is fatal by design ("mandatory from 0.1.0
+  to bump — cutting the freezing release (tag + publish) activates the gate for the next CI run by itself.
+  Resolution failure once any release exists is fatal by design ("mandatory from the freezing release
   onwards"), not a silent skip; only complete absence of a release yields a gate-free build.
   `fetch-depth: 0` in the job is load-bearing (tags are not fetched by default).
 - The pre-existing `breakBuildBasedOnSemanticVersioningForMajorVersionZero=true` was dead
@@ -943,7 +943,7 @@ Decisions made landing the phase:
 - The upgrade procedure explicitly forbids reflecting/casts around Kroxylicious drift and
   keeps the bump to one commit (pin + any third-party pins + testing-rail alignment together),
   with the ITs-from-the-reactor rule (`-pl manipulation-it -am`, never `~/.m2`).
-- README and the operator-reference installing section now link the page; the operator-reference
+- README and the proxy-user-reference installing section now link the page; the proxy-user-reference
   link is phrased for maintainers building from source (it is not deployment guidance).
 - As with P16–P18: no asciidoc toolchain — validated structurally by hand (anchors all resolve,
   `|===`/`----` balanced, empty line after the closing `////` per the license-check rule);
@@ -952,9 +952,9 @@ Decisions made landing the phase:
 
 **Deferred — release of 0.1.0 (not planned).** Split out of the former P14 and dropped
 from the active plan (Tom, 2026-12-10); recorded so nothing is lost: changelog, release
-checklist, fresh-clone verification, mandatory japicmp-from-0.1.0 in CI, docs publication,
+checklist, fresh-clone verification, mandatory japicmp from the freezing release in CI, docs publication,
 optional JMH benchmarks module (`manipulation-benchmarks`, scoped to splice vs re-encode),
-the Kafka version matrix for ITs. None of this is prepared now; 0.1.0 is cut when
+the Kafka version matrix for ITs. None of this is prepared now; the freezing release is cut when
 explicitly wanted.
 
 ### Phase dependency graph
@@ -967,7 +967,7 @@ P0 → P1 → P2 → P3 ─┬→ P4 ─→ P6 → P7 → P8 → P9 ─┬→ P1
 ```
 
 P1–P3 are the port (mechanical but review-heavy: byte-exactness). P6–P8 are where the
-design risk concentrates (fold semantics, KIP-467). P9 is self-contained. P10–P12 are
+design risk concentrates (pipeline semantics, KIP-467). P9 is self-contained. P10–P12 are
 small. P13 validates everything against reality. P14–P19 are the documentation and
 hardening tail; P15 is the only code change in it. The release of 0.1.0 is deferred (see
 above).
@@ -982,7 +982,7 @@ above).
   latches and bounded `await`; budget behavior asserted, never timed loosely.
 - **Contract tests**: `manipulation-test-plugins` (RecordingPlugin capturing every
   `StageInput`, ScriptedFailurePlugin, LatencyPlugin) shared by unit tests and ITs.
-- **API stability**: `japicmp` on `manipulation-spi` / `manipulation-records` from 0.1.0;
+- **API stability**: `japicmp` on `manipulation-spi` / `manipulation-records` from the freezing release;
   additive-only between minors.
 - **Coverage**: engine ≥ 90% line/branch (it's the correctness core); SPI modules
   compile+lint only; filter ≥ 85%; `manipulation-it` covers the main flows end-to-end,
@@ -1037,7 +1037,7 @@ above).
 From **`../kroxy-dm/plan-spi.md`**: `RecordEdit.andThen` + `ResolvedRecord` (§3.5/P3); window
 issues (issue-gate fix P2; `TransformOptions` javadoc P2); drop-direction rule
 (§4.1, P6/P7); pristine passthrough guarantee (§3.4, P6); "what gets deleted" list
-(§3.1 P2, §3.4, §9 below); fold shape incl. per-record window accounting (§3.2, P7);
+(§3.1 P2, §3.4, §9 below); pipeline shape incl. per-record window accounting (§3.2, P7);
 honest costs (§7). Its `BufferTransform` deprecation note is answered by deleting the
 family outright (P4/P6).
 
@@ -1068,7 +1068,7 @@ duplication → single async SPI (P2/P4); parallel Buffer/Timestamp/Headers SPI 
 (P9); no global accounting + no throttle hook → P9; `HeaderPredicate`/config validation
 gaps + `transformations` required-but-unused + `NamedTransformation` stub + `SchemaRef`/
 `SchemaRegistry` stubs + commented-out `createTransformations` → deleted (P6);
-`first-match-wins` undocumented ordering → replaced by ordered fold (P7); no metrics →
+`first-match-wins` undocumented ordering → replaced by ordered pipeline (P7); no metrics →
 `manipulation.records`/`manipulation.errors`/budget metrics (P6/P8/P9); wrong-config-field
 error message in `compileHeaderPredicate`, `DependencyKey`/`DependenciesImpl` NPEs,
 `CachingEntityResolver.UNBOUNDED`, unused `requireNoDependencies`, eager full-batch

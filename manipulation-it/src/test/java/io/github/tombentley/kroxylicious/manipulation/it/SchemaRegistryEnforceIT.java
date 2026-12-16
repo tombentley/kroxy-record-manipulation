@@ -32,6 +32,7 @@ import org.apache.kafka.common.header.internals.RecordHeader;
 import org.apache.kafka.common.serialization.Serdes;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -56,12 +57,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Two limits are pinned end to end: a mixed batch is short-circuited as a whole (the offending
  * record fails with {@code INVALID_RECORD}; sibling records in the batch fail with the batch itself;
  * nothing reaches the broker — the KIP-467 {@code recordErrors} indices are asserted in
- * {@code manipulation-schema-registry}'s fold test), and a record whose schema id arrives in a
+ * {@code manipulation-schema-registry}'s pipeline test), and a record whose schema id arrives in a
  * <em>header</em> (Confluent's header framing) is rejected — under {@code respond} with
  * {@code INVALID_RECORD}, under {@code fail} with a dropped connection — never forwarded;
  * header framing is not supported.</p>
  */
 @ExtendWith(KafkaClusterExtension.class)
+@Tag("integration")
 class SchemaRegistryEnforceIT extends BaseIT {
 
     private static final Map<String, Object> NO_RETRY_PRODUCER = Map.of(

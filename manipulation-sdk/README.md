@@ -1,6 +1,6 @@
 # manipulation-sdk
 
-SDK helpers for plugin authors — today, one shared type: the member-target grammar used to say *which* part of a
+SDK helpers for plugin developers — today, one shared type: the member-target grammar used to say *which* part of a
 record a step applies to.
 
 ## What this module does
@@ -14,7 +14,7 @@ means the same thing everywhere.
 
 **Internal to this project; not frozen.** Not covered by the SPI-compatibility policy — it may change in any
 release, including in ways that break consumers. It re-implements nothing; it is the *grammar*, not the plugins.
-It is published with the project version for in-repo consumers and for third-party plugin authors who accept the
+It is published with the project version for in-repo consumers and for third-party plugin developers who accept the
 track-the-release-notes commitment.
 
 Javadoc is the contract — see the package documentation for the full grammar.
@@ -29,11 +29,9 @@ Javadoc is the contract — see the package documentation for the full grammar.
 | FR-SR-01 | `SchemaRegistryEnforce.recordMembers` binds `List<RecordMemberTarget>` (subset of `recordKey`/`recordValue`, headers rejected at configure time). | `SchemaRegistryEnforce` (`manipulation-schema-registry`) |
 | FR-CFG-05 | Unknown keywords, empty `recordMembers`, blank/paren-laden header names and unknown keys fail at configuration time. | `RecordMemberTarget`; binding tests in `manipulation-filter` |
 
-*Corrected wordings:* none affecting this module.
-
 ## Threat model
 
-**Trusted:** the operator writing the configuration. **Untrusted:** nobody — the input here is configuration, not
+**Trusted:** the Proxy User writing the configuration. **Untrusted:** nobody — the input here is configuration, not
 network data; the worst it does is get rejected.
 
 | Threat | Mitigation |
@@ -65,13 +63,9 @@ its own restriction (e.g. the enforcer rejects `headersWithKey`) at configuratio
 bind them with `@JsonProperty` directly (no custom codec needed beyond the delegating creator already on the
 type).
 
-## Testing
-
-`RecordMemberTargetTest` (envelope table tests, round-trips, rejection cases). Run `mvn verify -pl manipulation-sdk`.
-
 ## See also
 
-- [docs/plugin-author-guide.adoc#member-targets](../docs/plugin-author-guide.adoc#member-targets) — the same
-  grammar, operator- and author-facing
-- [docs/operator-reference.adoc#member-targets](../docs/operator-reference.adoc#member-targets) — configuration reference
+- [docs/plugin-developer-guide.adoc#member-targets](../docs/plugin-developer-guide.adoc#member-targets) — the same
+  grammar, Proxy User- and developer-facing
+- [docs/proxy-user-reference.adoc#member-targets](../docs/proxy-user-reference.adoc#member-targets) — configuration reference
 - `manipulation-spi` — the plugin contracts that consume targets at run time

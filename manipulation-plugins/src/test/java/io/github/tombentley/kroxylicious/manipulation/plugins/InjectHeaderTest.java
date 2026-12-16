@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * InjectHeader: configuration validation, inject-when-absent, replace-first/last, the keep variants, and
- * composition with the edits of earlier steps in the fold (presence is tested against the fold result so
+ * composition with the edits of earlier steps in the pipeline (presence is tested against the pipeline result so
  * far, not the record as read from the wire).
  */
 class InjectHeaderTest {
@@ -250,7 +250,7 @@ class InjectHeaderTest {
     }
 
     /**
-     * Apply the plugin to the given pending outcome and resolve what the real fold would write: the plugin's
+     * Apply the plugin to the given pending outcome and resolve what the real pipeline would write: the plugin's
      * output edit composed after the pending edit, resolved over the original record.
      */
     private static ResolvedRecord fold(RecordTransform transform, StepOutcome pending, List<HeaderView> originalHeaders) {
@@ -395,7 +395,7 @@ class InjectHeaderTest {
         assertThat(headerLines(fold(transform, keepEdit(), original))).containsExactly("x-trace-id=abc");
     }
 
-    // --- composition with the pending fold result ---
+    // --- composition with the pending pipeline result ---
 
     @Test
     void presenceIsTestedAgainstEarlierStagesEdits() {

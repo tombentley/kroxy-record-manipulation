@@ -21,7 +21,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
  * Builds the {@link ObjectMapper} used to parse (and re-emit) JSON payloads, with strict defaults and optional
- * operator overrides. The strict defaults:
+ * Proxy User overrides. The strict defaults:
  *
  * <ul>
  *   <li>{@code FAIL_ON_TRAILING_TOKENS} — a document with trailing content after the root value is rejected,
@@ -33,7 +33,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *   <li>payloads must be UTF-8 — see {@code JsonCodec#read}.</li>
  * </ul>
  *
- * <p>Operators can override any of these (and the rest of the relevant Jackson features) with two maps, keyed by
+ * <p>Proxy Users can override any of these (and the rest of the relevant Jackson features) with two maps, keyed by
  * the Jackson enum constant names: {@code readFeatures} names a {@code JsonReadFeature} (e.g.
  * {@code ALLOW_JAVA_COMMENTS}); {@code deserializationFeatures} names a {@code DeserializationFeature} (e.g.
  * {@code FAIL_ON_READING_DUP_TREE_KEY: false} to cope with a peer that emits duplicate keys). An unknown name
@@ -46,7 +46,7 @@ final class FeatureConfigurations {
     }
 
     /**
-     * Builds a strict {@link ObjectMapper}, applying any operator overrides.
+     * Builds a strict {@link ObjectMapper}, applying any Proxy User overrides.
      * @param readFeatures {@code JsonReadFeature} overrides by enum-constant name, or null
      * @param deserializationFeatures {@code DeserializationFeature} overrides by enum-constant name, or null
      * @throws IllegalArgumentException if a key is not a known feature name

@@ -19,7 +19,7 @@
  *       HTTP Basic credentials and cache tuning, all validated at startup.</li>
  * </ul>
  *
- * <p>Contract notes for operators and plugin authors:</p>
+ * <p>Contract notes for Proxy Users and plugin developers:</p>
  * <ul>
  *   <li>Enforcement is by schema <em>id</em> only; the plugin does not look up subjects or topics and does not
  *       check that an id is registered for a particular subject.</li>

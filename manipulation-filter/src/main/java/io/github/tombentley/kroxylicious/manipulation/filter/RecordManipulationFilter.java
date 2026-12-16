@@ -96,7 +96,7 @@ import static org.slf4j.LoggerFactory.getLogger;
  *       the configured policies are;</li>
  *   <li>if any partition of a produce request fails with {@code fail}, the whole request fails even if other
  *       partitions would have been answered per another policy;</li>
- *   <li>record-axis steps run as an ordered fold per record; a step's record is attributed to the failing step
+ *   <li>record-axis steps run in order per record; a step's record is attributed to the failing step
  *       (pipeline index + plugin name), and every failure is logged and counted
  *       ({@code manipulation.errors{policy,category}}).</li>
  * </ul>
@@ -372,7 +372,7 @@ public final class RecordManipulationFilter implements
                     }
                     catch (RuntimeException | Error e) {
                         // the body does synchronous work before any future exists (buffer allocation, metric
-                        // registration, fold construction); losing the permit here leaks the bytes from the pool for good
+                        // registration, pipeline construction); losing the permit here leaks the bytes from the pool for good
                         permit.close();
                         throw e;
                     }
@@ -554,7 +554,7 @@ public final class RecordManipulationFilter implements
     }
 
     /**
-     * The record axis: the ordered fold of the configured steps of every matching manipulation, run inside one
+     * The record axis: the ordered pipeline of the configured steps of every matching manipulation, run inside one
      * engine editor per record (one engine window slot per record, sequential steps per record).
      */
     private RecordEditor recordTransformFor(PartitionWorkItem workItem,

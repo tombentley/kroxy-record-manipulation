@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Binds YAML the way the proxy does — through its own config parser — and asserts the shape of the resulting
- * {@link RecordManipulationConfig} and the failure modes of operator mistakes.
+ * {@link RecordManipulationConfig} and the failure modes of Proxy User mistakes.
  */
 class RecordManipulationConfigBindingTest {
 

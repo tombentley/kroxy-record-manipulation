@@ -31,8 +31,6 @@ Owns none; provides the evidence for them. The ITs pin the externally visible co
 | `InjectHeaderIT` — static header stamping | UC-2, FR-PLG-03 |
 | `RecompressionIT` — batch recompression | FR-BATCH-01, UC-4 |
 
-*Corrected wordings:* none.
-
 ## Threat model
 
 This module has no runtime surface: it is test scaffolding, excluded from the deployed classpath by convention.
@@ -63,18 +61,10 @@ build — tests are self-contained and torn down per class/suite.
 
 Run the whole suite with `mvn verify` from the repo root (ITs included), or just this module with
 `mvn verify -pl manipulation-it`, or skip with `-DskipITs`. Writing a new IT: extend `BaseIT`, use the
-`@ExtendWith(KafkaClusterExtension...)` shape (see an existing suite), configure the proxy YAML inline, and assert
-on what the *client* observes — that is the contract under test.
-
-## Testing
-
-Self-testing: the module *is* tests. `BaseIT` is the shared harness; `MockRegistry` is the fake registry; the
-suites listed above are the assertions that keep the fail-closed promises honest. Writing a new IT: extend
-`BaseIT` (a plain helper, not a JUnit base class), annotate with `@ExtendWith(KafkaClusterExtension.class)` and
-take a `KafkaCluster` parameter (see `FailClosedIT`), configure the proxy inline, and assert on what the *client*
-observes — that is the contract under test.
+`@ExtendWith(KafkaClusterExtension...)` shape (see an existing suite), tag it `@Tag("integration")`, configure the
+proxy YAML inline, and assert on what the *client* observes — that is the contract under test.
 
 ## See also
 
-- [docs/operator-reference.adoc](../docs/operator-reference.adoc) — the semantics these ITs pin
+- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the semantics these ITs pin
 - `manipulation-test-plugins` — the deterministic hooks the ITs configure

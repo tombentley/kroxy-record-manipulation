@@ -90,7 +90,7 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Test harness only: the fold-level batch and binding tests drive the filter in-VM. The
+        <!-- Test harness only: the pipeline-level batch and binding tests drive the filter in-VM. The
              named-service contract (ServiceFactory) lives in manipulation-spi, which this module
              already depends on; nothing here links against the filter at runtime. -->
         <dependency>
@@ -98,7 +98,7 @@
             <artifactId>manipulation-filter</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- MockFilterContext/MockFilterContextAssert/RecordTestUtils for the fold-level batch test (the filter tests use the same harness) -->
+        <!-- MockFilterContext/MockFilterContextAssert/RecordTestUtils for the pipeline-level batch test (the filter tests use the same harness) -->
         <dependency>
             <groupId>io.kroxylicious</groupId>
             <artifactId>kroxylicious-filter-test-support</artifactId>

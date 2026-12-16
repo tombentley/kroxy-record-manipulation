@@ -25,6 +25,20 @@ modules' `SNAPSHOT` jars from the local repository — which can be stale or eve
 (jars containing only `META-INF/maven` entries have been observed), failing later with
 confusing "Unknown plugin instance" or class-not-found errors far from the real cause.
 
+## Testing
+
+Tests are selected with JUnit 5 tags (`@Tag`) — the same `@Tag` mechanism the build uses via
+the `test.groups` / `test.excludedGroups` properties in the parent pom:
+
+- `mvn verify -Dtest.groups=integration` — run only tests tagged `integration`;
+- `mvn verify -Dtest.excludedGroups=integration` — run everything except them;
+- with both unset (the default), everything runs.
+
+The integration tests in `manipulation-it` are tagged `integration`. Unit tests are
+untagged by default; tag slow or environment-sensitive tests rather than maintaining
+module-specific run lists. There is no per-module test matrix — this section is the
+mechanism.
+
 ## Conventions
 
 - **License headers.** Every new source file needs the header from `etc/license.txt`.

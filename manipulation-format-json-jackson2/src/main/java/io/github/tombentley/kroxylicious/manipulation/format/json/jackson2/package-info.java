@@ -26,11 +26,11 @@
  *       once, when the payload is first {@code bytes()}-read.</li>
  *   <li>Parsing is strict: UTF-8 only (a single leading BOM is tolerated), no trailing content, no duplicate
  *       keys, and floating-point numbers are materialised as {@link java.math.BigDecimal} so re-encoding an
- *       edited tree does not reformat unrelated numbers. Operators can relax the mapper per step with the
+ *       edited tree does not reformat unrelated numbers. Proxy Users can relax the mapper per step with the
  *       {@code readFeatures}/{@code deserializationFeatures} override maps (validated at configuration time;
  *       see {@code FeatureConfigurations}).</li>
  *   <li>A step whose JSONPath matches nothing returns its input payload <em>reference-identical</em> — the
- *       "no change" signal the pipeline folds on.</li>
+ *       "no change" signal the pipeline composes on.</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.applypatch.JsonApplyPatch} validates the
  *       patch at configuration time (array of operation objects; the six RFC 6902 operations only; RFC 6901
  *       pointer syntax) and applies it to a copy of the document — a payload carried as a tree is never modified

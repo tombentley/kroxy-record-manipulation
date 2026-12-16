@@ -66,7 +66,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *       subclass): the categorisation is preserved, wrapped for attribution (plugin and member named, the
  *       original as cause). Any other exception type is permanent.</li>
  *   <li><b>Record context.</b> The nested step sees the topic, partition index and client subject of the record
- *       it is working on, and the headers as folded as of this step — never the raw wire headers. They are
+ *       it is working on, and the headers as accumulated as of this step — never the raw wire headers. They are
  *       built fresh for each invocation ({@code PayloadContext.topic()/partition()/subject()/headers()}).</li>
  *   <li><b>Identity.</b> A payload-scope step that returns its argument unchanged leaves the record untouched;
  *       if nothing changes, this step emits an edit equivalent to {@code RecordEdit.keep()}.</li>
@@ -212,7 +212,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
 
         /**
          * Builds the per-invocation context for the nested payload-scope step: the topic, partition index and
-         * client subject of the record being processed, plus the headers as folded as of this step (the resolved
+         * client subject of the record being processed, plus the headers as accumulated as of this step (the resolved
          * view this bridge already resolved — never the raw wire headers). The underlying read/write behaviour
          * is the stateless pass-through of {@link PayloadContext#simple()}.
          */
@@ -354,7 +354,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
 
         /**
          * The per-invocation record context handed to the nested payload-scope step: the topic, partition
-         * index and client subject of the record being processed, and the headers as folded as of this step.
+         * index and client subject of the record being processed, and the headers as accumulated as of this step.
          * Read/write delegate to the stateless pass-through of {@link PayloadContext#simple()}.
          */
         private record RecordContext(String topic, Integer partition, Subject subject,

@@ -5,7 +5,7 @@ live here, or in the module's Javadoc — never in a third place that can drift.
 
 ## What this directory does
 
-Holds the operator- and author-facing reference, plus the two policy documents that govern the published API. These
+Holds the Proxy User and plugin developer reference, plus the two policy documents that govern the published API. These
 are the documents a reader who has seen none of the planning materials uses.
 
 ## Public API
@@ -21,12 +21,10 @@ commit. Ownership:
 
 | Page | Audience | Carries |
 |---|---|---|
-| `operator-reference.adoc` | Proxy operators | Everything in `RecordManipulationConfig`: selection semantics, error handling, resource control, metrics, startup validation — and what the filter refuses to do |
-| `plugin-author-guide.adoc` | Plugin authors | The SPI contract from an author's seat: lifecycle, threading, failure semantics, the zero-marshalling rule, codec authoring, packaging |
-| `spi-compatibility.adoc` | Maintainers, plugin authors | The freeze policy for `manipulation-records` and the four `spi.*` packages; what the japicmp gate checks |
+| `proxy-user-reference.adoc` | Proxy Users | Everything in `RecordManipulationConfig`: selection semantics, error handling, resource control, metrics, startup validation — and what the filter refuses to do |
+| `plugin-developer-guide.adoc` | Plugin developers | The SPI contract from a developer's seat: lifecycle, threading, failure semantics, the zero-marshalling rule, codec development, packaging |
+| `spi-compatibility.adoc` | Maintainers, plugin developers | The freeze policy for `manipulation-records` and the four `spi.*` packages; what the japicmp gate checks |
 | `upgrading-kroxylicious.adoc` | Maintainers | How to move the `kroxylicious.version` pin safely: what drifts, what breaks, how to verify |
-
-*Corrected wordings:* none.
 
 ## Threat model
 
@@ -47,6 +45,10 @@ they are the ones that make the rest of the repository's promises actionable:
   wins and the docs page is wrong.
 - **AsciiDoc, one file per audience.** Rendering is not currently part of CI; the pages are written to read
   acceptably as source and as rendered HTML.
+- **Documentation style is the modular docs method and the IBM Style Guide.** Every page in this set must
+  conform to the [modular docs method](https://redhat-documentation.github.io/modular-docs/) and the
+  [IBM Style Guide](https://www.ibm.com/docs/en/ibm-style). The existing pages do not yet — bringing them into
+  line is planned as a separate piece of work. New pages and page edits follow the standards from now on.
 - **Requirements live close to their enforcers.** Each section names the code that enforces it (class, config key,
   metric), so drift is mechanically detectable by grep.
 
@@ -54,11 +56,6 @@ they are the ones that make the rest of the repository's promises actionable:
 
 Read the page for your audience (see the table). If you are changing behaviour, change the requirement wording in
 the module README and in this documentation set in the same change — not "later".
-
-## Testing
-
-No automated checks today — pages are reviewed by eye and against the code they cite. The discipline that keeps
-them honest is the same-change rule above; CI renders nothing (yet).
 
 ## See also
 

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -32,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * removes the cvv, then consumes to prove the broker stored (and the consumer sees) the masked record.
  */
 @ExtendWith(KafkaClusterExtension.class)
+@Tag("integration")
 class JsonMaskIT extends BaseIT {
 
     private static final String CREDIT_CARD = """

@@ -40,7 +40,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  * against the record as read from the wire. That makes this step compose correctly with an earlier stage
  * that adds or removes the same header.</p>
  *
- * <p>The injected edit rides the record's header fold like any other header edit, so later steps observe it,
+ * <p>The injected edit rides the record's header pipeline like any other header edit, so later steps observe it,
  * and a later wholesale header replacement supersedes it.</p>
  *
  * <p>Configuration:</p>

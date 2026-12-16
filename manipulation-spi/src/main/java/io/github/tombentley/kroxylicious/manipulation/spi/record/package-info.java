@@ -27,7 +27,7 @@
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure} — why the record could not be
  *       processed, with where the failure originated. Returning {@code null} fails the record. A step with
  *       nothing to do returns {@code StepEdit(RecordEdit.keep())}.</li>
- *   <li><b>Folding.</b> Steps before this one are visible via {@code StageInput.pending()}; their edits are
+ *   <li><b>Step ordering.</b> Steps before this one are visible via {@code StageInput.pending()}; their edits are
  *       composed onto this step's edit, or a failure is carried through. Unless this step absorbs failures,
  *       return an incoming {@code StepFailure} unchanged. A step may not assume it runs in any particular
  *       flow (produce, fetch) and must not infer one; whether a drop edit is permitted is decided by the

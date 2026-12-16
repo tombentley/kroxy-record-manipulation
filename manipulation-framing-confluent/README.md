@@ -29,8 +29,8 @@ container, the compilers), `registry.exception` (the failure types) and `validat
 
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
-| FR-SR-05 | Client caches compiled schemas per id without TTL (LRU-bounded, positive entries); 404s and content failures are cached for `negativeCacheTtl` (poison entries); transport failures are never cached; concurrent fetches per id coalesce onto one HTTP request. | `SchemaRegistryClient`; `SchemaRegistryClientTest#concurrentCallersForOneUncachedIdCoalesceIntoOneFetch` |
-| FR-SR-06 | JSON Schemas compile per `$schema` (drafts 4/6/7/2019-09/2020-12; absent → 2020-12; unrecognised → content failure); remote `$ref`s are never fetched. | `JsonSchemaCompiler`; `jsonSchemaWithRemoteRefNeverFetchesIt` |
+| FR-SR-05 | Client caches compiled schemas per id without TTL (LRU-bounded, positive entries); 404s and content failures are cached for `negativeCacheTtl` (poison entries); negative *and poison* entries count toward `maxCacheEntries`, and a cached in-flight `CompletableFuture` *is* the entry, so a hot broken id costs one fetch per `negativeCacheTtl`; transport failures are never cached; concurrent fetches per id coalesce onto one HTTP request. | `SchemaRegistryClient`; `SchemaRegistryClientTest#concurrentCallersForOneUncachedIdCoalesceIntoOneFetch` |
+| FR-SR-06 | JSON Schemas compile per `$schema` (drafts 4/6/7/2019-09/2020-12 — the networknt detector set, not a continuous range; absent → 2020-12; unrecognised → content failure); remote `$ref`s are never fetched. | `JsonSchemaCompiler`; `jsonSchemaWithRemoteRefNeverFetchesIt` |
 | FR-SR-07 | Additional schema types plug in as `SchemaCompiler` via `ServiceLoader`; built-ins always win their own raw type. | `SchemaCompiler`, `SchemaRegistryClient`; `JsonSchemaCompilerTest`/`AvroSchemaCompilerTest` |
 | FR-SR-03 | Content failures are permanent (`RegistryContentException`), transport failures temporary (`RegistryUnavailableException`), 404 permanent-but-own-type (`SchemaNotFoundException`); categorisation never diverges between client, validation and consumers. | `registry.exception` package; `registryOutageYieldsUnknownServerError` (`manipulation-it`) |
 | FR-SR-04 | `SchemaRegistryClientFactory` (plugin module) supplies the client as a named service; this module implements it. Base-path URLs preserved; auth is HTTP Basic only; TLS trust from JVM properties. | `SchemaRegistryClient`; factory config javadoc (`manipulation-schema-registry`) |
@@ -38,16 +38,11 @@ container, the compilers), `registry.exception` (the failure types) and `validat
 | NFR-SEC-01 | Registry-served schemas never trigger outbound requests; auth is HTTP Basic; TLS trust from JVM properties. | `JsonSchemaCompiler` (disallow-remote loader), `SchemaRegistryClientFactory` javadoc |
 | UC-3 | Registry-framed, schema-conformant enforcement (enforcer lives in `manipulation-schema-registry`). | `SchemaRegistryEnforceIT` |
 
-*Corrected wordings:* FR-SR-06's "drafts 4–2020-12" is the networknt 1.5.9 detector set, not a continuous range;
-unrecognised `$schema` is a content failure, not a silent default. FR-SR-05 additionally relies on two undocumented
-bounds the gist missed: negative *and poison* entries count toward `maxCacheEntries`, and a cached in-flight
-`CompletableFuture` *is* the entry, so a hot broken id costs one fetch per `negativeCacheTtl`.
-
 Collaborates on: FR-SR-01/02 (the enforcer consumes everything here), NFR-DEP-01.
 
 ## Threat model
 
-**Trusted:** the operator (registry URL, credentials, cache sizes). **Untrusted:** the schema registry — every
+**Trusted:** the Proxy User (registry URL, credentials, cache sizes). **Untrusted:** the schema registry — every
 response it produces is hostile until parsed — and the payload bytes flowing through. **Semi-trusted:** nothing;
 the module is a pure library with no ambient authority beyond HTTP to one configured host.
 
@@ -66,7 +61,7 @@ the module is a pure library with no ambient authority beyond HTTP to one config
 | Framed-but-huge payload carried into Avro decode | Payload must decode to exhaustion; decode-limit interactions documented; `SchemaValidation` never allocates the payload's declared giant structures — the enforcer-side `avroMaxDecodedItems` bounds declared element counts |
 
 **Not a boundary:** no integrity of the schema content beyond "this parses as this type" — a *valid* but
-attacker-chosen schema is still a valid schema. **Not a boundary:** the registry URL is operator-chosen; pointing
+attacker-chosen schema is still a valid schema. **Not a boundary:** the registry URL is Proxy User-chosen; pointing
 it at a hostile host yields failure, not compromise — the module fetches over HTTP(S) with Basic auth and parses
 strictly, and reaches no other host.
 
@@ -100,16 +95,8 @@ the proxy supplies it at runtime. Obtain a `SchemaRegistryClient` through the `S
 service (see `manipulation-schema-registry`) — do not create one per record. Compile-at-fetch is the contract:
 if the registry is unreachable, the failure is temporary by design.
 
-## Testing
-
-`ConfluentFramingTest` (golden-wire round-trip, slice semantics), `SchemaRegistryClientTest` (caching, coalescing,
-poison/negative/LRU, URL validation, `negativeCacheTtl: 0`, base-path preservation), `SchemaEntryTest`,
-`JsonSchemaCompilerTest` / `AvroSchemaCompilerTest` (dialect matrix, remote `$ref`, trailing garbage),
-`SchemaValidationTest`. Run `mvn verify -pl manipulation-framing-confluent`. No network is required — the tests
-stand up an in-process mock registry.
-
 ## See also
 
-- [docs/operator-reference.adoc](../docs/operator-reference.adoc) — the enforcer section (what operators see)
+- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the enforcer section (what Proxy Users see)
 - `manipulation-schema-registry` — the enforcer plugin and the named service factory
 - `manipulation-spi` — the failure model these exceptions subclass

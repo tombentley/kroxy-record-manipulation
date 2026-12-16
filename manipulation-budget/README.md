@@ -22,15 +22,8 @@ full acquisition/FIFO/permit semantics and is deliberately precise (it is the wh
 |---|---|---|
 | FR-RES-01 | A reservation is taken before processing and released after forwarding, on every completion path; the permit is byte-denominated and covers the estimated reservation of the work. | `InflightBudget.acquire`, `BudgetPermit.close`; `BudgetThrottleIT` (`manipulation-it`); `withBudget` in `manipulation-filter` |
 | FR-RES-02 | An exhausted pool queues acquisitions in strict FIFO; a request larger than the pool is admitted only when the pool is genuinely idle; partial grants do not exist. | `InflightBudget`; `waitersAreGrantedInFifoOrder` |
-| NFR-RES-01 | Record-processing memory is bounded by `resourceControl.inflightBudgetBytes` (default 128 MiB) by admission, never by dropping records; decode caps (`decompressedBatchLimitBytes`, `maxRecordsPerBatch`) are the decompression-bomb backstop. | `ResourceControl`, `MessageCharge` (`manipulation-filter`), `RecordStreamDecoder` (`manipulation-records`) |
+| NFR-RES-01 | Record-processing memory is bounded by `resourceControl.inflightBudgetBytes` (default 128 MiB) by admission, never by dropping records — the reservation is an *estimate* (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating), not a heap quota, and `available()` may read negative while an oversized acquisition is outstanding; waiters never time out (the proxy's ~20 s deferred-stage timeout is the enclosing design's backstop, not this module's); decode caps (`decompressedBatchLimitBytes`, `maxRecordsPerBatch`) are the decompression-bomb backstop. | `ResourceControl`, `MessageCharge` (`manipulation-filter`), `RecordStreamDecoder` (`manipulation-records`) |
 | NFR-OBS-01 | Exposes `manipulation.budget.permits_held`, `.waiters`, `.acquire_wait`, `.releases` on the Micrometer global registry (no per-tenant/per-topic tags — cardinality is bounded). | `BudgetMetrics` |
-
-*Corrected wordings:* the source requirement reads as a hard byte bound; as built, the reservation is an
-*estimate* (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating) — a reservation, not a heap
-quota, and the pool's `available()` may read negative while an oversized acquisition is outstanding. The pool has
-**no timeout on waiters**: a waiter may queue indefinitely; the proxy's ~20 s deferred-stage timeout closing the
-connection is the enclosing design's backstop, not this module's. Both corrections are deliberate and documented
-in `InflightBudget`'s javadoc.
 
 Collaborates on: FR-PIPE-07 (the window lives in the engine; the budget is the process-wide counterpart).
 
@@ -47,10 +40,10 @@ Collaborates on: FR-PIPE-07 (the window lives in the engine; the budget is the p
 | Permit leak (caller forgets close on an error path) | `BudgetPermit.close()` is idempotent and required on every path (javadoc); `manipulation-filter.withBudget` closes on success, failure and body-exception paths alike |
 | Permit double-release corrupting accounting | Idempotent close by construction (`AtomicBoolean`); double close releases nothing |
 | Unbounded metric cardinality via tags | Budget metrics carry no tags; safe to scrape per proxy instance |
-| Waiters queued forever (pool drained by leak elsewhere) | *No mitigation in this module* — waiters never time out; the proxy's deferred-stage timeout is the system-level backstop; operators alert on `acquire_wait` growth |
+| Waiters queued forever (pool drained by leak elsewhere) | *No mitigation in this module* — waiters never time out; the proxy's deferred-stage timeout is the system-level backstop; Proxy Users alert on `acquire_wait` growth |
 
 **Not a boundary:** no isolation *between tenants* — the pool is process-wide per filter definition; a flooding
-client throttles itself and its neighbours. Sizing guidance is an operator concern (`operator-reference.adoc`).
+client throttles itself and its neighbours. Sizing guidance is a Proxy User concern (`proxy-user-reference.adoc`).
 
 ## Architecture and decisions
 
@@ -73,12 +66,7 @@ Javadoc is the contract — see `InflightBudget` (acquisition, FIFO, oversized a
 try-with-resources across the forwarding of the message. If you find yourself waiting on an acquisition with a
 timeout, that timer belongs to the enclosing design (deferred-stage), not here.
 
-## Testing
-
-`InflightBudgetTest` (grant/FIFO/oversized/waiter accounting), plus `BudgetThrottleIT` in
-`manipulation-it` (end-to-end throttling through a real proxy). Run `mvn verify -pl manipulation-budget`.
-
 ## See also
 
-- [docs/operator-reference.adoc#resource-control](../docs/operator-reference.adoc#resource-control) — sizing and the operator knobs
+- [docs/proxy-user-reference.adoc#resource-control](../docs/proxy-user-reference.adoc#resource-control) — sizing and the Proxy User knobs
 - `manipulation-filter` — the caller: `MessageCharge`, `withBudget`

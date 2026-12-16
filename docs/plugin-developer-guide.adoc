@@ -4,14 +4,14 @@
   // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 ////
 
-= Record Manipulation Filter — Plugin Author Guide
+= Record Manipulation Filter — Plugin Developer Guide
 :_doc_copyright: Record Manipulation Contributors
 
-// This page is for authors of plugins for the Record Manipulation filter for Kroxylicious.
+// This page is for developers of plugins for the Record Manipulation filter for Kroxylicious.
 // It explains the plugin model, walks through a minimal record-scope plugin and a minimal
 // payload-scope plugin, and points at the normative contract. It assumes the filter is
-// deployed as an external jar on the proxy's classpath. It does not repeat the operator
-// reference — see operator-reference.adoc for configuration, deployment and failure policy.
+// deployed as an external jar on the proxy's classpath. It does not repeat the Proxy User
+// reference — see proxy-user-reference.adoc for configuration, deployment and failure policy.
 
 [#what-this-guide-is]
 == What this guide is, and is not
@@ -47,9 +47,9 @@ fields of their own. Inside a format, use the format's vocabulary: a *schema fie
 You do not need to run a proxy to develop a plugin. Everything in this guide is local
 Java: the SPI modules are ordinary libraries, and each module's contract is checkable in
 unit tests. Deployment — the proxy classpath, the filter definition, the `steps:` — is
-the operator's business, covered by the operator reference. You do need to know how the
+the Proxy User's business, covered by the Proxy User reference. You do need to know how the
 plugin is wired into configuration, because the configuration is the plugin's public
-surface: see <<configuring-the-plugin>> below, and the operator reference for the full
+surface: see <<configuring-the-plugin>> below, and the Proxy User reference for the full
 schema.
 
 [#scopes]
@@ -61,7 +61,7 @@ There are two plugin scopes, deliberately asymmetric:
 |===
 | | Record-scope step | Payload-scope step
 
-| What it sees | The whole record: its batch, its bytes as read from the wire, and the folded outcome of the steps before it | One record member of one record: its bytes (or a parsed tree of them), and the record context — topic, partition, subject, folded headers (see <<record-context>>) — no batch, no direction, and no other members' bytes
+| What it sees | The whole record: its batch, its bytes as read from the wire, and the accumulated outcome of the steps before it | One record member of one record: its bytes (or a parsed tree of them), and the record context — topic, partition, subject, accumulated headers (see <<record-context>>) — no batch, no direction, and no other members' bytes
 | What it returns | A `StepOutcome`: the edit to apply (`StepEdit`) or a failure with attribution (`StepFailure`) | The member's payload: possibly unchanged, possibly rewritten
 | Typical uses | Header injection, signing, per-record authorization, framing, record encryption, failing or (on fetch) dropping records | Masking, redaction, member-level encryption, format conversion
 | In configuration | Directly in `steps:` | Never directly; nested in an `ApplyTo` step's `via:` (directly, or as its `via:`'s plugin `Chain` to compose several)
@@ -161,7 +161,7 @@ Register the plugin by putting its fully-qualified class name in your jar's
 com.example.manipulation.StaticHeader
 ----
 
-The build then packages the jar, and the operator adds it to the proxy's classpath. The
+The build then packages the jar, and the Proxy User adds it to the proxy's classpath. The
 plugin is referenced from the filter's configuration by its name — by default the class's
 simple name (`StaticHeader`), or its fully-qualified name:
 
@@ -189,7 +189,7 @@ The pieces, and why they are shaped that way:
 * The returned `RecordTransform` is invoked once per record, sequentially per record, and
   concurrently across records. It must be thread-safe and must not keep per-record state
   on the instance; per-record state belongs in locals.
-* `input.pending()` is the folded outcome of the steps before this one. A step that does
+* `input.pending()` is the accumulated outcome of the steps before this one. A step that does
   not absorb failures returns an incoming `StepFailure` unchanged, exactly as the example
   does. `StepEdit(RecordEdit.keep())` is "nothing to do"; do not return null — a null
   outcome fails the record.
@@ -226,7 +226,7 @@ the producer-assigned sequence number or -1 when the batch carries none, and the
 bytes (unreliable for legacy magic < 2 batches). Steps cannot change these values — they describe the
 record as read from the wire, so `resolved()` always carries the same timestamp.
 
-*Folding.* Steps before yours are visible via `StageInput.pending()`; their edits are
+*Composition.* Steps before yours are visible via `StageInput.pending()`; their edits are
 composed onto yours (scalars last-writer-wins; header patches concatenate in call order; a
 later wholesale header replacement supersedes all earlier header state), or an incoming
 failure is carried through. Unless your step absorbs failures, return an incoming
@@ -253,7 +253,7 @@ reported as your step's failure.
 *What you must not assume.* The stack and attribution wrapping applied to a failure across
 a step boundary is unspecified — never catch-and-rely on message text. The two cases of
 `TransformException` do travel intact: a `TemporaryTransformException` you throw is still
-recognised as temporary when the fold, `OnError`, the filters or `ApplyTo` inspect the
+recognised as temporary when the pipeline, `OnError`, the filters or `ApplyTo` inspect the
 failure, and any other exception type is treated as permanent. `pending()` is not
 necessarily a `StepEdit`.
 `resolved()` is not a total function. The exact bound on in-flight records is
@@ -275,7 +275,7 @@ step is nested in a managed pipeline and absent out-of-band:
 | `topic()` | `String topic()` — the topic name, already resolved for id-referenced topics; never null | `String topic()` — the same; null out-of-band
 | `partition()` | `int partition()` — the 0-based partition index, as carried by the message | `Integer partition()` — the same; null out-of-band (boxed so partition 0 is distinguishable from absent)
 | `subject()` | `io.kroxylicious.identity.Subject subject()` — the client on whose behalf the record is processed; never null | `io.kroxylicious.identity.Subject subject()` — the same; null out-of-band
-| `headers()` | via `resolved()` | `List<HeaderView> headers()` — folded as of this step; empty out-of-band
+| `headers()` | via `resolved()` | `List<HeaderView> headers()` — accumulated as of this step; empty out-of-band
 |===
 
 Semantics that are the same on both scopes:
@@ -286,8 +286,8 @@ Semantics that are the same on both scopes:
   the non-deprecated record; `principals()` and the `uniquePrincipalOfType`/
   `allPrincipalsOfType` helpers come with it. It is the one type in the payload-scope
   contract that lives outside this project.
-* *Folded-as-of-this-step headers.* At payload scope, `headers()` presents the headers
-  as folded as of the position of the step that nested the payload step — the same view
+* *Headers as accumulated as of this step.* At payload scope, `headers()` presents the headers
+  as accumulated as of the position of the step that nested the payload step — the same view
   `resolved()` presents at record scope: edits from steps before it are visible (including
   headers added by an earlier `InjectHeader`-style step), edits from steps after it are
   not. You never see the raw wire headers unless no earlier step touched them.
@@ -341,7 +341,7 @@ pipeline, or is absorbed by the terminal `onError` policy (`fail`, `drop`, `resp
 `passthrough`) is the flow's decision, not yours — except that returning a `StepFailure`
 unchanged is how you decline to absorb, and returning a `StepEdit` instead of an incoming
 failure is how you absorb. The full policy matrix, what the client observes, and how to
-operate it are documented in the operator reference's error-handling section.
+operate it are documented in the Proxy User reference's error-handling section.
 
 [#first-payload-scope]
 == Your first payload-scope plugin
@@ -449,7 +449,7 @@ validation, and no-op-preserves-bytes behaviour).
 [#chain-links]
 === Writing a link of a Chain
 
-A `Chain` (see the operator reference) applies an ordered sequence of payload-scope steps
+A `Chain` (see the Proxy User reference) applies an ordered sequence of payload-scope steps
 to one member; to the steps before and after the chain, the chain is one step. Chain links
 are ordinary payload-scope plugins — no special interface, no registration beyond the
 `PayloadTransformService` your plugin already is — but they are composed more densely than
@@ -482,7 +482,7 @@ any other deployment, so the following rules are load-bearing:
 The zero-marshalling rule — tag comparison, encoded-at-most-once, reuse vs honest
 re-encode — is summarised in the package-info javadoc of the payload-scope package, which
 is the normative statement of how `read`/`write` behave on both paths. The essential
-operator-facing consequence: a well-formed codec-using plugin never pays for a
+Proxy User-facing consequence: a well-formed codec-using plugin never pays for a
 re-encode it does not need, and never produces an incorrect payload either way.
 
 [#numbers-in-trees]
@@ -522,7 +522,7 @@ If your plugin never looks at numbers, none of this touches you. If it compares,
 even in passing — assume BigDecimal and behave.
 
 [#zero-marshalling]
-=== Codec authoring and the conformance kit
+=== Codec development and the conformance kit
 
 If your plugin introduces a new payload format, you write a `PayloadCodec<T>`:
 
@@ -578,7 +578,7 @@ the record's failure, not the pipeline's.
 == Configuration surface and plugin names
 
 Plugin names resolve from the class's simple name, or its fully-qualified name — the
-simple name is what operators will type, so keep it unambiguous. Payload-scope steps nested
+simple name is what Proxy Users will type, so keep it unambiguous. Payload-scope steps nested
 in an `ApplyTo`'s `via:` — including the links of a `Chain` and the chain itself — resolve
 the same way, and must be payload-scope plugins; anything else fails startup, as does a
 chain nested (transitively) in a chain.
@@ -588,7 +588,7 @@ unknown enum values and malformed durations fail startup. `@JsonProperty("name")
 keys. An absent `config:` block binds a null configuration — a plugin that takes no
 configuration (`public record Config() {}`) accepts null, as the in-repo test plugins do.
 Anything you want to reject cheaply, reject in `configure` with a message that names the
-key and the expected shape; the operator reference lists what the built-in plugins reject
+key and the expected shape; the Proxy User reference lists what the built-in plugins reject
 at startup, and yours should be at least as legible.
 
 Two configuration behaviours are worth designing for deliberately: unknown keys are
@@ -602,7 +602,7 @@ you bind.
 
 If your plugin acts on a record member — the key, the value or every header with an exact
 name — reuse the shared `RecordMemberTarget` type from `manipulation-sdk` instead of
-inventing your own spelling. It parses the grammar the operators already know:
+inventing your own spelling. It parses the grammar Proxy Users already know:
 `recordKey`, `recordValue` and `headersWithKey(<name>)` (keywords case-insensitive; the
 name is everything between the parentheses, trimmed, exact and case-sensitive). Bind a
 `RecordMemberTarget` component directly in your configuration record, exactly as `ApplyTo`
@@ -624,7 +624,7 @@ a unit test needs.
 *Conformance.* Extend `PayloadCodecConformanceTest` for any codec (see above).
 
 *Integration.* The in-repo integration tests (`manipulation-it`) run a real proxy against
-a real in-VM Kafka cluster with a plugin jar on the classpath — the same shape an operator
+a real in-VM Kafka cluster with a plugin jar on the classpath — the same shape a Proxy User
 deployment takes. That harness is reusable if your tests depend on the same testing
 artifacts; it is the only way to exercise the full produce/fetch paths, and worth it for
 any plugin whose correctness argument depends on byte-level wire behaviour.
@@ -640,7 +640,7 @@ reference-identical to the input when nothing changed is the cheapest way to pin
 * Your jar must carry the `META-INF/services` entry (or entries) naming your plugin
   implementation class. Its absence is why plugins are not discovered — a silent failure.
 * The plugin jar goes on the proxy's classpath alongside the filter's jars; see the
-  operator reference for the exact jar set and the `kroxylicious.version` pin the build
+  Proxy User reference for the exact jar set and the `kroxylicious.version` pin the build
   uses. That pin must match (or be compatible with) the Kroxylicious deployment you run —
   the engine consumes Kroxylicious's internal record-model classes, which carry no
   stability promise.
@@ -654,8 +654,8 @@ reference-identical to the input when nothing changed is the cheapest way to pin
 If your plugin speaks a concrete format — JSON, XML, CSV, Avro, Protobuf — strong
 recommendation (the convention this project uses for its own format plugins, and the one
 to copy): name your module `manipulation-format-<format>-<library|flavour>`, and mirror
-the segments in the package. The format comes first because that is the unit operators
-and plugin authors think in; the library or tree flavour comes last because it is the
+the segments in the package. The format comes first because that is the unit Proxy Users
+and plugin developers think in; the library or tree flavour comes last because it is the
 ISO that disambiguates implementations. So, for example: `manipulation-format-json-jackson2`
 packaged as `io.github.tombentley.kroxylicious.manipulation.format.json.jackson2`,
 `manipulation-format-json-jackson3` as `…format.json.jackson3`, and
@@ -706,7 +706,7 @@ your plugin must not depend on.
 * The normative contracts: package-info javadoc of `io.github.tombentley.kroxylicious.manipulation.spi.record`
   and `io.github.tombentley.kroxylicious.manipulation.spi.payload` (and the shared failure model in
   `io.github.tombentley.kroxylicious.manipulation.spi.error`).
-* The operator reference (`operator-reference.adoc`): configuration schema, error-handling
+* The Proxy User reference (`proxy-user-reference.adoc`): configuration schema, error-handling
   matrix, memory budget, deployment — everything on the operating side of the line.
 * Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
   (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`

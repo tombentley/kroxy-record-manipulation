@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -29,10 +30,11 @@ import static io.kroxylicious.testing.integration.tester.KroxyliciousTesters.kro
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * End-to-end checks for the header-injection plugin on the produce path, and for a produce-path fold that
+ * End-to-end checks for the header-injection plugin on the produce path, and for a produce-path pipeline that
  * composes an L1 (record-scope) header step with an L2 (payload-scope) step behind the {@code ApplyTo} bridge.
  */
 @ExtendWith(KafkaClusterExtension.class)
+@Tag("integration")
 class InjectHeaderIT extends BaseIT {
 
     private static final String TRACE_HEADER = "x-trace-id";

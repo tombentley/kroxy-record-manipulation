@@ -5,7 +5,7 @@
  */
 
 /**
- * The configuration model of the manipulation filter: the YAML shape an operator configures, as records.
+ * The configuration model of the manipulation filter: the YAML shape a Proxy User configures, as records.
  *
  * <p>Binding comes from the proxy's configuration parser, which is strict: an unknown key anywhere in the
  * filter's configuration fails startup. Required keys are marked with {@code @JsonProperty(required = true)};

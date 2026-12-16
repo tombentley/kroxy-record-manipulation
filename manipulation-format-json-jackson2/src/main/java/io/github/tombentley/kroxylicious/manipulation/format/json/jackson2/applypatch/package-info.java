@@ -7,7 +7,7 @@
 /**
  * The {@code JsonApplyPatch} transformation of the Jackson 2 JSON flavour: applies a configured
  * <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch document to each payload. See
- * {@link JsonApplyPatch} for the operator-facing contract; the plugin name is the simple class name.
+ * {@link JsonApplyPatch} for the Proxy User-facing contract; the plugin name is the simple class name.
  *
  * <p>The codec and the shared mapper machinery stay in the root {@code jackson2} package; nothing in this
  * package is an API.</p>

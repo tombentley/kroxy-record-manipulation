@@ -8,8 +8,8 @@
 :_doc_copyright: Record Manipulation Contributors
 
 // This page is for maintainers of this project: how to bump the Kroxylicious dependency
-// this filter is built against. It is not an operator guide and not a plugin-author
-// guide — see operator-reference.adoc for deployment and plugin-author-guide.adoc for
+// this filter is built against. It is not a Proxy User guide and not a plugin-developer
+// guide — see proxy-user-reference.adoc for deployment and plugin-developer-guide.adoc for
 // writing plugins. It assumes you can build the project and read its build files.
 
 [#what-this-page-is]
@@ -20,7 +20,7 @@ This page is the playbook for moving the `kroxylicious.version` property in the 
 or drifts when the pin moves, how the testing artifacts are aligned, and what the build
 insists on before you merge the bump.
 
-It is not a guide to deploying the filter (see the operator reference) and not a policy
+It is not a guide to deploying the filter (see the Proxy User reference) and not a policy
 for the project's own API (see the
 link:spi-compatibility.adoc[SPI compatibility policy]). The two interact in exactly one
 place, which this page calls out: this project's published API references types from the
@@ -259,7 +259,7 @@ Kroxylicious moves them, and cite the Kroxylicious release's own property values
   upgrade commit.
 . **Run the gate.** <<the-gate>> is not optional for this change.
 . **Update the docs that quote the pin** — the README's "currently **0.25.1**" line and
-  the installing section of the operator reference. They quote the version by hand.
+  the installing section of the Proxy User reference. They quote the version by hand.
 . **Land it as one commit** — `build: bump kroxylicious.version 0.25.1 → <target>` — with
   the testing-rail alignments in the same commit if they moved. Splitting the pin from
   its testing-rail consequences strands the ITs on a mismatched broker.
@@ -326,15 +326,15 @@ signatures in an upgrade commit should hold regardless.
 
 Everything on this page rests on one fact: this filter is compiled against the pin and
 loaded into a proxy running a specific Kroxylicious. The vendored record model makes no
-promise across releases, so "built against 0.25.1, run against whatever the operator
+promise across releases, so "built against 0.25.1, run against whatever the Proxy User
 deployed" can fail at link time — a class that moved is a `NoClassDefFoundError` /
 `NoSuchMethodError`, not a graceful degradation.
 
-Operators are told this in the operator reference: the pinned version must match the
+Proxy Users are told this in the Proxy User reference: the pinned version must match the
 deployment. The matching discipline runs both ways:
 
 * releases of this project document the Kroxylicious version they were built and verified
-  against; the operator installs the filter jars to match their proxy, or upgrades the
+  against; the Proxy User installs the filter jars to match their proxy, or upgrades the
   proxy to match the filter;
 * an upgrade commit here should be made when (or in anticipation of) the deployment
   moving, verified against that line — not "sometime, to stay current".
@@ -344,7 +344,7 @@ deployment. The matching discipline runs both ways:
 
 The Kafka *client* version matrix for the integration tests — for example, verifying the
 ITs against the last two supported Kafka client lines in CI — is a release-time decision
-and is deliberately not taken here. It goes with the release of 0.1.0, not with this
+and is deliberately not taken here. It goes with the first release, not with this
 page or with any single upgrade. If you are cutting that release, decide the matrix then
 and record it here and in the workflow.
 
@@ -358,5 +358,5 @@ and record it here and in the workflow.
 * [ ] `kroxylicious.testing.version` / `kafka-broker.version` / `awaitility` / `log4j` aligned with the testing project
 * [ ] Identity bridge usage re-checked (`@SuppressWarnings("removal")` still warranted, or predicate ported)
 * [ ] `mvn -B -ntp verify` green, ITs included (not `-DskipITs`)
-* [ ] README and operator-reference pin quotations updated
+* [ ] README and proxy-user-reference pin quotations updated
 * [ ] Single commit, message naming both versions

@@ -4,7 +4,7 @@
   // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 ////
 
-= Record Manipulation Filter — Operator Reference
+= Record Manipulation Filter — Proxy User Reference
 :_doc_copyright: Record Manipulation Contributors
 
 // This page is the configuration and operations reference for the Record Manipulation
@@ -641,7 +641,7 @@ Notes:
   are visible to later steps as ordinary edits.
 * `passthrough` is explicit opt-in; no path silently passes a failed record through.
 * **Caution — `passthrough` discards the edits of _every_ manipulation, not just the failing one.**
-  When several manipulations match the same topic, their steps are folded into one pipeline and the
+  When several manipulations match the same topic, their steps are combined into one pipeline and the
   failure of one manipulation's step short-circuits later steps of _other_ manipulations too: they
   observe the pending failure and pass it through without doing their work. `passthrough` then emits
   the record byte-for-byte — including any redaction, masking or signing another manipulation would

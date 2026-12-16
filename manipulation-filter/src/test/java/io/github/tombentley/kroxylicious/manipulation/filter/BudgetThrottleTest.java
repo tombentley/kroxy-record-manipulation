@@ -117,7 +117,7 @@ class BudgetThrottleTest {
         var stage1 = filter.onProduceRequest(ProduceRequestData.HIGHEST_SUPPORTED_VERSION, header1, request1, context1);
 
         Throwable thrown = catchThrowable(() -> stage1.toCompletableFuture().join());
-        // the step threw a permanent TransformException; the fold wraps it with (step index + plugin name) attribution
+        // the step threw a permanent TransformException; the pipeline wraps it with (step index + plugin name) attribution
         assertThat(thrown).isInstanceOfSatisfying(CompletionException.class,
                 completion -> assertThat(completion.getCause()).isInstanceOfSatisfying(FoldFailureException.class,
                         fold -> assertThat(fold.failure().cause()).isInstanceOf(TransformException.class)));

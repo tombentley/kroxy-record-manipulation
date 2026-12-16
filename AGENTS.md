@@ -23,9 +23,9 @@ incomplete work. Removing or moving a module requires deleting or moving its `RE
 Every module `README.md` uses exactly these sections, in this order:
 
 1. **What this module does** — two to four sentences: the module's role, its layer, what it owns.
-2. **Public API** — one of: *frozen API* (name the covered packages; link `docs/spi-compatibility.adoc`),
+2. **Public API** — one of: *covered API* (name the covered packages; link `docs/spi-compatibility.adoc`),
    *internal* (state plainly: not covered by the SPI-compatibility policy, may change in any release),
-   *not an API at all* (test scaffolding, demos, docs). Name the operator-facing identifier where one exists
+   *not an API at all* (test scaffolding, demos, docs). Name the Proxy User-facing identifier where one exists
    (e.g. the plugin type name). Javadoc is the contract — say so explicitly.
 3. **Requirements** — a table of the requirement IDs (`UC-*`, `FR-*`, `NFR-*`) the module owns or collaborates on,
    with as-built wording (one line each) and evidence pointers (class, test, or `docs/` anchor). Rules:
@@ -36,20 +36,20 @@ Every module `README.md` uses exactly these sections, in this order:
    - Modules with no requirements to own (`manipulation-it`, `manipulation-test-plugins`, `docs/`, demo) state that
      explicitly and instead describe what they verify or demonstrate.
 4. **Threat model** — after requirements, before design. Mandatory shape:
-   - Who/what is **trusted** (operator, proxy runtime), **semi-trusted** (plugin jars, the registry client), and
+   - Who/what is **trusted** (Proxy User, proxy runtime), **semi-trusted** (plugin jars, the registry client), and
      **untrusted** (Kafka clients, the schema registry, record bytes).
    - Where trust boundaries are assumed to exist, and where deliberately not (no sandboxing of plugins; the
-     operator's configuration file is trusted; no mitigation for retention of views past their validity window).
+     Proxy User's configuration file is trusted; no mitigation for retention of views past their validity window).
    - A threats × mitigations table. Entries with no mitigation say "**no mitigation**" and why that was accepted.
      An empty threat table is never acceptable; "nothing to threaten" is stated as such (e.g. `manipulation-it`).
 5. **Architecture and decisions** — the load-bearing decisions in this module and *why*, including dependency-
    direction rules, and deliberate limitations.
 6. **Using it** — short. Point at the Javadoc as the source of truth for the client contract; do not restate it.
    Restating Javadoc here guarantees drift, and drift is how the contract lies.
-7. **Testing** — what the module's own tests cover and which integration suites exercise it end-to-end; the exact
-   `mvn` incantation.
-8. **See also** — sibling modules by name (no relative links between module READMEs — that link graph is a
+7. **See also** — sibling modules by name (no relative links between module READMEs — that link graph is a
    maintenance tax), plus absolute links to `docs/*.adoc` pages.
+
+There is no per-module Testing section. Test selection uses JUnit 5 tags — see `CONTRIBUTING.md`.
 
 Length is a design constraint: aim for ~80–120 lines. A module whose README needs to be longer is telling you its
 Javadoc or its docs page is thin — fix those instead.

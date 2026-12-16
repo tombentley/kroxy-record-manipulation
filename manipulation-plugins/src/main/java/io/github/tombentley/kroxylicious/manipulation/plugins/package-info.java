@@ -5,14 +5,14 @@
  */
 
 /**
- * The plugins shipped with the filter: small, genuinely useful record-scope steps a proxy operator can
+ * The plugins shipped with the filter: small, genuinely useful record-scope steps a Proxy User can
  * configure alongside the framework's own steps, and the {@link Chain} composite payload-scope step used to
  * compose payload-scope plugins on one record member.
  *
  * <p>In one line each:</p>
  * <ul>
  *   <li>{@link InjectHeader} — stamp a statically configured header onto every matched record, against the
- *       headers as folded so far in the pipeline ({@code replace}: first | last | none;
+ *       headers as accumulated so far in the pipeline ({@code replace}: first | last | none;
  *       {@code whenAbsent}: noop | addFirst | addLast).</li>
  *   <li>{@link OnError} — absorb a pending failure reported by an earlier step (permanent, or any) by applying a
  *       substitution edit ({@code clearKey} / {@code clearValue} / {@code clearHeaders}); steps after it observe
@@ -21,7 +21,7 @@
  *       aborts the member with chain-step attribution; a chain may not contain another chain.</li>
  * </ul>
  *
- * <p>Built-ins are <em>configured, not linked against</em>: operators reference them by implementation name in
+ * <p>Built-ins are <em>configured, not linked against</em>: Proxy Users reference them by implementation name in
  * the proxy configuration, and nothing outside this repository consumes their Java types. This module is
  * internal to the project, not covered by the SPI-compatibility policy, and may change in any release.</p>
  */

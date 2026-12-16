@@ -6,7 +6,7 @@
 
 /**
  * The {@code JsonRemoveProperties} transformation of the Jackson 2 JSON flavour: removes the properties named by
- * configured JSONPaths from each payload. See {@link JsonRemoveProperties} for the operator-facing contract; the
+ * configured JSONPaths from each payload. See {@link JsonRemoveProperties} for the Proxy User-facing contract; the
  * plugin name is the simple class name.
  *
  * <p>Package-private machinery that only this transformation uses lives here rather than in the shared

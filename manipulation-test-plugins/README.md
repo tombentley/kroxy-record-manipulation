@@ -9,7 +9,7 @@ real deployment.
 Implementations of the record- and payload-scope SPI used only from tests:
 
 - **ScriptedFailurePlugin** — always fails with the configured category (`permanent`/`temporary`), optionally on a
-  specific step; passes an incoming failure through. The workhorse for exercising the fold, the terminal policy
+  specific step; passes an incoming failure through. The workhorse for exercising the pipeline, the terminal policy
   and the fetch-side arms.
 - **LatencyPlugin** — completes after a configured delay. For window/ordering and coalescing tests.
 - **RecordingPlugin** — records which records/members it saw (name, order) for later assertions.
@@ -34,13 +34,13 @@ into shipped behaviour: requirement coverage is only as good as the discipline t
 
 ## Threat model
 
-**Trusted:** the test harness and the test author. **Untrusted:** nobody — this module has no ingress, no parsing
+**Trusted:** the test harness and the test developer. **Untrusted:** nobody — this module has no ingress, no parsing
 and no network access.
 
 | Threat | Mitigation |
 |---|---|
-| Operator accidentally configures `ScriptedFailurePlugin` in production (records always failing, or silently passing through failures) | **No technical mitigation** — the plugin is in the jar; the class javadoc and the module README scream "not for production"; deployments must not install this artifact. This is a packaging, not a code, control |
-| Test plugin masks real failure semantics (absorb/cooperate confusion across versions) | Test plugins get zero compatibility promise; the built-in plugins (`manipulation-plugins`) carry the operator-facing semantics |
+| Proxy User accidentally configures `ScriptedFailurePlugin` in production (records always failing, or silently passing through failures) | **No technical mitigation** — the plugin is in the jar; the class javadoc and the module README scream "not for production"; deployments must not install this artifact. This is a packaging, not a code, control |
+| Test plugin masks real failure semantics (absorb/cooperate confusion across versions) | Test plugins get zero compatibility promise; the built-in plugins (`manipulation-plugins`) carry the Proxy User-facing semantics |
 | Fabricated failures pollute metrics/logs in tests | Test-scoped process; `target/surefire-reports` and logs are thrown away |
 | A test plugin becomes a covert channel (records saw a member) | RecordingPlugin exists precisely to observe members — in tests only; it never leaves the test JVM |
 
@@ -62,11 +62,6 @@ privileges, by construction (that is what makes them useful).
 Only from tests — in unit tests via the plugin entry points directly, or in ITs by configuring them in the YAML the
 test proxy boots (see any `manipulation-it` test for the shape). If you are not writing a test, you are in the
 wrong module.
-
-## Testing
-
-The module has its own sanity test (`TestPluginsTest`) plus heavy indirect coverage from `manipulation-it` suites
-it underpins. Run `mvn verify -pl manipulation-test-plugins`.
 
 ## See also
 

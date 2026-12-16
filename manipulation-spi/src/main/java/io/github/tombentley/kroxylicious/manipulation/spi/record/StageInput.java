@@ -95,11 +95,11 @@ public interface StageInput {
     int sizeInBytes();
 
     /**
-     * The outcome of the steps configured before this one, folded: for the first step, a {@link StepEdit}
+     * The outcome of the steps configured before this one, accumulated: for the first step, a {@link StepEdit}
      * carrying an edit equivalent to {@code RecordEdit.keep()}. Never null. Check the concrete type before use;
      * unless this step absorbs failures, return this value unchanged when it is a {@link StepFailure}.
      *
-     * @return the folded outcome of the steps before this one (never null)
+     * @return the accumulated outcome of the steps before this one (never null)
      */
     StepOutcome pending();
 

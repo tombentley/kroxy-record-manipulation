@@ -59,7 +59,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  * in the project's issue tracker.</p>
  *
  * <p>The check never changes the record: on success the configured step keeps the record unchanged.
- * On failure the step completes with an exceptional stage, which the pipeline folds into a
+ * On failure the step completes with an exceptional stage, which the pipeline turns into a
  * step failure attributed to this plugin, and the filter's {@code onError} policy then applies. A payload
  * problem (framing, conformance, an id the registry does not know, a schema the registry serves that
  * cannot be parsed or compiled, a non-404 4xx from the registry, an unsupported schema type) fails the
@@ -95,7 +95,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  * Tombstone records (absent member) pass through per the {@code onAbsentMember} policy; note that an absent
  * value is the only member absence the filter can deliver, and both key and value are checked independently.
  * Avro also offers its own JVM-global system properties ({@code org.apache.avro.limits.*}) for limiting string,
- * bytes and collection sizes — see the operator reference for what they are and how they compose with this
+ * bytes and collection sizes — see the Proxy User reference for what they are and how they compose with this
  * plugin's bound.</p>
  *
  * <p>Configuration:</p>

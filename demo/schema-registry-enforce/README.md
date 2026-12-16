@@ -25,8 +25,6 @@ Demonstrates, end to end, the enforcement path:
 | FR-ERR-03 | `onError: respond` short-circuits; guilty partition carries `INVALID_RECORD` | `proxy-config.yaml`, `DemoClient.java` |
 | FR-SR-04 | `SchemaRegistryClientFactory` as a named service | `proxy-config.yaml` |
 
-*Corrected wordings:* none.
-
 ## Threat model
 
 This is a demo rig, not a deployment — it **is** the threat surface:
@@ -37,8 +35,8 @@ This is a demo rig, not a deployment — it **is** the threat surface:
 | Demo proxy accepting any local connection without authentication | **No mitigation** — the demo trusts every local connection completely; nothing is hardened because nothing is meant to be long-lived |
 | Anyone "reusing" the YAML/scripts as a production template | Hand-wired demo topology (single cluster, single step, inline credentials model); documented as untrusted template material in this README and inline in `proxy-config.yaml` |
 | `_schemas` topic auto-created as `cleanup.policy=delete` breaking registry start | Script pre-creates it with `compact` — bypass is deliberate and scripted, not a tolerance of the default |
-| Port 9093 occupied on the author's machine leading to confusing binds | Proxy uses 9199 and says so in the config comments; `nodeIdRanges` correctly belongs to the operator CR, not the proxy config |
-| Registry requiring credentials here / not reflecting production auth | **No credentials anywhere in the demo** — HTTP Basic with no auth server; the production auth surface is documented in the operator reference instead |
+| Port 9093 occupied on the developer's machine leading to confusing binds | Proxy uses 9199 and says so in the config comments; `nodeIdRanges` correctly belongs to the Kroxylicious Kubernetes operator CR, not the proxy config |
+| Registry requiring credentials here / not reflecting production auth | **No credentials anywhere in the demo** — HTTP Basic with no auth server; the production auth surface is documented in the Proxy User reference instead |
 
 **Not a boundary:** the demo client hand-frames values (magic byte + BE int32 id + payload) on purpose — so that
 records which would never arrive from a conformant client reach the proxy. This is necessary to exercise the reject
@@ -55,7 +53,7 @@ pin — as the record model is internal and unstable, mixing versions is how you
 - **`DemoProxy.java` launcher** — Kroxylicious does not publish a runnable app for this version, so the demo
   launches the proxy from a minimal `main`.
 - **Documented gotchas** (see `run-demo.sh` and the comments in the YAML): `_schemas` compact policy, port
-  9093 occupied on the author's machine (hence 9199), `nodeIdRanges` belongs to an operator CR not the proxy config,
+  9093 occupied on the developer's machine (hence 9199), `nodeIdRanges` belongs to a Kroxylicious Kubernetes operator CR not the proxy config,
   `startup()` never completes in this launcher shape (wait on the port, not a log line).
 
 ## Using it
@@ -73,12 +71,7 @@ console consumer at the end shows only the three accepted records in `orders`. R
 Layout: `proxy-config.yaml` · `DemoProxy.java` · `DemoClient.java` · `order.avsc` / `order.schema.json` ·
 `run-demo.sh` · `teardown.sh`.
 
-## Testing
-
-Manual. The demo is verified by running it; CI does not run podman. The rejection semantics it exercises are
-covered continuously by `manipulation-it`'s `SchemaRegistryEnforceIT` instead.
-
 ## See also
 
-- [docs/operator-reference.adoc](../../docs/operator-reference.adoc) — the operator's reference
+- [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) — the Proxy User's reference
 - `manipulation-schema-registry` — the plugin and service factory this demo exercises

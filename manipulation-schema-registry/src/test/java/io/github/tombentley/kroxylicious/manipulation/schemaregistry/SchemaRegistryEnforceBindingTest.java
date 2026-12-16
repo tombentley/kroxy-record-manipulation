@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Binds the plugin's configuration YAML the way the proxy does — through its own config parser — and
- * asserts the accepted shapes and the failure modes of operator mistakes. The plugin is resolved from
+ * asserts the accepted shapes and the failure modes of Proxy User mistakes. The plugin is resolved from
  * this jar's {@code META-INF/services} registration, exactly as the deployed proxy resolves it.
  */
 class SchemaRegistryEnforceBindingTest {
