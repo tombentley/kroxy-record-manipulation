@@ -57,7 +57,7 @@ final class AsyncTransformDriver {
 
     private final Iterator<MutableRecordBatch> batchIt;
     private final BatchTransform batchTransform;
-    private final RecordTransform transform;
+    private final RecordEditor transform;
     private final ByteBufferOutputStream out;
     private final int window;
     private final Executor executor;
@@ -83,7 +83,7 @@ final class AsyncTransformDriver {
 
     AsyncTransformDriver(MemoryRecords records,
                          BatchTransform batchTransform,
-                         RecordTransform transform,
+                         RecordEditor transform,
                          ByteBufferOutputStream out,
                          TransformOptions options) {
         this.batchIt = records.batches().iterator();

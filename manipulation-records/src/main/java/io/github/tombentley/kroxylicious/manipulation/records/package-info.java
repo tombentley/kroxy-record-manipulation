@@ -26,11 +26,11 @@
  * <p>Minimal shape of use:</p>
  *
  * <pre>{@code
- * RecordTransform transform = (batch, record) ->
+ * RecordEditor editor = (batch, record) ->
  *         CompletableFuture.completedFuture(RecordEdit.value(mask(record.value())));
  *
  * CompletionStage<MemoryRecords> result = RecordFrames.of(records)      // records from the wire
- *         .applyAsync(transform, out,                                     // out: buffer to write into
+ *         .applyAsync(editor, out,                                     // out: buffer to write into
  *                 TransformOptions.builder()
  *                         .windowSize(50)
  *                         .executor(executor)                              // the thread that applies the transforms
@@ -38,6 +38,15 @@
  *
  * MemoryRecords transformed = result.toCompletableFuture().join();        // wraps `out`'s buffer
  * }</pre>
+ *
+ * <p><b>The buffer-view contract.</b> Every {@code ByteBuffer} the SPI hands out for reading — record keys and
+ * values, header values, resolved key/value views — is an independent read-only view onto shared memory. Each
+ * accessor call returns a fresh view positioned at 0; {@code position} and {@code limit} belong to the caller,
+ * and repositioning, flipping or draining one returned view never affects any other view of the same bytes,
+ * including the views returned by earlier or later calls. Content-modifying calls ({@code put} and friends,
+ * {@code compact}) throw {@link java.nio.ReadOnlyBufferException}. The views share memory with the record block
+ * and remain valid only for the duration of the record's transform — do not retain them, do not write through
+ * them, do not hand them to another thread.</p>
  *
  * <p>Everything here treats the source record block as read-only slices into the wire buffer; records and batches
  * are never mutated in place. The implementation builds on

@@ -45,13 +45,15 @@ import io.kroxylicious.testing.filter.record.RecordTestUtils;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -96,7 +98,7 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void produceFailPolicyFailsTheRequestAndNothingIsForwarded() {
-        var filter = filterWith(failingOnValue("bad", TransformException.Category.PERMANENT), FAIL);
+        var filter = filterWith(failingOnValue("bad", false), FAIL);
         var request = produceRequest(TOPIC, "good", "bad");
         var header = new RequestHeaderData();
         var context = MockFilterContext.builder(header, request).build();
@@ -109,7 +111,7 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void produceRespondPolicyShortCircuitsTheRequestWithKip467Error() {
-        var filter = filterWith(failingOnValue("bad", TransformException.Category.PERMANENT), RESPOND);
+        var filter = filterWith(failingOnValue("bad", false), RESPOND);
         var request = produceRequest(TOPIC, "good", "bad");
         var header = new RequestHeaderData();
         var context = MockFilterContext.builder(header, request).build();
@@ -127,7 +129,7 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void producePassthroughPolicyForwardsTheRecordUntouched() {
-        var filter = filterWith(failingOnValue("bad", TransformException.Category.PERMANENT), PASSTHROUGH);
+        var filter = filterWith(failingOnValue("bad", false), PASSTHROUGH);
         var request = produceRequest(TOPIC, "good", "bad");
         var before = produceRecordsBytes(request);
         var header = new RequestHeaderData();
@@ -146,7 +148,7 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void kip467ResponseNamesTheOffendingRecordForMultiBatchPartitions() {
-        var filter = filterWith(failingOnValue("bad", TransformException.Category.PERMANENT), RESPOND);
+        var filter = filterWith(failingOnValue("bad", false), RESPOND);
         // the offending record is the second record of the third batch: its KIP-467 batch index is its position
         // within its batch (1) — not the batch ordinal (2) and not its index across the partition's records (5)
         MemoryRecords input = concat(concat(
@@ -174,8 +176,8 @@ class RecordManipulationFilterErrorTest {
     }
 
     @Test
-    void kip467DependencyFailureGetsUnknownServerErrorAndNoRecordErrors() {
-        var filter = filterWith(failingOnValue("bad", TransformException.Category.DEPENDENCY), RESPOND);
+    void kip467TemporaryFailureGetsUnknownServerErrorAndNoRecordErrors() {
+        var filter = filterWith(failingOnValue("bad", true), RESPOND);
         var request = produceRequest(TOPIC, "good", "bad");
         var header = new RequestHeaderData();
         var context = MockFilterContext.builder(header, request).build();
@@ -189,18 +191,18 @@ class RecordManipulationFilterErrorTest {
                     assertThat(partition.errorCode()).isEqualTo(Errors.UNKNOWN_SERVER_ERROR.code());
                     assertThat(partition.recordErrors()).isEmpty();
                 }));
-        assertThat(errorsMetric("INTO_CLUSTER", "respond", "dependency")).isEqualTo(1.0);
+        assertThat(errorsMetric("INTO_CLUSTER", "respond", "temporary")).isEqualTo(1.0);
     }
 
     @Test
-    void kip467RequestWithMixedPermanentAndDependencyFailuresCodesEachGuiltyPartition() {
+    void kip467RequestWithMixedPermanentAndTemporaryFailuresCodesEachGuiltyPartition() {
         // two manipulations match; one step fails permanently on "bad-permanent", another step fails with a
-        // dependency failure on "bad-dependency"; different partitions fail in different manipulations
+        // temporary failure on "bad-dependency"; different partitions fail in different manipulations
         CompiledManipulation permanentBranch = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
-                FAIL, List.of(new ConfiguredStep("permanent-branch", failingOnValue("bad-permanent", TransformException.Category.PERMANENT), RESPOND)));
-        CompiledManipulation dependencyBranch = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
-                FAIL, List.of(new ConfiguredStep("dependency-branch", failingOnValue("bad-dependency", TransformException.Category.DEPENDENCY), RESPOND)));
-        var filter = new RecordManipulationFilter(new Init(List.of(permanentBranch, dependencyBranch), java.util.Map.of(), 50), INLINE);
+                FAIL, List.of(new ConfiguredStep("permanent-branch", failingOnValue("bad-permanent", false), RESPOND)));
+        CompiledManipulation temporaryBranch = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
+                FAIL, List.of(new ConfiguredStep("temporary-branch", failingOnValue("bad-dependency", true), RESPOND)));
+        var filter = new RecordManipulationFilter(new Init(List.of(permanentBranch, temporaryBranch), java.util.Map.of(), 50), INLINE);
         var request = produceRequestTwoPartitions(TOPIC, List.of("bad-permanent"), List.of("bad-dependency"));
         var header = new RequestHeaderData();
         var context = MockFilterContext.builder(header, request).build();
@@ -220,9 +222,9 @@ class RecordManipulationFilterErrorTest {
     }
 
     @Test
-    void kip467RequestWithOnlyDependencyFailuresCodesEveryPartitionAsRetriable() {
+    void kip467RequestWithOnlyTemporaryFailuresCodesEveryPartitionAsRetriable() {
         CompiledManipulation failing = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
-                FAIL, List.of(new ConfiguredStep("dependency-branch", failingOnValue("bad", TransformException.Category.DEPENDENCY), RESPOND)));
+                FAIL, List.of(new ConfiguredStep("temporary-branch", failingOnValue("bad", true), RESPOND)));
         var filter = new RecordManipulationFilter(new Init(List.of(failing), java.util.Map.of(), 50), INLINE);
         // one guilty partition, one innocent partition
         var request = produceRequestTwoPartitions(TOPIC, List.of("bad"), List.of("good"));
@@ -243,7 +245,7 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void kip467RequestAnswersAllTopicsAndOnlyTheGuiltyPartitionsCarryRecordErrors() {
-        var filter = filterWith(failingOnValue("bad", TransformException.Category.PERMANENT), RESPOND);
+        var filter = filterWith(failingOnValue("bad", false), RESPOND);
         var request = new ProduceRequestData();
         request.topicData().add(new ProduceRequestData.TopicProduceData()
                 .setName(TOPIC)
@@ -273,7 +275,7 @@ class RecordManipulationFilterErrorTest {
     @Test
     void kip467ResponsePreservesTopicIdentificationForTopicIdRequests() {
         var topicId = new Uuid(7L, 7L);
-        var filter = filterWith(failingOnValue("bad", TransformException.Category.PERMANENT), RESPOND);
+        var filter = filterWith(failingOnValue("bad", false), RESPOND);
         var request = new ProduceRequestData();
         request.topicData().add(new ProduceRequestData.TopicProduceData()
                 .setTopicId(topicId)
@@ -296,7 +298,7 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void fetchFailPolicyFailsTheResponseAndNothingIsForwarded() {
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.PERMANENT), FAIL);
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", false), FAIL);
         var response = fetchResponse(TOPIC, "good", "bad");
         var header = new ResponseHeaderData();
         var context = MockFilterContext.builder(header, response).build();
@@ -309,7 +311,7 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void fetchRespondPolicyRewritesTheFailedPartitionAndSiblingsDeliver() {
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.PERMANENT), RESPOND);
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", false), RESPOND);
         var response = new FetchResponseData();
         response.responses().add(new FetchResponseData.FetchableTopicResponse()
                 .setTopic(TOPIC)
@@ -345,8 +347,8 @@ class RecordManipulationFilterErrorTest {
     }
 
     @Test
-    void fetchRespondDependencyFailureUsesUnknownServerError() {
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.DEPENDENCY), RESPOND);
+    void fetchRespondTemporaryFailureUsesUnknownServerError() {
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", true), RESPOND);
         var response = fetchResponse(TOPIC, "bad");
         var header = new ResponseHeaderData();
         var context = MockFilterContext.builder(header, response).build();
@@ -360,12 +362,12 @@ class RecordManipulationFilterErrorTest {
                     assertThat(partition.records()).isNull();
                     assertThat(partition.errorCode()).isEqualTo(Errors.UNKNOWN_SERVER_ERROR.code());
                 }));
-        assertThat(errorsMetric("OUT_OF_CLUSTER", "respond", "dependency")).isEqualTo(1.0);
+        assertThat(errorsMetric("OUT_OF_CLUSTER", "respond", "temporary")).isEqualTo(1.0);
     }
 
     @Test
     void fetchPassthroughPolicyForwardsTheRecordUntouched() {
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.PERMANENT), PASSTHROUGH);
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", false), PASSTHROUGH);
         var response = fetchResponse(TOPIC, "good", "bad");
         var before = recordValuesOfFetch(response);
         var header = new ResponseHeaderData();
@@ -382,7 +384,7 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void fetchDropPolicyExcisesOnlyTheFailedRecord() {
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.PERMANENT), DROP);
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", false), DROP);
         var response = fetchResponse(TOPIC, "good", "bad", "also-good");
         var header = new ResponseHeaderData();
         var context = MockFilterContext.builder(header, response).build();
@@ -401,7 +403,7 @@ class RecordManipulationFilterErrorTest {
     @Test
     void shareFetchRespondPolicyRewritesTheFailedPartitionAndSiblingsDeliver() {
         var topicId = new Uuid(7L, 7L);
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.PERMANENT), RESPOND);
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", false), RESPOND);
         var response = new ShareFetchResponseData();
         response.responses().add(new ShareFetchResponseData.ShareFetchableTopicResponse()
                 .setTopicId(topicId)
@@ -429,7 +431,7 @@ class RecordManipulationFilterErrorTest {
     @Test
     void shareFetchFailPolicyFailsTheResponseAndNothingIsForwarded() {
         var topicId = new Uuid(7L, 7L);
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.PERMANENT), FAIL);
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", false), FAIL);
         var response = new ShareFetchResponseData();
         response.responses().add(new ShareFetchResponseData.ShareFetchableTopicResponse()
                 .setTopicId(topicId)
@@ -446,7 +448,7 @@ class RecordManipulationFilterErrorTest {
     @Test
     void shareFetchPassthroughPolicyForwardsTheRecordUntouched() {
         var topicId = new Uuid(7L, 7L);
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.PERMANENT), PASSTHROUGH);
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", false), PASSTHROUGH);
         var response = new ShareFetchResponseData();
         response.responses().add(new ShareFetchResponseData.ShareFetchableTopicResponse()
                 .setTopicId(topicId)
@@ -467,7 +469,7 @@ class RecordManipulationFilterErrorTest {
     @Test
     void shareFetchDropPolicyExcisesTheFailedRecord() {
         var topicId = new Uuid(7L, 7L);
-        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", TransformException.Category.PERMANENT), DROP);
+        var filter = filterWith(OUT_OF_CLUSTER, failingOnValue("bad", false), DROP);
         var response = new ShareFetchResponseData();
         response.responses().add(new ShareFetchResponseData.ShareFetchableTopicResponse()
                 .setTopicId(topicId)
@@ -496,7 +498,7 @@ class RecordManipulationFilterErrorTest {
                 .configure(new io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin.Config(id), null);
         var absorber = absorber(RecordEdit.builder().clearValue().build());
         var filter = filterWith(INTO_CLUSTER,
-                List.of(new ConfiguredStep("failer", failingOnValue("bad", TransformException.Category.PERMANENT), FAIL),
+                List.of(new ConfiguredStep("failer", failingOnValue("bad", false), FAIL),
                         new ConfiguredStep("absorber", absorber, FAIL),
                         new ConfiguredStep("recording", recordingConfigure, FAIL)),
                 FAIL);
@@ -519,7 +521,7 @@ class RecordManipulationFilterErrorTest {
         var clearValue = absorber(RecordEdit.builder().clearValue().build());
         var clearKey = absorber(RecordEdit.builder().clearKey().build());
         var filter = filterWith(INTO_CLUSTER,
-                List.of(new ConfiguredStep("failer", failingOnValue("bad", TransformException.Category.PERMANENT), FAIL),
+                List.of(new ConfiguredStep("failer", failingOnValue("bad", false), FAIL),
                         new ConfiguredStep("clear-value", clearValue, FAIL),
                         new ConfiguredStep("clear-key", clearKey, FAIL)),
                 FAIL);
@@ -541,10 +543,10 @@ class RecordManipulationFilterErrorTest {
 
     @Test
     void nonAbsorbedFailureFallsThroughToTheTerminalPolicy() {
-        // the absorber refuses dependency failures; the terminal policy applies
-        var pickyAbsorber = absorberFor(TransformException.Category.PERMANENT, RecordEdit.builder().clearValue().build());
+        // the absorber refuses temporary failures; the terminal policy applies
+        var pickyAbsorber = absorberFor(PermanentTransformException.class, RecordEdit.builder().clearValue().build());
         var filter = filterWith(INTO_CLUSTER,
-                List.of(new ConfiguredStep("failer", failingOnValue("bad", TransformException.Category.DEPENDENCY), RESPOND),
+                List.of(new ConfiguredStep("failer", failingOnValue("bad", true), RESPOND),
                         new ConfiguredStep("picky", pickyAbsorber, FAIL)),
                 FAIL);
         var request = produceRequest(TOPIC, "bad");
@@ -555,12 +557,13 @@ class RecordManipulationFilterErrorTest {
 
         assertThat(stage).succeedsWithin(Duration.ZERO).satisfies(result -> MockFilterContextAssert.assertThat(result)
                 .isShortCircuitResponse());
-        assertThat(errorsMetric("INTO_CLUSTER", "respond", "dependency")).isEqualTo(1.0);
+        assertThat(errorsMetric("INTO_CLUSTER", "respond", "temporary")).isEqualTo(1.0);
     }
 
     @Test
     void passthroughTerminalPolicyEmitsTheRecordUntouchedEvenWithPriorSteps() {
-        // an earlier step made an edit; the terminal passthrough still emits the raw record
+        // an earlier step made an edit; the terminal passthrough still emits the raw record.
+        // the failing step only ever sees the folded bytes, so it fires on the edited value
         var editor = new ConfiguredStep("editor", new RecordTransform() {
             @Override
             public CompletionStage<StepOutcome> transform(StageInput input) {
@@ -568,7 +571,7 @@ class RecordManipulationFilterErrorTest {
                         new StepEdit(RecordEdit.value(ByteBuffer.wrap("edited".getBytes(UTF_8)))));
             }
         }, FAIL);
-        var failer = new ConfiguredStep("failer", failingOnValue("bad", TransformException.Category.PERMANENT), PASSTHROUGH);
+        var failer = new ConfiguredStep("failer", failingOnValue("edited", false), PASSTHROUGH);
         var filter = filterWith(INTO_CLUSTER, List.of(editor, failer), FAIL);
         var request = produceRequest(TOPIC, "bad");
         var header = new RequestHeaderData();
@@ -613,19 +616,20 @@ class RecordManipulationFilterErrorTest {
     }
 
     /**
-     * A step that throws (synchronously) a failure with the given category when the record's value equals
-     * {@code failingValue}; anything else it keeps. Incoming failures are passed through unchanged.
+     * A step that throws (synchronously) a failure of the given kind when the record's value, as folded as of
+     * this step (the only view a step has), equals {@code failingValue}; anything else it keeps.
+     * Incoming failures are passed through unchanged.
      */
-    private static RecordTransform failingOnValue(String failingValue, TransformException.Category category) {
+    private static RecordTransform failingOnValue(String failingValue, boolean temporary) {
         return input -> {
             if (input.pending() instanceof StepFailure failure) {
                 return CompletableFuture.completedFuture(failure);
             }
-            String value = valueAsString(input.original());
+            String value = valueAsString(input.resolved());
             if (failingValue.equals(value)) {
-                throw category == TransformException.Category.DEPENDENCY
-                        ? TransformException.dependency("dependency unavailable")
-                        : TransformException.permanent("record rejected by test step");
+                throw temporary
+                        ? new TemporaryTransformException("dependency unavailable")
+                        : new PermanentTransformException("record rejected by test step");
             }
             return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
         };
@@ -639,22 +643,22 @@ class RecordManipulationFilterErrorTest {
     }
 
     /**
-     * A step that absorbs failures matching {@code onlyCategory} (or every failure when null) with the given
+     * A step that absorbs failures of {@code onlyCase} (or every failure when null) with the given
      * substitute. Incoming edits are kept.
      */
-    private static RecordTransform absorberFor(TransformException.Category onlyCategory, RecordEdit substitute) {
+    private static RecordTransform absorberFor(Class<? extends TransformException> onlyCase, RecordEdit substitute) {
         return input -> {
             if (!(input.pending() instanceof StepFailure failure)) {
                 return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
             }
-            if (onlyCategory != null && failure.cause().category() != onlyCategory) {
+            if (onlyCase != null && !onlyCase.isInstance(failure.cause())) {
                 return CompletableFuture.completedFuture(failure);
             }
             return CompletableFuture.completedFuture(new StepEdit(substitute));
         };
     }
 
-    private static String valueAsString(RecordView record) {
+    private static String valueAsString(ResolvedRecord record) {
         ByteBuffer value = record.value();
         if (value == null) {
             return null;

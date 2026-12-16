@@ -6,13 +6,12 @@
 
 package io.github.tombentley.kroxylicious.manipulation.records;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Objects;
-
-import io.kroxylicious.kafka.common.header.Header;
-import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -21,7 +20,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *
  * <p>Kafka permits <em>duplicate</em> header keys and headers are ordered, so removal and replacement come
  * in {@code All}/{@code First}/{@code Last} variants and additions can target either end. Operations are
- * applied in call order over the record's original header list (see {@link #apply(Header[])}).</p>
+ * applied in call order over the record's original header list (see {@link #apply(List)}).</p>
  *
  * <p>A {@code HeaderEdits} is one of:</p>
  * <ul>
@@ -94,9 +93,9 @@ public final class HeaderEdits {
 
     private final Mode mode;
     private final List<Op> ops;
-    private final List<Header> replacement;
+    private final List<HeaderView> replacement;
 
-    private HeaderEdits(Mode mode, List<Op> ops, List<Header> replacement) {
+    private HeaderEdits(Mode mode, List<Op> ops, List<HeaderView> replacement) {
         this.mode = mode;
         this.ops = ops;
         this.replacement = replacement;
@@ -122,7 +121,7 @@ public final class HeaderEdits {
      * @param headers the replacement headers (must not contain {@code null} elements)
      * @return the edit
      */
-    public static HeaderEdits replaceWith(List<Header> headers) {
+    public static HeaderEdits replaceWith(List<HeaderView> headers) {
         return new HeaderEdits(Mode.REPLACE_ALL, List.of(), List.copyOf(headers));
     }
 
@@ -144,23 +143,24 @@ public final class HeaderEdits {
     /**
      * Compute the resulting headers of applying this edit to the given original headers.
      *
-     * <p>When this edit is {@link #isKeep() the identity} the given array is returned as-is (no copy); callers
-     * must treat the result as read-only.</p>
+     * <p>When this edit is {@link #isKeep() the identity} the given list is returned as-is (no copy); callers
+     * must treat the result as read-only. Otherwise the result is an unmodifiable list.</p>
      * @param original the record's original headers (never null; may be empty)
      * @return the resulting headers
      */
-    public Header[] apply(Header[] original) {
+    public List<HeaderView> apply(List<HeaderView> original) {
         if (isKeep()) {
             return original;
         }
         if (mode == Mode.REPLACE_ALL) {
-            return replacement.toArray(new Header[0]);
+            // replacement is already immutable (List.copyOf at construction); wrap rather than hand out the field
+            return Collections.unmodifiableList(replacement);
         }
-        List<Header> result = new ArrayList<>(List.of(original));
+        List<HeaderView> result = new ArrayList<>(original);
         for (Op op : ops) {
             applyOp(result, op);
         }
-        return result.toArray(new Header[0]);
+        return Collections.unmodifiableList(result);
     }
 
     /**
@@ -170,7 +170,7 @@ public final class HeaderEdits {
      * <p>A {@link Mode#REPLACE_ALL replace-all} in {@code after} supersedes this edit's entire effect. A
      * replace-all in this edit followed by a patch in {@code after} is folded eagerly: the patch is applied over
      * the replacement at composition time (a patch alone cannot express "apply these operations to that fixed
-     * list", since {@link #apply(Header[])} applies operations to its argument).</p>
+     * list", since {@link #apply(List)} applies operations to its argument).</p>
      */
     HeaderEdits andThen(HeaderEdits after) {
         if (isKeep()) {
@@ -185,7 +185,7 @@ public final class HeaderEdits {
         }
         if (mode == Mode.REPLACE_ALL) {
             // Patch over this fixed replacement: fold eagerly so the result is a single replace-all.
-            return HeaderEdits.replaceWith(List.of(after.apply(replacement.toArray(new Header[0]))));
+            return HeaderEdits.replaceWith(after.apply(replacement));
         }
         List<Op> concatenated = new ArrayList<>(ops.size() + after.ops.size());
         concatenated.addAll(ops);
@@ -193,60 +193,64 @@ public final class HeaderEdits {
         return new HeaderEdits(Mode.PATCH, List.copyOf(concatenated), List.of());
     }
 
-    private static void applyOp(List<Header> headers, Op op) {
+    private static HeaderView headerView(String key, @Nullable byte[] value) {
+        return new HeaderView(key, value == null ? null : ByteBuffer.wrap(value).asReadOnlyBuffer());
+    }
+
+    private static void applyOp(List<HeaderView> headers, Op op) {
         switch (op.type()) {
-            case REMOVE_ALL -> headers.removeIf(h -> h.key().equals(op.key()));
+            case REMOVE_ALL -> headers.removeIf(h -> h.name().equals(op.key()));
             case REMOVE_FIRST -> removeFirst(headers, op.key());
             case REMOVE_LAST -> removeLast(headers, op.key());
-            case ADD_FIRST -> headers.add(0, new RecordHeader(op.key(), op.value()));
-            case ADD_LAST -> headers.add(new RecordHeader(op.key(), op.value()));
+            case ADD_FIRST -> headers.add(0, headerView(op.key(), op.value()));
+            case ADD_LAST -> headers.add(headerView(op.key(), op.value()));
             case REPLACE_FIRST -> replace(headers, op, indexOfFirst(headers, op.key()));
             case REPLACE_LAST -> replace(headers, op, indexOfLast(headers, op.key()));
         }
     }
 
-    private static void replace(List<Header> headers, Op op, int index) {
+    private static void replace(List<HeaderView> headers, Op op, int index) {
         if (index >= 0) {
-            headers.set(index, new RecordHeader(op.key(), op.value()));
+            headers.set(index, headerView(op.key(), op.value()));
         }
         else {
             switch (Objects.requireNonNull(op.whenAbsent())) {
                 case NOOP -> {
                     // leave unchanged
                 }
-                case ADD_FIRST -> headers.add(0, new RecordHeader(op.key(), op.value()));
-                case ADD_LAST -> headers.add(new RecordHeader(op.key(), op.value()));
+                case ADD_FIRST -> headers.add(0, headerView(op.key(), op.value()));
+                case ADD_LAST -> headers.add(headerView(op.key(), op.value()));
             }
         }
     }
 
-    private static void removeFirst(List<Header> headers, String key) {
+    private static void removeFirst(List<HeaderView> headers, String key) {
         int i = indexOfFirst(headers, key);
         if (i >= 0) {
             headers.remove(i);
         }
     }
 
-    private static void removeLast(List<Header> headers, String key) {
+    private static void removeLast(List<HeaderView> headers, String key) {
         int i = indexOfLast(headers, key);
         if (i >= 0) {
             headers.remove(i);
         }
     }
 
-    private static int indexOfFirst(List<Header> headers, String key) {
+    private static int indexOfFirst(List<HeaderView> headers, String key) {
         for (int i = 0; i < headers.size(); i++) {
-            if (headers.get(i).key().equals(key)) {
+            if (headers.get(i).name().equals(key)) {
                 return i;
             }
         }
         return -1;
     }
 
-    private static int indexOfLast(List<Header> headers, String key) {
-        for (ListIterator<Header> it = headers.listIterator(headers.size()); it.hasPrevious();) {
+    private static int indexOfLast(List<HeaderView> headers, String key) {
+        for (ListIterator<HeaderView> it = headers.listIterator(headers.size()); it.hasPrevious();) {
             int i = it.previousIndex();
-            if (it.previous().key().equals(key)) {
+            if (it.previous().name().equals(key)) {
                 return i;
             }
         }

@@ -16,28 +16,38 @@
 [#what-this-page-is]
 == What this page is, and is not
 
-This page defines the compatibility policy for the published API of three modules:
+This page defines the compatibility policy for the published API of two modules:
 
 * `manipulation-records` — the engine types that appear in the plugin contracts (batch and
-  record views, the edit model, `ResolvedRecord`, the batch ordinal);
-* `manipulation-spi` — the record-scope plugin contract;
-* `manipulation-payload-spi` — the payload-scope plugin contract.
+  record views, the edit model, `ResolvedRecord`, `HeaderView`, the batch ordinal);
+* `manipulation-spi` — the plugin contracts, as four packages under the
+  `io.github.tombentley.kroxylicious.manipulation.spi` tree:
+  `io.github.tombentley.kroxylicious.manipulation.spi.record` (the record-scope contract),
+  `io.github.tombentley.kroxylicious.manipulation.spi.payload` (the payload-scope contract),
+  `io.github.tombentley.kroxylicious.manipulation.spi.error` (the failure model both scopes share) and
+  `io.github.tombentley.kroxylicious.manipulation.spi.service` (the named-service contract, `ServiceFactory`).
 
-`manipulation-records` is included because its types appear in the signatures of the other
-two modules; freezing those without freezing `manipulation-records` would freeze nothing.
+The covered contract is the *packages*, not the module layout. The payload-scope contract
+was developed as the `manipulation-payload-spi` module and merged into `manipulation-spi`
+before the first release; the freeze attaches to the packages wherever they live, so a
+future re-packaging that moves no classes is not a breaking change.
+
+`manipulation-records` is included because its types appear in the signatures of the
+payload- and record-scope contracts; freezing those without freezing `manipulation-records`
+would freeze nothing.
 
 No other module in this repository is covered by this policy. The filter itself, the built-in
 plugins, the budget module, the JSON format module and the integration-test machinery are
 internal to the project: they may change in any release, including in ways that break plugins
 built against them. (The built-in plugins are configured, not linked against; nothing outside
-this repository consumes their Java types.) All three covered modules are published under the
+this repository consumes their Java types.) Both covered modules are published under the
 project's single version, which is set in the parent pom and stays the same across all modules
 in a release.
 
 [#policy-at-a-glance]
 == The policy at a glance
 
-* From the first release (`0.1.0`), the public API of the three covered modules is *frozen
+* From the first release (`0.1.0`), the public API of the covered modules is *frozen
   except for additive changes*. No member may be removed, renamed or have its signature
   changed in a backward-incompatible way.
 * Additive-only evolution applies within any major line, release to release. Breaking changes
@@ -45,7 +55,35 @@ in a release.
   to be rare and loudly announced.
 * Sealed type hierarchies are fixed for the lifetime of an SPI major version. `StepOutcome`
   is sealed; no new permitted implementations are added within an SPI major, so exhaustive
-  `switch` expressions in plugins remain valid.
+  `switch` expressions in plugins remain valid. `TransformException` is sealed over exactly
+  the two cases `PermanentTransformException` and `TemporaryTransformException`: the root's
+  permitted set is fixed for the SPI major, subclassing a case is additive (MINOR), and
+  adding a third case is MAJOR-only.
+* `CodecTag` is frozen from `0.1.0`: its `codec` attribute is a
+  `Class<? extends PayloadCodec<?>>`, compared by identity (`==`) — the class *is* the
+  identity. Changing that attribute to a string or any other type, or introducing an
+  equality-based codec comparison, is MAJOR-only. The `schemaKey` attribute stays an
+  unspecified object compared with `Objects.equals`, value-semantic by contract.
+ * `StageInput` carries `topic()`, `partition()` and `subject()` from `0.1.0`. They are
+   abstract methods on an interface the framework implements, never plugins — plugin source
+   and binaries are unaffected by their presence. The subject type,
+   `io.kroxylicious.identity.Subject`, is frozen into the contract with them: it is the
+   stable kroxylicious identity model, not the deprecated `io.kroxylicious.identity.Identity`
+   bridge and not the deprecated `io.kroxylicious.proxy.authentication.Subject`.
+   `StageInput` also carries the per-record metadata accessors `offset()`, `timestamp()`,
+   `sequence()` and `sizeInBytes()` from `0.1.0` — abstract methods the framework implements
+   from the wire record (the sequence number is -1 when the batch carries none); plugins
+   never implement them. The pre-release `original()` accessor was removed before `0.1.0`
+   and never shipped: `resolved()` plus the metadata accessors replace it, and its removal
+   is not a break of this policy.
+ * `ServiceFactory` is frozen from `0.1.0`: the named-service contract a plugin implements to back the
+   filter's `services` configuration. It moved from the internal `manipulation-filter` module to
+   `spi.service` before the first release and never shipped from `manipulation-filter`: the move is
+   not a break of this policy.
+ * `PayloadContext` carries `topic()`, `partition()`, `subject()` and `headers()` as
+   *default* methods from `0.1.0` — the interface stays MINOR-additive in both directions
+   forever after (existing implementations keep theirs; `simple()` keeps reporting the
+   record context as absent). `headers()` yields `HeaderView`, a frozen record.
 * Deprecated API is removed only in a major release. Deprecation is otherwise free in any
   release and carries no deadline in itself.
 * The compatibility contract is the javadoc of the covered modules (the client contract), not
@@ -85,9 +123,11 @@ All of the following are additive, and require only a MINOR bump:
 
 Caveats, by construction:
 
-* *Sealed hierarchies are exempt from the above.* `StepOutcome` and its implementations are
-  fixed for the lifetime of an SPI major version; no permitted implementation is added, no
-  `permits` clause is widened, within a major.
+* *Sealed hierarchies are exempt from the above.* `StepOutcome` and its implementations, and
+  the `TransformException` root and its two cases, are fixed for the lifetime of an SPI major
+  version; no permitted implementation is added, no `permits` clause is widened, within a
+  major. Subclassing a non-sealed case (`PermanentTransformException` or
+  `TemporaryTransformException`) is additive and requires only a MINOR bump.
 * *Enum constants* are binary compatible but are not free for consumers with exhaustive
   `switch` expressions without a `default` branch. Such switches must be revisited by the
   consumer on upgrade; that is accepted under this policy, and is one reason to prefer
@@ -122,14 +162,14 @@ is always additive-compatible in the MINOR position, even when it goes unnoticed
 == What the CI gate checks
 
 Every CI build compares the artifacts built from the branch against the project's last
-released artifacts for the three covered modules, using
+released artifacts for the covered modules, using
 (https://japicmp.github.io/japicmp/[japicmp]). The comparison is only active when a released
 version exists to compare against; until the first release, the gate is deliberately inert
 (see <<how-a-release-moves-the-baseline>>).
 
 Concretely, the `api-compat` Maven profile in the parent pom activates on
 `-Dapi.compat.reference.version=<last released>` and runs `japicmp:cmp` during `verify`, on
-the three covered modules only. It is configured with:
+the covered modules only. It is configured with:
 
 * `breakBuildOnBinaryIncompatibleModifications=true` — a binary-incompatible change fails the
   build, regardless of versions. This veto is unconditional: it applies during the `0.x` line,
@@ -153,7 +193,7 @@ using `etc/resolve-api-compat-reference-version.sh`:
   `manipulation-spi` on Maven Central, to resolve the released version.
 
 The resolved version is passed to `mvn verify` as `-Dapi.compat.reference.version=…` on the
-three covered modules; every other module resolves the profile away. If a release exists
+covered modules; every other module resolves the profile away. If a release exists
 (git tag, or a published GitHub release), resolution *must* succeed and the artifacts *must*
 be downloadable — otherwise CI fails rather than silently skipping the gate. Only the complete
 absence of any release yields a green, gate-free build.
@@ -174,7 +214,8 @@ The gate is a floor, not a ceiling. It cannot see:
 * *javadoc accuracy.* The reference and contract pages can drift from the code without a
   red build; review catches that.
 * *Non-covered modules.* Changes in `manipulation-filter`, `manipulation-plugins`,
-  `manipulation-format-json` and the rest are unrestricted by the gate.
+  `manipulation-format-json-jackson2`, `manipulation-framing-confluent` and the rest are
+  unrestricted by the gate.
 
 [#running-the-gate-locally]
 == Running the gate locally
@@ -243,7 +284,19 @@ What you may rely on:
   keeps working against any later `0.x` without recompilation (binary compatibility is
   veto-enforced in CI).
 * Sealed `StepOutcome` staying closed within an SPI major; your exhaustive `switch` keeps
-  compiling and linking.
+  compiling and linking. The sealed `TransformException` hierarchy staying closed the same
+  way: `PermanentTransformException` and `TemporaryTransformException` are the only cases,
+  and you may subclass either for your own structure.
+* `CodecTag` keeping its shape: a `Class` attribute for codec identity (compared by `==`)
+  and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
+* The named-service contract — `io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
+  the interface a service jar implements to back the filter's `services` configuration; frozen as to
+  type and meaning from `0.1.0`.
+* The record context (`StageInput.topic()`/`partition()`/`subject()`, the per-record metadata
+  accessors `offset()`/`timestamp()`/`sequence()`/`sizeInBytes()`, and the matching
+  `PayloadContext` default methods plus `headers()` with `HeaderView`): the values are
+  present in a managed pipeline, frozen as to type and meaning; out-of-band, the
+  payload-scope accessors stay absent (null/empty) — that behaviour is frozen too.
 * Deprecation warnings ahead of removal, and removal only in a major.
 
 What you may not rely on:

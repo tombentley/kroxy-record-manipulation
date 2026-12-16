@@ -16,15 +16,19 @@ import java.util.concurrent.Executor;
 
 import io.micrometer.core.instrument.Counter;
 
+import io.kroxylicious.identity.Subject;
+
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -34,8 +38,10 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * <p>The pipeline is the concatenation of the steps of every matching manipulation, in configured order —
  * configured manipulation order first, and within each manipulation its configured step order. A step's
  * <em>pipeline index</em> is its 0-based position in that sequence; it is also the position reported on a
- * {@link StepFailure} manufactured at that step. For a single matching manipulation (the common case) the
- * pipeline index is simply the configured step index.</p>
+ * {@link StepFailure} manufactured or raised at that step — including one returned by the step itself, whose
+ * own index and plugin name are replaced with the step's real attribution (a pass-through that returns the
+ * incoming failure instance unchanged keeps the original attribution). For a single matching manipulation
+ * (the common case) the pipeline index is simply the configured step index.</p>
  *
  * <p>Fold semantics:</p>
  * <ul>
@@ -101,27 +107,39 @@ final class RecordFold {
      * @param defaultPolicy the filter-wide error policy, used for failures whose attribution does not index
      *                      the pipeline (never null)
      * @param reporter notified when the terminal policy absorbs a surviving failure (never null)
+     * @param topicName the resolved name of the topic the partition belongs to; visible to steps as
+     *                  {@link StageInput#topic()} (never null)
+     * @param partitionIndex the partition's index within the topic, exactly as carried by the message;
+     *                       visible to steps as {@link StageInput#partition()}
+     * @param subject the subject of the client on whose behalf the records are being processed;
+     *                visible to steps as {@link StageInput#subject()} (never null; anonymous for anonymous clients)
      * @return the engine transform (never null)
      */
-    static io.github.tombentley.kroxylicious.manipulation.records.RecordTransform create(List<ConfiguredStep> steps,
-                                                                                         Direction direction,
-                                                                                         Executor executor,
-                                                                                         Counter recordsMeter,
-                                                                                         ErrorPolicy defaultPolicy,
-                                                                                         FailureReporter reporter) {
+    static io.github.tombentley.kroxylicious.manipulation.records.RecordEditor create(List<ConfiguredStep> steps,
+                                                                                      Direction direction,
+                                                                                      Executor executor,
+                                                                                      Counter recordsMeter,
+                                                                                      ErrorPolicy defaultPolicy,
+                                                                                      FailureReporter reporter,
+                                                                                      String topicName,
+                                                                                      int partitionIndex,
+                                                                                      Subject subject) {
         List<ConfiguredStep> pipeline = List.copyOf(steps);
         Objects.requireNonNull(direction, "direction must not be null");
         Objects.requireNonNull(executor, "executor must not be null");
         Objects.requireNonNull(recordsMeter, "recordsMeter must not be null");
         Objects.requireNonNull(defaultPolicy, "defaultPolicy must not be null");
         Objects.requireNonNull(reporter, "reporter must not be null");
+        Objects.requireNonNull(topicName, "topicName must not be null");
+        Objects.requireNonNull(subject, "subject must not be null");
 
         return (batch, record) -> {
             recordsMeter.increment();
             if (pipeline.isEmpty()) {
                 return CompletableFuture.completedFuture(RecordEdit.keep());
             }
-            return new Fold(pipeline, direction, executor, batch, record, defaultPolicy, reporter).run();
+            return new Fold(pipeline, direction, executor, batch, record, defaultPolicy, reporter,
+                    topicName, partitionIndex, subject).run();
         };
     }
 
@@ -134,13 +152,17 @@ final class RecordFold {
         private final RecordView record;
         private final ErrorPolicy defaultPolicy;
         private final FailureReporter reporter;
+        private final String topicName;
+        private final int partitionIndex;
+        private final Subject subject;
         private final CompletableFuture<RecordEdit> result = new CompletableFuture<>();
 
         private RecordEdit editAcc = RecordEdit.keep();
         private @Nullable StepFailure failure = null;
 
         private Fold(List<ConfiguredStep> steps, Direction direction, Executor executor, BatchView batch, RecordView record,
-                     ErrorPolicy defaultPolicy, FailureReporter reporter) {
+                     ErrorPolicy defaultPolicy, FailureReporter reporter,
+                     String topicName, int partitionIndex, Subject subject) {
             this.steps = steps;
             this.direction = direction;
             this.executor = executor;
@@ -148,6 +170,9 @@ final class RecordFold {
             this.record = record;
             this.defaultPolicy = defaultPolicy;
             this.reporter = reporter;
+            this.topicName = topicName;
+            this.partitionIndex = partitionIndex;
+            this.subject = subject;
         }
 
         private CompletionStage<RecordEdit> run() {
@@ -165,7 +190,7 @@ final class RecordFold {
                 return;
             }
             ConfiguredStep step = steps.get(index);
-            StageInputImpl input = new StageInputImpl(batch, record, pending());
+            StageInputImpl input = new StageInputImpl(batch, record, pending(), topicName, partitionIndex, subject);
             StepOutcome immediate = null;
             CompletionStage<StepOutcome> stage;
             try {
@@ -204,7 +229,7 @@ final class RecordFold {
             // fold boundary, and fails the record
             if (outcome instanceof StepEdit edit && edit.edit().isDrop() && direction == Direction.INTO_CLUSTER) {
                 ConfiguredStep step = steps.get(index);
-                outcome = new StepFailure(TransformException.permanent(
+                outcome = new StepFailure(new PermanentTransformException(
                         "step '" + step.plugin() + "' attempted to drop a record in an INTO_CLUSTER manipulation; dropping is only supported for OUT_OF_CLUSTER"),
                         index, step.plugin());
             }
@@ -214,6 +239,13 @@ final class RecordFold {
                     failure = null; // a step returning an edit absorbs an earlier failure
                 }
                 case StepFailure f -> {
+                    if (failure == null || f != failure) {
+                        // Self-reported, not passed through: the step supplied the attribution itself, but it cannot
+                        // know its position in this pipeline — trust it to neither index nor name the failure.
+                        // (A pass-through returns the incoming instance itself, and keeps the original attribution.)
+                        ConfiguredStep step = steps.get(index);
+                        f = new StepFailure(f.cause(), index, step.plugin());
+                    }
                     if (failure == null) {
                         failure = f; // the earliest-origin failure stands
                     }
@@ -273,7 +305,7 @@ final class RecordFold {
             Throwable cause = unwrap(error);
             TransformException exception = cause instanceof TransformException transformException
                     ? transformException
-                    : TransformException.permanent("step '" + step.plugin() + "' failed: " + cause, cause);
+                    : new PermanentTransformException("step '" + step.plugin() + "' failed: " + cause, cause);
             return new StepFailure(exception, index, step.plugin());
         }
 

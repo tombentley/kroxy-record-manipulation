@@ -14,7 +14,6 @@ import java.nio.ByteBuffer;
 import java.util.List;
 
 import io.kroxylicious.kafka.common.compress.Compression;
-import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.record.TimestampType;
 import io.kroxylicious.kafka.common.record.internal.CompressionType;
 import io.kroxylicious.kafka.common.record.internal.DefaultRecord;
@@ -191,10 +190,11 @@ final class BatchEncoder {
                     MemberEdits members = edit.members();
                     ByteBuffer key = members.resolveKey(view);
                     ByteBuffer value = members.resolveValue(view);
-                    Header[] headers = members.resolveHeaders(view);
+                    List<HeaderView> headers = members.resolveHeaders(view);
                     int offsetDelta = (int) (view.offset() - baseOffset);
                     long timestampDelta = batchEdit.transformTimestamp(view.timestamp()) - newBaseTimestamp;
-                    DefaultRecord.writeTo(dos, offsetDelta, timestampDelta, key, value, headers);
+                    // The wire encoder speaks RecordHeader[]; copy out of the views (edited records only).
+                    DefaultRecord.writeTo(dos, offsetDelta, timestampDelta, key, value, HeaderConversions.toWire(headers));
                 }
             }
             dos.close();

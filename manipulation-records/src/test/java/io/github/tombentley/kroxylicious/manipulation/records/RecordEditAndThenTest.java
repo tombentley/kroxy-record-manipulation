@@ -132,7 +132,7 @@ class RecordEditAndThenTest {
     void headerPatchesConcatenateInCallOrder() {
         RecordEdit first = RecordEdit.builder().headers(h -> h.addLast("first", bytes("1"))).build();
         RecordEdit second = RecordEdit.builder().headers(h -> h.addLast("second", bytes("2"))).build();
-        Header[] resolved = first.andThen(second).resolve(originalView()).headers();
+        List<HeaderView> resolved = first.andThen(second).resolve(originalView()).headers();
         assertHeaderKeys(resolved, "a", "b", "a", "first", "second");
     }
 
@@ -141,7 +141,7 @@ class RecordEditAndThenTest {
         // second removes what first added — proving concat is not two independent patches over the original
         RecordEdit first = RecordEdit.builder().headers(h -> h.addLast("tmp", bytes("1"))).build();
         RecordEdit second = RecordEdit.builder().headers(h -> h.removeAll("tmp")).build();
-        Header[] resolved = first.andThen(second).resolve(originalView()).headers();
+        List<HeaderView> resolved = first.andThen(second).resolve(originalView()).headers();
         assertHeaderKeys(resolved, "a", "b", "a");
     }
 
@@ -189,7 +189,7 @@ class RecordEditAndThenTest {
     @Test
     void patchesUnderKeepReturnOriginalHeaders() {
         RecordEdit composed = RecordEdit.keep().andThen(RecordEdit.keep());
-        Header[] resolved = composed.resolve(originalView()).headers();
+        List<HeaderView> resolved = composed.resolve(originalView()).headers();
         assertHeaderKeys(resolved, "a", "b", "a");
     }
 
@@ -257,7 +257,7 @@ class RecordEditAndThenTest {
     private static RecordView originalView() {
         MemoryRecords input = MemoryRecords.withRecords(5L, Compression.NONE,
                 new SimpleRecord(TIMESTAMP, "k".getBytes(StandardCharsets.UTF_8), "v".getBytes(StandardCharsets.UTF_8),
-                        new Header[]{ header("a", "1"), header("b", "2"), header("a", "3") }));
+                        new Header[]{ wireHeader("a", "1"), wireHeader("b", "2"), wireHeader("a", "3") }));
         return views(input).get(0);
     }
 
@@ -289,20 +289,24 @@ class RecordEditAndThenTest {
                 () -> assertThat(actual.timestamp()).isEqualTo(expected.timestamp()));
     }
 
-    private static void assertHeadersEqual(Header[] actual, Header[] expected) {
-        assertThat(actual.length).isEqualTo(expected.length);
-        for (int i = 0; i < actual.length; i++) {
-            assertThat(actual[i].key()).as("header %d key", i).isEqualTo(expected[i].key());
-            assertThat(actual[i].value()).as("header %d value", i).isEqualTo(expected[i].value());
+    private static void assertHeadersEqual(List<HeaderView> actual, List<HeaderView> expected) {
+        assertThat(actual).hasSameSizeAs(expected);
+        for (int i = 0; i < actual.size(); i++) {
+            assertThat(actual.get(i).name()).as("header %d name", i).isEqualTo(expected.get(i).name());
+            assertThat(actual.get(i).value()).as("header %d value", i).isEqualTo(expected.get(i).value());
         }
     }
 
-    private static void assertHeaderKeys(Header[] actual, String... expectedKeys) {
-        assertThat(actual).extracting(Header::key).containsExactly(expectedKeys);
+    private static void assertHeaderKeys(List<HeaderView> actual, String... expectedKeys) {
+        assertThat(actual).extracting(HeaderView::name).containsExactly(expectedKeys);
     }
 
-    private static Header header(String key, String value) {
+    private static Header wireHeader(String key, String value) {
         return new RecordHeader(key, bytes(value));
+    }
+
+    private static HeaderView header(String key, String value) {
+        return new HeaderView(key, value == null ? null : ByteBuffer.wrap(bytes(value)).asReadOnlyBuffer());
     }
 
     private static byte[] bytes(String s) {

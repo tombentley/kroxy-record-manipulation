@@ -68,7 +68,7 @@ class BudgetThrottleIT extends BaseIT {
                                 "then", Map.of("steps", List.of(Map.of(
                                         "plugin", "ApplyTo",
                                         "config", Map.of(
-                                                "to", "value",
+                                                "recordMember", "recordValue",
                                                 "via", Map.of("plugin", "UpperCasePayload")))))))));
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)

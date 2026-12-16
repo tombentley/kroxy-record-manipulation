@@ -6,7 +6,7 @@
 
 package io.github.tombentley.kroxylicious.manipulation.filter;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 

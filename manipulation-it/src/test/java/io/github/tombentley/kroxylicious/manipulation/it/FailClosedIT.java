@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A stage that fails, end to end. With the default ({@code fail}) policy the proxy closes the connection and
  * forwards nothing; with {@code respond} the proxy short-circuits the produce request with a KIP-467 response —
- * the broker never sees it and the client surfaces {@code INVALID_RECORD} — and with a dependency failure,
+ * the broker never sees it and the client surfaces {@code INVALID_RECORD} — and with a temporary failure,
  * {@code UNKNOWN_SERVER_ERROR}. In every case nothing reaches the broker, so nothing is consumable afterwards.
  *
  * <p>The KIP-467 {@code recordErrors} entries (the offending record's position within its batch) are asserted by
@@ -105,14 +105,14 @@ class FailClosedIT extends BaseIT {
     }
 
     @Test
-    void respondPolicyDependencyFailureYieldsUnknownServerError(KafkaCluster cluster, Topic topic) {
+    void respondPolicyTemporaryFailureYieldsUnknownServerError(KafkaCluster cluster, Topic topic) {
         var filter = manipulationFilter(Map.of(
                 "onError", Map.of("policy", "respond"),
                 "manipulations", List.of(Map.of(
                         "when", intoCluster(topic.name()),
                         "then", Map.of("steps", List.of(Map.of(
                                 "plugin", "ScriptedFailurePlugin",
-                                "config", Map.of("message", BOOM, "category", "dependency"))))))));
+                                "config", Map.of("message", BOOM, "category", "temporary"))))))));
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());

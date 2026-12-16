@@ -7,8 +7,7 @@
 package io.github.tombentley.kroxylicious.manipulation.records;
 
 import java.nio.ByteBuffer;
-
-import io.kroxylicious.kafka.common.header.Header;
+import java.util.List;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -16,8 +15,13 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * An immutable, read-only view of a single record. Key and value are returned as (read-only) {@link ByteBuffer}s
  * that, where possible, slice directly into the source buffer without copying.
  *
- * <p>The buffers are views into the batch's (possibly decompressed) record block: they are valid only while
- * the backing batch memory is alive, and must not be mutated or retained beyond the transform of the record.</p>
+ * <p>The buffers are independent read-only views onto the batch's (possibly decompressed) record block: each
+ * accessor call returns a fresh view positioned at 0, position and limit belong to the caller, and repositioning
+ * one returned view never affects another. Content-modifying calls throw
+ * {@link java.nio.ReadOnlyBufferException}. The views are valid only while the backing batch memory is alive,
+ * and must not be retained or handed to another thread beyond the transform of the record. See the package
+ * documentation ({@code io.github.tombentley.kroxylicious.manipulation.records}) for the buffer-view contract in
+ * full.</p>
  */
 public interface RecordView {
 
@@ -43,6 +47,9 @@ public interface RecordView {
 
     /**
      * {@return the record's key, or null if there is none}
+     *
+     * <p>A fresh, independent read-only view positioned at 0; position and limit belong to the caller. See the
+     * package documentation for the buffer-view contract.</p>
      */
     @Nullable
     ByteBuffer key();
@@ -54,14 +61,19 @@ public interface RecordView {
 
     /**
      * {@return the record's value, or null if there is none (a tombstone)}
+     *
+     * <p>A fresh, independent read-only view positioned at 0; position and limit belong to the caller. See the
+     * package documentation for the buffer-view contract.</p>
      */
     @Nullable
     ByteBuffer value();
 
     /**
-     * {@return the record's headers (never null; may be empty)}
+     * {@return the record's headers (never null; may be empty). The list is unmodifiable and shares memory with
+     * the record block; valid only for the duration of the record's transform. Each element's
+     * {@link HeaderView#value()} returns a fresh independent view per call}
      */
-    Header[] headers();
+    List<HeaderView> headers();
 
     /**
      * {@return the record's full on-wire size in bytes (length varint + body), as it appears in the

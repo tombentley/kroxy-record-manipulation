@@ -46,7 +46,7 @@ class JsonMaskIT extends BaseIT {
                         "then", Map.of("steps", List.of(Map.of(
                                 "plugin", "ApplyTo",
                                 "config", Map.of(
-                                        "to", "value",
+                                        "recordMember", "recordValue",
                                         "via", Map.of(
                                                 "plugin", "JsonApplyPatch",
                                                 "config", Map.of("patch", List.of(
@@ -88,7 +88,7 @@ class JsonMaskIT extends BaseIT {
                         "then", Map.of("steps", List.of(Map.of(
                                 "plugin", "ApplyTo",
                                 "config", Map.of(
-                                        "to", "value",
+                                        "recordMember", "recordValue",
                                         "via", Map.of(
                                                 "plugin", "JsonRemoveProperties",
                                                 "config", Map.of("remove", List.of("$.cvv")))))))))));

@@ -646,7 +646,7 @@ class BatchEncoderTest {
         // When
         MemoryRecords output = apply(input,
                 (batch, record) -> CompletableFuture.completedFuture(RecordEdit.builder()
-                        .setHeaders(List.of(header("only", "one")))
+                        .setHeaders(List.of(viewHeader("only", "one")))
                         .build()),
                 newBuffer());
 
@@ -730,16 +730,16 @@ class BatchEncoderTest {
 
     // --- helpers ---
 
-    private static RecordTransform keep() {
+    private static RecordEditor keep() {
         return (batch, record) -> CompletableFuture.completedFuture(RecordEdit.keep());
     }
 
-    private static MemoryRecords apply(MemoryRecords input, RecordTransform transform, ByteBufferOutputStream out) {
+    private static MemoryRecords apply(MemoryRecords input, RecordEditor transform, ByteBufferOutputStream out) {
         return apply(input, BatchTransform.keep(), transform, out);
     }
 
     private static MemoryRecords apply(MemoryRecords input, BatchTransform batchTransform,
-                                       RecordTransform transform, ByteBufferOutputStream out) {
+                                       RecordEditor transform, ByteBufferOutputStream out) {
         return RecordFrames.of(input)
                 .applyAsync(batchTransform, transform, out, TransformOptions.builder()
                         .windowSize(4)
@@ -818,6 +818,10 @@ class BatchEncoderTest {
 
     private static Header header(String key, String value) {
         return new RecordHeader(key, value.getBytes(UTF_8));
+    }
+
+    private static HeaderView viewHeader(String key, String value) {
+        return new HeaderView(key, value == null ? null : ByteBuffer.wrap(value.getBytes(UTF_8)).asReadOnlyBuffer());
     }
 
     /** The deepest non-null cause of the throwable — the engine wraps plugin/encoder failures in a stage. */

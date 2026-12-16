@@ -11,17 +11,19 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.payload.PayloadContext;
+import io.kroxylicious.identity.Subject;
+
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -79,18 +81,17 @@ class TestPluginsTest {
     }
 
     @Test
-    void scriptedFailureCarriesTheCategoryOnTheException() {
-        var dependency = new ScriptedFailurePlugin()
-                .configure(new ScriptedFailurePlugin.Config("boom", "dependency", null), null);
+    void scriptedFailureCarriesTheTemporaryKindOnTheException() {
+        var temporary = new ScriptedFailurePlugin()
+                .configure(new ScriptedFailurePlugin.Config("boom", "temporary", null), null);
 
-        assertThatThrownBy(() -> dependency.transform(new FakeStageInput(new StepEdit(RecordEdit.keep()))))
-                .isInstanceOf(TransformException.class)
-                .satisfies(e -> assertThat(((TransformException) e).category()).isEqualTo(TransformException.Category.DEPENDENCY));
+        assertThatThrownBy(() -> temporary.transform(new FakeStageInput(new StepEdit(RecordEdit.keep()))))
+                .isInstanceOf(TemporaryTransformException.class);
     }
 
     @Test
     void scriptedFailurePassesAnIncomingFailureThroughUnchanged() {
-        var failure = new StepFailure(TransformException.permanent("origin"), 3, "OtherPlugin");
+        var failure = new StepFailure(new PermanentTransformException("origin"), 3, "OtherPlugin");
         var plugin = new ScriptedFailurePlugin()
                 .configure(new ScriptedFailurePlugin.Config("boom", null, null), null);
 
@@ -115,10 +116,25 @@ class TestPluginsTest {
     }
 
     /**
-     * A minimal {@link StageInput} for tests that never touches the views: {@code batch()}, {@code original()}
-     * and {@code resolved()} throw unsupported.
+     * A minimal {@link StageInput} for tests that never touches the views: {@code batch()}, {@code offset()},
+     * {@code timestamp()}, {@code sequence()}, {@code sizeInBytes()} and {@code resolved()} throw unsupported.
      */
     private record FakeStageInput(StepOutcome pending) implements StageInput {
+
+        @Override
+        public String topic() {
+            return "test-topic";
+        }
+
+        @Override
+        public int partition() {
+            return 0;
+        }
+
+        @Override
+        public Subject subject() {
+            return Subject.anonymous();
+        }
 
         @Override
         public BatchView batch() {
@@ -126,7 +142,22 @@ class TestPluginsTest {
         }
 
         @Override
-        public RecordView original() {
+        public long offset() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long timestamp() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int sequence() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int sizeInBytes() {
             throw new UnsupportedOperationException();
         }
 

@@ -9,6 +9,7 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 import java.util.List;
 import java.util.function.Consumer;
 
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.record.internal.BaseRecords;
 import io.kroxylicious.kafka.common.record.internal.MemoryRecords;
 
@@ -17,6 +18,7 @@ import io.kroxylicious.kafka.common.record.internal.MemoryRecords;
  *
  * @param topicName the topic name (already resolved and matched)
  * @param partitionIndex the partition's index within its topic, as carried by the message
+ * @param subject the subject of the client on whose behalf the records are being processed
  * @param records the partition's records
  * @param manipulations the manipulations applicable to this topic/direction/subject, in configured order
  * @param writeBack invoked with the transformed records
@@ -26,6 +28,7 @@ import io.kroxylicious.kafka.common.record.internal.MemoryRecords;
  */
 record PartitionWorkItem(String topicName,
                          int partitionIndex,
+                         Subject subject,
                          BaseRecords records,
                          List<CompiledManipulation> manipulations,
                          Consumer<MemoryRecords> writeBack,

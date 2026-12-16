@@ -16,6 +16,8 @@ import io.kroxylicious.kafka.common.message.ProduceRequestData;
 import io.kroxylicious.kafka.common.message.ProduceResponseData;
 import io.kroxylicious.kafka.common.protocol.Errors;
 
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
@@ -28,11 +30,11 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       {@code recordErrors} entry naming the offending record (its position within its batch, 0-based, in
  *       wire order) and the failure message. {@code recordErrors} requires produce v8+; it is set
  *       unconditionally and is silently absent from the wire on earlier versions;</li>
- *   <li>a guilty partition whose failure is a dependency failure carries {@code UNKNOWN_SERVER_ERROR} and no
+ *   <li>a guilty partition whose failure is a temporary failure carries {@code UNKNOWN_SERVER_ERROR} and no
  *       {@code recordErrors}; the broker never saw the request and the client may retry;</li>
  *   <li>every other (non-guilty) partition carries {@code INVALID_RECORD} when any permanent failure exists in
  *       the request — fail-closed: the client must not consider its data written — or {@code UNKNOWN_SERVER_ERROR}
- *       when every failure is a dependency failure, so the whole request may be retried;</li>
+ *       when every failure is a temporary failure, so the whole request may be retried;</li>
  *   <li>the topic identification mechanism of the request is preserved per topic (name, topic id, or both).</li>
  * </ul>
  *
@@ -42,7 +44,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 final class ProduceShortCircuit {
 
     private static final String ELSEWHERE_PERMANENT = "A record in another topic-partition of this request failed manipulation; the request was not forwarded";
-    private static final String ELSEWHERE_DEPENDENCY = "A dependency of a manipulation in another topic-partition of this request failed; the request was not forwarded and may be retried";
+    private static final String ELSEWHERE_TEMPORARY = "A manipulation in another topic-partition of this request failed temporarily; the request was not forwarded and may be retried";
 
     private ProduceShortCircuit() {
         // utility class
@@ -105,7 +107,7 @@ final class ProduceShortCircuit {
             if (anyPermanent) {
                 return response.setErrorCode(Errors.INVALID_RECORD.code()).setErrorMessage(ELSEWHERE_PERMANENT);
             }
-            return response.setErrorCode(Errors.UNKNOWN_SERVER_ERROR.code()).setErrorMessage(ELSEWHERE_DEPENDENCY);
+            return response.setErrorCode(Errors.UNKNOWN_SERVER_ERROR.code()).setErrorMessage(ELSEWHERE_TEMPORARY);
         }
         if (isPermanent(failure)) {
             response.setErrorCode(Errors.INVALID_RECORD.code());
@@ -125,7 +127,9 @@ final class ProduceShortCircuit {
     }
 
     private static boolean isPermanent(PartitionOutcome failure) {
-        return !RecordManipulationFilter.categoryOf(failure).equals(RecordManipulationFilter.DEPENDENCY_CATEGORY);
+        Throwable error = failure.error();
+        Throwable cause = error instanceof FoldFailureException fold ? fold.failure().cause() : error;
+        return !(cause instanceof TemporaryTransformException);
     }
 
     private static String failureMessage(PartitionOutcome failure) {

@@ -6,14 +6,11 @@
 
 package io.github.tombentley.kroxylicious.manipulation.records;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
-
-import io.kroxylicious.kafka.common.header.Header;
-import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits.WhenAbsent;
 
@@ -23,10 +20,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class HeaderEditsTest {
 
     @Test
-    void keepReturnsTheOriginalArrayUnchanged() {
-        Header[] original = headers(header("a", "1"), header("b", "2"));
+    void keepReturnsTheOriginalListUnchanged() {
+        List<HeaderView> original = headers(header("a", "1"), header("b", "2"));
 
-        Header[] result = HeaderEdits.keep().apply(original);
+        List<HeaderView> result = HeaderEdits.keep().apply(original);
 
         assertThat(result).isSameAs(original);
         assertThat(HeaderEdits.keep().isKeep()).isTrue();
@@ -39,18 +36,18 @@ class HeaderEditsTest {
 
     @Test
     void removeAllRemovesDuplicatesAndPreservesOrder() {
-        Header[] original = headers(header("a", "1"), header("b", "2"), header("a", "3"), header("c", "4"), header("a", "5"));
+        List<HeaderView> original = headers(header("a", "1"), header("b", "2"), header("a", "3"), header("c", "4"), header("a", "5"));
 
-        Header[] result = HeaderEdits.builder().removeAll("a").build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().removeAll("a").build().apply(original);
 
         assertThat(keys(result)).containsExactly("b", "c");
     }
 
     @Test
     void removeFirstRemovesOnlyTheFirstOccurrence() {
-        Header[] original = headers(header("a", "1"), header("b", "2"), header("a", "3"));
+        List<HeaderView> original = headers(header("a", "1"), header("b", "2"), header("a", "3"));
 
-        Header[] result = HeaderEdits.builder().removeFirst("a").build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().removeFirst("a").build().apply(original);
 
         assertThat(keys(result)).containsExactly("b", "a");
         assertThat(values(result)).containsExactly("2", "3");
@@ -58,9 +55,9 @@ class HeaderEditsTest {
 
     @Test
     void removeLastRemovesOnlyTheLastOccurrence() {
-        Header[] original = headers(header("a", "1"), header("b", "2"), header("a", "3"));
+        List<HeaderView> original = headers(header("a", "1"), header("b", "2"), header("a", "3"));
 
-        Header[] result = HeaderEdits.builder().removeLast("a").build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().removeLast("a").build().apply(original);
 
         assertThat(keys(result)).containsExactly("a", "b");
         assertThat(values(result)).containsExactly("1", "2");
@@ -68,7 +65,7 @@ class HeaderEditsTest {
 
     @Test
     void removeOfMissingKeyIsANoOp() {
-        Header[] original = headers(header("a", "1"));
+        List<HeaderView> original = headers(header("a", "1"));
 
         assertThat(keys(HeaderEdits.builder().removeFirst("missing").build().apply(original))).containsExactly("a");
         assertThat(keys(HeaderEdits.builder().removeLast("missing").build().apply(original))).containsExactly("a");
@@ -77,9 +74,9 @@ class HeaderEditsTest {
 
     @Test
     void addFirstPrependsAndAddLastAppends() {
-        Header[] original = headers(header("b", "2"));
+        List<HeaderView> original = headers(header("b", "2"));
 
-        Header[] result = HeaderEdits.builder()
+        List<HeaderView> result = HeaderEdits.builder()
                 .addFirst("a", bytes("1"))
                 .addLast("c", bytes("3"))
                 .build()
@@ -90,45 +87,45 @@ class HeaderEditsTest {
 
     @Test
     void addedHeaderMayHaveNullValue() {
-        Header[] result = HeaderEdits.builder().addLast("a", null).build().apply(headers());
+        List<HeaderView> result = HeaderEdits.builder().addLast("a", null).build().apply(headers());
 
         assertThat(result).hasSize(1);
-        assertThat(result[0].key()).isEqualTo("a");
-        assertThat(result[0].value()).isNull();
+        assertThat(result.get(0).name()).isEqualTo("a");
+        assertThat(result.get(0).value()).isNull();
     }
 
     @Test
     void replaceFirstReplacesOnlyTheFirstOccurrence() {
-        Header[] original = headers(header("a", "1"), header("a", "2"));
+        List<HeaderView> original = headers(header("a", "1"), header("a", "2"));
 
-        Header[] result = HeaderEdits.builder().replaceFirst("a", bytes("X"), WhenAbsent.NOOP).build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().replaceFirst("a", bytes("X"), WhenAbsent.NOOP).build().apply(original);
 
         assertThat(values(result)).containsExactly("X", "2");
     }
 
     @Test
     void replaceLastReplacesOnlyTheLastOccurrence() {
-        Header[] original = headers(header("a", "1"), header("a", "2"));
+        List<HeaderView> original = headers(header("a", "1"), header("a", "2"));
 
-        Header[] result = HeaderEdits.builder().replaceLast("a", bytes("X"), WhenAbsent.NOOP).build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().replaceLast("a", bytes("X"), WhenAbsent.NOOP).build().apply(original);
 
         assertThat(values(result)).containsExactly("1", "X");
     }
 
     @Test
     void replaceFirstWithNoAbsentWhenKeyMissingLeavesHeadersUnchanged() {
-        Header[] original = headers(header("b", "2"));
+        List<HeaderView> original = headers(header("b", "2"));
 
-        Header[] result = HeaderEdits.builder().replaceFirst("a", bytes("1"), WhenAbsent.NOOP).build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().replaceFirst("a", bytes("1"), WhenAbsent.NOOP).build().apply(original);
 
-        assertThat(result).containsExactly(original);
+        assertThat(result).isEqualTo(original);
     }
 
     @Test
     void replaceFirstWithAddFirstWhenAbsentPrepends() {
-        Header[] original = headers(header("b", "2"));
+        List<HeaderView> original = headers(header("b", "2"));
 
-        Header[] result = HeaderEdits.builder().replaceFirst("a", bytes("1"), WhenAbsent.ADD_FIRST).build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().replaceFirst("a", bytes("1"), WhenAbsent.ADD_FIRST).build().apply(original);
 
         assertThat(keys(result)).containsExactly("a", "b");
         assertThat(values(result)).containsExactly("1", "2");
@@ -136,47 +133,47 @@ class HeaderEditsTest {
 
     @Test
     void replaceFirstWithAddLastWhenAbsentAppends() {
-        Header[] original = headers(header("b", "2"));
+        List<HeaderView> original = headers(header("b", "2"));
 
-        Header[] result = HeaderEdits.builder().replaceFirst("a", bytes("1"), WhenAbsent.ADD_LAST).build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().replaceFirst("a", bytes("1"), WhenAbsent.ADD_LAST).build().apply(original);
 
         assertThat(keys(result)).containsExactly("b", "a");
     }
 
     @Test
     void replaceLastWithAddFirstWhenAbsentPrepends() {
-        Header[] original = headers(header("b", "2"));
+        List<HeaderView> original = headers(header("b", "2"));
 
-        Header[] result = HeaderEdits.builder().replaceLast("a", bytes("1"), WhenAbsent.ADD_FIRST).build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().replaceLast("a", bytes("1"), WhenAbsent.ADD_FIRST).build().apply(original);
 
         assertThat(keys(result)).containsExactly("a", "b");
     }
 
     @Test
     void replaceLastWithAddLastWhenAbsentAppends() {
-        Header[] original = headers(header("b", "2"));
+        List<HeaderView> original = headers(header("b", "2"));
 
-        Header[] result = HeaderEdits.builder().replaceLast("a", bytes("1"), WhenAbsent.ADD_LAST).build().apply(original);
+        List<HeaderView> result = HeaderEdits.builder().replaceLast("a", bytes("1"), WhenAbsent.ADD_LAST).build().apply(original);
 
         assertThat(keys(result)).containsExactly("b", "a");
     }
 
     @Test
     void whenAbsentIsIgnoredWhenKeyPresent() {
-        Header[] original = headers(header("a", "1"));
+        List<HeaderView> original = headers(header("a", "1"));
 
         for (WhenAbsent whenAbsent : WhenAbsent.values()) {
-            Header[] result = HeaderEdits.builder().replaceFirst("a", bytes("X"), whenAbsent).build().apply(original);
+            List<HeaderView> result = HeaderEdits.builder().replaceFirst("a", bytes("X"), whenAbsent).build().apply(original);
             assertThat(result).hasSize(1);
-            assertThat(result[0].value()).isEqualTo(bytes("X"));
+            assertThat(bytes(result.get(0))).isEqualTo(bytes("X"));
         }
     }
 
     @Test
     void operationsApplyInCallOrder() {
-        Header[] original = headers(header("a", "1"), header("b", "2"), header("a", "3"));
+        List<HeaderView> original = headers(header("a", "1"), header("b", "2"), header("a", "3"));
 
-        Header[] result = HeaderEdits.builder()
+        List<HeaderView> result = HeaderEdits.builder()
                 .removeAll("a")
                 .addLast("c", bytes("9"))
                 .replaceFirst("b", bytes("B"), WhenAbsent.NOOP)
@@ -188,20 +185,20 @@ class HeaderEditsTest {
     }
 
     @Test
-    void patchDoesNotMutateTheOriginalArray() {
-        Header[] original = headers(header("a", "1"), header("b", "2"));
-        Header[] snapshot = original.clone();
+    void patchDoesNotMutateTheOriginalList() {
+        List<HeaderView> original = headers(header("a", "1"), header("b", "2"));
+        List<HeaderView> snapshot = List.copyOf(original);
 
         HeaderEdits.builder().removeAll("a").addLast("c", bytes("9")).build().apply(original);
 
-        assertThat(original).containsExactly(snapshot);
+        assertThat(original).isEqualTo(snapshot);
     }
 
     @Test
     void replaceWithReplacesHeadersWholesale() {
-        Header[] original = headers(header("a", "1"), header("b", "2"));
+        List<HeaderView> original = headers(header("a", "1"), header("b", "2"));
 
-        Header[] result = HeaderEdits.replaceWith(List.of(header("x", "9"), header("y", "8"))).apply(original);
+        List<HeaderView> result = HeaderEdits.replaceWith(List.of(header("x", "9"), header("y", "8"))).apply(original);
 
         assertThat(keys(result)).containsExactly("x", "y");
         assertThat(HeaderEdits.replaceWith(List.of(header("x", "9"))).isKeep()).isFalse();
@@ -209,7 +206,7 @@ class HeaderEditsTest {
 
     @Test
     void clearRemovesEverything() {
-        Header[] original = headers(header("a", "1"), header("b", "2"));
+        List<HeaderView> original = headers(header("a", "1"), header("b", "2"));
 
         assertThat(HeaderEdits.clear().apply(original)).isEmpty();
     }
@@ -230,23 +227,35 @@ class HeaderEditsTest {
 
     // --- helpers ---
 
-    private static Header header(String key, String value) {
-        return new RecordHeader(key, bytes(value));
+    private static HeaderView header(String key, String value) {
+        return new HeaderView(key, value == null ? null : ByteBuffer.wrap(bytes(value)).asReadOnlyBuffer());
     }
 
     private static byte[] bytes(String s) {
         return s.getBytes(StandardCharsets.UTF_8);
     }
 
-    private static Header[] headers(Header... headers) {
-        return headers;
+    private static byte[] bytes(HeaderView header) {
+        ByteBuffer value = header.value();
+        if (value == null) {
+            return null;
+        }
+        byte[] out = new byte[value.remaining()];
+        value.duplicate().get(out);
+        return out;
     }
 
-    private static List<String> keys(Header[] headers) {
-        return Stream.of(headers).map(Header::key).toList();
+    private static List<HeaderView> headers(HeaderView... headers) {
+        return List.of(headers);
     }
 
-    private static List<String> values(Header[] headers) {
-        return Stream.of(headers).map(h -> h.value() == null ? null : new String(h.value(), StandardCharsets.UTF_8)).toList();
+    private static List<String> keys(List<HeaderView> headers) {
+        return headers.stream().map(HeaderView::name).toList();
+    }
+
+    private static List<String> values(List<HeaderView> headers) {
+        return headers.stream()
+                .map(h -> h.value() == null ? null : new String(bytes(h), StandardCharsets.UTF_8))
+                .toList();
     }
 }

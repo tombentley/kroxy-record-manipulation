@@ -32,10 +32,11 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.SubjectMatch
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.TopicName;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
-import io.github.tombentley.kroxylicious.manipulation.filter.service.ServiceFactory;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
 
@@ -284,7 +285,7 @@ class RecordManipulationTest {
     void payloadScopePluginCannotBeAddressedDirectlyFromSteps() {
         // EchoPayload is a payload-scope (L2) plugin; steps are record-scope (L1) plugins
         var context = new FakeFactoryContext()
-                .with(io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService.class, "EchoPayload", new EchoPayload());
+                .with(io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService.class, "EchoPayload", new EchoPayload());
         var config = config(manipulation(when(Direction.INTO_CLUSTER),
                 new Then(null, null, List.of(new StepConfig("EchoPayload", java.util.Map.of())), null)));
 
@@ -324,7 +325,7 @@ class RecordManipulationTest {
     void applyToViaAPayloadScopePluginIsConfiguredAtStartup() {
         var context = new FakeFactoryContext()
                 .with(RecordTransformService.class, "ApplyTo", new ApplyTo())
-                .with(io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService.class, "EchoPayload", new EchoPayload());
+                .with(io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService.class, "EchoPayload", new EchoPayload());
         var config = config(manipulation(when(Direction.INTO_CLUSTER),
                 new Then(null, null, List.of(applyTo("EchoPayload", new EchoPayload.Config())), null)));
 
@@ -354,7 +355,7 @@ class RecordManipulationTest {
     }
 
     private static StepConfig applyTo(String viaPlugin, Object viaConfig) {
-        return new StepConfig("ApplyTo", new ApplyToConfig(ApplyToConfig.Target.parse("value"), null, new ApplyToConfig.Via(viaPlugin, viaConfig)));
+        return new StepConfig("ApplyTo", new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new ApplyToConfig.Via(viaPlugin, viaConfig)));
     }
 
     @Test

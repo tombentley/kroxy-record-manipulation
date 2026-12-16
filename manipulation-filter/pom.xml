@@ -33,7 +33,7 @@
         </dependency>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-payload-spi</artifactId>
+            <artifactId>manipulation-sdk</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>

@@ -13,22 +13,22 @@ import java.util.concurrent.CompletionStage;
 
 import org.junit.jupiter.api.Test;
 
-import io.kroxylicious.kafka.common.header.Header;
-import io.kroxylicious.kafka.common.header.internals.RecordHeader;
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.record.TimestampType;
 import io.kroxylicious.kafka.common.record.internal.CompressionType;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -113,11 +113,11 @@ class InjectHeaderTest {
 
         @Override
         public Iterable<RecordView> records() {
-            return List.of(record(new Header[0]));
+            return List.of(record(List.of()));
         }
     };
 
-    private static RecordView record(Header[] headers) {
+    private static RecordView record(List<HeaderView> headers) {
         return new RecordView() {
             @Override
             public long offset() {
@@ -155,7 +155,7 @@ class InjectHeaderTest {
             }
 
             @Override
-            public Header[] headers() {
+            public List<HeaderView> headers() {
                 return headers;
             }
 
@@ -166,21 +166,52 @@ class InjectHeaderTest {
         };
     }
 
-    private static Header header(String key, String value) {
-        return new RecordHeader(key, value.getBytes(StandardCharsets.UTF_8));
+    private static HeaderView header(String key, String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        return new HeaderView(key, value == null ? null : ByteBuffer.wrap(bytes).asReadOnlyBuffer());
     }
 
-    private static StageInput input(StepOutcome pending, Header[] originalHeaders) {
+    private static StageInput input(StepOutcome pending, List<HeaderView> originalHeaders) {
         RecordView original = record(originalHeaders);
         return new StageInput() {
+            @Override
+            public String topic() {
+                return "test-topic";
+            }
+
+            @Override
+            public int partition() {
+                return 0;
+            }
+
+            @Override
+            public Subject subject() {
+                return Subject.anonymous();
+            }
+
             @Override
             public BatchView batch() {
                 return BATCH;
             }
 
             @Override
-            public RecordView original() {
-                return original;
+            public long offset() {
+                return original.offset();
+            }
+
+            @Override
+            public long timestamp() {
+                return original.timestamp();
+            }
+
+            @Override
+            public int sequence() {
+                return original.sequence();
+            }
+
+            @Override
+            public int sizeInBytes() {
+                return original.sizeInBytes();
             }
 
             @Override
@@ -222,7 +253,7 @@ class InjectHeaderTest {
      * Apply the plugin to the given pending outcome and resolve what the real fold would write: the plugin's
      * output edit composed after the pending edit, resolved over the original record.
      */
-    private static ResolvedRecord fold(RecordTransform transform, StepOutcome pending, Header[] originalHeaders) {
+    private static ResolvedRecord fold(RecordTransform transform, StepOutcome pending, List<HeaderView> originalHeaders) {
         StepOutcome out = join(transform.transform(input(pending, originalHeaders)));
         if (!(out instanceof StepEdit outEdit) || !(pending instanceof StepEdit baseEdit)) {
             throw new AssertionError("expected an edit out of the plugin, got " + out);
@@ -231,9 +262,15 @@ class InjectHeaderTest {
     }
 
     private static List<String> headerLines(ResolvedRecord resolved) {
-        return List.of(resolved.headers()).stream()
-                .map(h -> h.key() + "=" + new String(h.value(), StandardCharsets.UTF_8))
+        return resolved.headers().stream()
+                .map(h -> h.name() + "=" + (h.value() == null ? "<null>" : headerBytes(h.value())))
                 .toList();
+    }
+
+    private static String headerBytes(ByteBuffer value) {
+        byte[] buf = new byte[value.remaining()];
+        value.get(buf);
+        return new String(buf, StandardCharsets.UTF_8);
     }
 
     private static String valueOf(ResolvedRecord resolved) {
@@ -277,11 +314,11 @@ class InjectHeaderTest {
         RecordTransform transform = configure(config("x-trace-id", "abc", null, null));
 
         // absent: appended at the end
-        Header[] absent = { header("a", "1") };
+        List<HeaderView> absent = List.of(header("a", "1"));
         assertThat(headerLines(fold(transform, keepEdit(), absent))).containsExactly("a=1", "x-trace-id=abc");
 
         // present: only the last occurrence is replaced
-        Header[] present = { header("x-trace-id", "old-1"), header("y", "2"), header("x-trace-id", "old-2") };
+        List<HeaderView> present = List.of(header("x-trace-id", "old-1"), header("y", "2"), header("x-trace-id", "old-2"));
         assertThat(headerLines(fold(transform, keepEdit(), present))).containsExactly("x-trace-id=old-1", "y=2", "x-trace-id=abc");
     }
 
@@ -289,7 +326,7 @@ class InjectHeaderTest {
     void parsesOptionsCaseInsensitively() {
         RecordTransform transform = configure(config("x-trace-id", "abc", "FIRST", "ADDFIRST"));
 
-        Header[] original = { header("b", "2") };
+        List<HeaderView> original = List.of(header("b", "2"));
         assertThat(headerLines(fold(transform, keepEdit(), original))).containsExactly("x-trace-id=abc", "b=2");
     }
 
@@ -299,7 +336,7 @@ class InjectHeaderTest {
     void addFirstInsertsAtTheStart() {
         RecordTransform transform = configure(config("x-trace-id", "abc", "none", "addFirst"));
 
-        Header[] original = { header("a", "1") };
+        List<HeaderView> original = List.of(header("a", "1"));
         assertThat(headerLines(fold(transform, keepEdit(), original))).containsExactly("x-trace-id=abc", "a=1");
     }
 
@@ -307,7 +344,7 @@ class InjectHeaderTest {
     void addLastAppendsAtTheEnd() {
         RecordTransform transform = configure(config("x-trace-id", "abc", "none", "addLast"));
 
-        Header[] original = { header("a", "1") };
+        List<HeaderView> original = List.of(header("a", "1"));
         assertThat(headerLines(fold(transform, keepEdit(), original))).containsExactly("a=1", "x-trace-id=abc");
     }
 
@@ -315,7 +352,7 @@ class InjectHeaderTest {
     void noopWhenAbsentLeavesAMissingHeaderMissing() {
         RecordTransform transform = configure(config("x-trace-id", "abc", "none", "noop"));
 
-        Header[] original = { header("a", "1") };
+        List<HeaderView> original = List.of(header("a", "1"));
         StepOutcome out = join(transform.transform(input(keepEdit(), original)));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
@@ -327,7 +364,7 @@ class InjectHeaderTest {
     void replaceFirstReplacesOnlyTheFirstOccurrence() {
         RecordTransform transform = configure(config("x-trace-id", "abc", "first", "addLast"));
 
-        Header[] original = { header("x-trace-id", "old-1"), header("y", "2"), header("x-trace-id", "old-2") };
+        List<HeaderView> original = List.of(header("x-trace-id", "old-1"), header("y", "2"), header("x-trace-id", "old-2"));
         assertThat(headerLines(fold(transform, keepEdit(), original))).containsExactly("x-trace-id=abc", "y=2", "x-trace-id=old-2");
     }
 
@@ -335,7 +372,7 @@ class InjectHeaderTest {
     void replaceLastReplacesOnlyTheLastOccurrence() {
         RecordTransform transform = configure(config("x-trace-id", "abc", "last", "addLast"));
 
-        Header[] original = { header("x-trace-id", "old-1"), header("y", "2"), header("x-trace-id", "old-2") };
+        List<HeaderView> original = List.of(header("x-trace-id", "old-1"), header("y", "2"), header("x-trace-id", "old-2"));
         assertThat(headerLines(fold(transform, keepEdit(), original))).containsExactly("x-trace-id=old-1", "y=2", "x-trace-id=abc");
     }
 
@@ -343,7 +380,7 @@ class InjectHeaderTest {
     void replaceNoneKeepsExistingHeaderVerbatim() {
         RecordTransform transform = configure(config("x-trace-id", "abc", "none", "addLast"));
 
-        Header[] original = { header("x-trace-id", "old") };
+        List<HeaderView> original = List.of(header("x-trace-id", "old"));
         StepOutcome out = join(transform.transform(input(keepEdit(), original)));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
@@ -354,7 +391,7 @@ class InjectHeaderTest {
         // replace first, whenAbsent noop: with the header present the replace applies; the noop does not block it
         RecordTransform transform = configure(config("x-trace-id", "abc", "first", "noop"));
 
-        Header[] original = { header("x-trace-id", "old") };
+        List<HeaderView> original = List.of(header("x-trace-id", "old"));
         assertThat(headerLines(fold(transform, keepEdit(), original))).containsExactly("x-trace-id=abc");
     }
 
@@ -368,7 +405,7 @@ class InjectHeaderTest {
                 .headers(h -> h.addLast("x-trace-id", "earlier".getBytes(StandardCharsets.UTF_8)))
                 .build());
 
-        assertThat(headerLines(fold(transform, earlier, new Header[0]))).containsExactly("x-trace-id=earlier");
+        assertThat(headerLines(fold(transform, earlier, List.of()))).containsExactly("x-trace-id=earlier");
     }
 
     @Test
@@ -376,7 +413,7 @@ class InjectHeaderTest {
         // the original record had the header, but an earlier stage cleared all headers: the plugin must add it
         RecordTransform transform = configure(config("x-trace-id", "injected", "none", "addLast"));
         StepEdit earlier = stepEdit(RecordEdit.builder().clearHeaders().build());
-        Header[] original = { header("x-trace-id", "original") };
+        List<HeaderView> original = List.of(header("x-trace-id", "original"));
 
         assertThat(headerLines(fold(transform, earlier, original))).containsExactly("x-trace-id=injected");
     }
@@ -386,7 +423,7 @@ class InjectHeaderTest {
         RecordTransform transform = configure(config("x-trace-id", "abc", "last", "addLast"));
         StepEdit valueEdit = stepEdit(RecordEdit.value(ByteBuffer.wrap("masked".getBytes(StandardCharsets.UTF_8))));
 
-        ResolvedRecord resolved = fold(transform, valueEdit, new Header[0]);
+        ResolvedRecord resolved = fold(transform, valueEdit, List.of());
 
         assertThat(valueOf(resolved)).isEqualTo("masked");
         assertThat(headerLines(resolved)).containsExactly("x-trace-id=abc");
@@ -397,9 +434,9 @@ class InjectHeaderTest {
     @Test
     void aPendingFailurePassesThroughUnchanged() {
         RecordTransform transform = configure(config("x-trace-id", "abc", null, null));
-        StepFailure failure = new StepFailure(TransformException.permanent("boom"), 0, "earlier-step");
+        StepFailure failure = new StepFailure(new PermanentTransformException("boom"), 0, "earlier-step");
 
-        StepOutcome out = join(transform.transform(input(failure, new Header[0])));
+        StepOutcome out = join(transform.transform(input(failure, List.of())));
 
         assertThat(out).isSameAs(failure);
     }
@@ -409,7 +446,7 @@ class InjectHeaderTest {
         // resolved() is unavailable for a drop; the plugin must not throw, it just keeps
         RecordTransform transform = configure(config("x-trace-id", "abc", null, null));
 
-        StepOutcome out = join(transform.transform(input(stepEdit(RecordEdit.drop()), new Header[0])));
+        StepOutcome out = join(transform.transform(input(stepEdit(RecordEdit.drop()), List.of())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }

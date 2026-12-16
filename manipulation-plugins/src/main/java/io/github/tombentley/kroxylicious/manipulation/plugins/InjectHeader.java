@@ -7,25 +7,26 @@
 package io.github.tombentley.kroxylicious.manipulation.plugins;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
  * Injects a statically configured header into each record.
@@ -106,10 +107,10 @@ public final class InjectHeader implements RecordTransformService<InjectHeader.C
                     // the record will be discarded; a header edit would have no observable effect
                     return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
                 }
-                Header[] headers = input.resolved().headers();
+                List<HeaderView> headers = input.resolved().headers();
                 boolean present = false;
-                for (Header header : headers) {
-                    if (header.key().equals(key)) {
+                for (HeaderView header : headers) {
+                    if (header.name().equals(key)) {
                         present = true;
                         break;
                     }

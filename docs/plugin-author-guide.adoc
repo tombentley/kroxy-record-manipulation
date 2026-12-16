@@ -21,12 +21,15 @@ plugin kind to write, how to package and register it, and the handful of rules t
 plugin must obey. It is orientation, not a contract.
 
 The normative contract — the precise, binding statement of what a plugin must do, may do
-and must not assume — is the package-info javadoc of the two SPI modules:
+and must not assume — is the package-info javadoc of the SPI packages, all published
+in `manipulation-spi`:
 
-* `io.github.tombentley.kroxylicious.manipulation.spi` (`manipulation-spi`) — the
+* `io.github.tombentley.kroxylicious.manipulation.spi.record` — the
   record-scope contract;
-* `io.github.tombentley.kroxylicious.manipulation.payload` (`manipulation-payload-spi`) —
-  the payload-scope contract.
+* `io.github.tombentley.kroxylicious.manipulation.spi.payload` —
+  the payload-scope contract;
+* `io.github.tombentley.kroxylicious.manipulation.spi.error` — the failure model both
+  scopes share (`TransformException` and its two sealed cases).
 
 Where this guide and the javadoc differ, the javadoc wins, and that is a documentation
 bug worth reporting. Where the javadoc is silent, the behaviour is unspecified on
@@ -58,10 +61,10 @@ There are two plugin scopes, deliberately asymmetric:
 |===
 | | Record-scope step | Payload-scope step
 
-| What it sees | The whole record: its batch, its bytes as read from the wire, and the folded outcome of the steps before it | One record member of one record: its bytes (or a parsed tree of them), and nothing else — no batch, no topic, no direction, no other members
+| What it sees | The whole record: its batch, its bytes as read from the wire, and the folded outcome of the steps before it | One record member of one record: its bytes (or a parsed tree of them), and the record context — topic, partition, subject, folded headers (see <<record-context>>) — no batch, no direction, and no other members' bytes
 | What it returns | A `StepOutcome`: the edit to apply (`StepEdit`) or a failure with attribution (`StepFailure`) | The member's payload: possibly unchanged, possibly rewritten
 | Typical uses | Header injection, signing, per-record authorization, framing, record encryption, failing or (on fetch) dropping records | Masking, redaction, member-level encryption, format conversion
-| In configuration | Directly in `steps:` | Never directly; nested in an `ApplyTo` step's `via:`
+| In configuration | Directly in `steps:` | Never directly; nested in an `ApplyTo` step's `via:` (directly, or as its `via:`'s plugin `Chain` to compose several)
 |===
 
 Rules of composition, short version (the normative version is the javadoc):
@@ -77,8 +80,10 @@ Rules of composition, short version (the normative version is the javadoc):
 * Payload-scope steps are never addressed from `steps:`. They are nested one level deep in
   the framework's own `ApplyTo` record-scope step, which extracts one member (key, value,
   or every header with an exact name), hands it to the payload-scope step, and splices the
-  result back. Payload-scope steps are extensible; record-scope and payload-scope steps are
-  not interchangeable.
+  result back. To apply several payload-scope steps to one member, nest one plugin: a
+  `Chain` (see <<chain-links>>), which runs its configured sequence on the member.
+  Payload-scope steps are extensible; record-scope and payload-scope steps are not
+  interchangeable.
 
 Which should you write? If your plugin needs to know anything about the record other than
 the bytes of one member — its batch, its other members, whether an earlier step added a
@@ -109,13 +114,13 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 @Plugin(configType = StaticHeader.Config.class)
 public final class StaticHeader implements RecordTransformService<StaticHeader.Config> {
@@ -149,7 +154,7 @@ public final class StaticHeader implements RecordTransformService<StaticHeader.C
 ----
 
 Register the plugin by putting its fully-qualified class name in your jar's
-`META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService`:
+`META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService`:
 
 [source]
 ----
@@ -215,6 +220,12 @@ the key or value, it does not keep it. An edit may carry `RecordEdit.drop()` —
 drop is honoured is the flow's decision, never the step's; steps must not branch on flow
 or direction.
 
+*Record metadata.* `StageInput.offset()`, `timestamp()`, `sequence()` and `sizeInBytes()` carry the
+wire record's metadata: the absolute log offset and the timestamp exactly as carried by the message,
+the producer-assigned sequence number or -1 when the batch carries none, and the full on-wire size in
+bytes (unreliable for legacy magic < 2 batches). Steps cannot change these values — they describe the
+record as read from the wire, so `resolved()` always carries the same timestamp.
+
 *Folding.* Steps before yours are visible via `StageInput.pending()`; their edits are
 composed onto yours (scalars last-writer-wins; header patches concatenate in call order; a
 later wholesale header replacement supersedes all earlier header state), or an incoming
@@ -229,10 +240,9 @@ masking step sees exactly what a signing step will sign. It throws
 `IllegalStateException` when the pending outcome is a failure or a drop; check the pending
 outcome first if you cannot handle that.
 
-*Views and buffers.* The batch view, the wire record view, `resolved()` and everything
-obtained from them — buffers shared with the record block, possibly zero-copy — are valid
-only for the duration of the step invocation. Do not retain them, do not mutate them, do
-not hand them to another thread.
+*Views and buffers.* The batch view, `resolved()` and everything obtained from it — buffers shared
+with the record block, possibly zero-copy — are valid only for the duration of the step invocation.
+Do not retain them, do not mutate them, do not hand them to another thread.
 
 *Attribution.* A `StepFailure` carries `stepIndex` (0-based, in configured order) and
 `pluginName`. These are guarantees: later steps passing the failure through do not rewrite
@@ -240,12 +250,62 @@ them, and the framework reports them. When your step fails, the failure you rais
 throwing, by completing the stage exceptionally, or by returning a `StepFailure` — is
 reported as your step's failure.
 
-*What you must not assume.* Exception types and wrapping across a step boundary are
-unspecified — never catch or rely on them. `pending()` is not necessarily a `StepEdit`.
+*What you must not assume.* The stack and attribution wrapping applied to a failure across
+a step boundary is unspecified — never catch-and-rely on message text. The two cases of
+`TransformException` do travel intact: a `TemporaryTransformException` you throw is still
+recognised as temporary when the fold, `OnError`, the filters or `ApplyTo` inspect the
+failure, and any other exception type is treated as permanent. `pending()` is not
+necessarily a `StepEdit`.
 `resolved()` is not a total function. The exact bound on in-flight records is
 unspecified; do not build back-pressure or batching decisions on it. The permitted
 subtypes of `StepOutcome` are fixed for the lifetime of an SPI major version. Behaviour
 the javadoc does not specify is unspecified on purpose, and may change without notice.
+
+[#record-context]
+== The record context (topic, partition, subject, headers)
+
+Both scopes expose where the record being processed is and on whose behalf it is being
+processed. At record scope these are `StageInput` accessors, always present in a managed
+pipeline; at payload scope they are `PayloadContext` default methods, present whenever the
+step is nested in a managed pipeline and absent out-of-band:
+
+[cols="1,1,1",options="header"]
+|===
+| Accessor | Record scope (`StageInput`) | Payload scope (`PayloadContext`)
+| `topic()` | `String topic()` — the topic name, already resolved for id-referenced topics; never null | `String topic()` — the same; null out-of-band
+| `partition()` | `int partition()` — the 0-based partition index, as carried by the message | `Integer partition()` — the same; null out-of-band (boxed so partition 0 is distinguishable from absent)
+| `subject()` | `io.kroxylicious.identity.Subject subject()` — the client on whose behalf the record is processed; never null | `io.kroxylicious.identity.Subject subject()` — the same; null out-of-band
+| `headers()` | via `resolved()` | `List<HeaderView> headers()` — folded as of this step; empty out-of-band
+|===
+
+Semantics that are the same on both scopes:
+
+* *Direction-dependent subject.* INTO_CLUSTER, the subject is the producer the proxy is
+  speaking for; OUT_OF_CLUSTER, the consumer. Anonymous clients see an anonymous subject
+  (empty principals), never null. `Subject` is the stable kroxylicious identity model —
+  the non-deprecated record; `principals()` and the `uniquePrincipalOfType`/
+  `allPrincipalsOfType` helpers come with it. It is the one type in the payload-scope
+  contract that lives outside this project.
+* *Folded-as-of-this-step headers.* At payload scope, `headers()` presents the headers
+  as folded as of the position of the step that nested the payload step — the same view
+  `resolved()` presents at record scope: edits from steps before it are visible (including
+  headers added by an earlier `InjectHeader`-style step), edits from steps after it are
+  not. You never see the raw wire headers unless no earlier step touched them.
+* *`HeaderView`.* `headers()` yields `HeaderView(String name, ByteBuffer value)` — a small
+  record from the `manipulation-records` module (the engine both contracts build on), not a
+  kroxylicious type; it is the one header type the engine and both scopes use. `name` is the
+  header's name (Kafka's "key"), never null; a null `value` is a null-valued header,
+  mirroring record scope. The value is a read-only view sharing memory with the record
+  block.
+* *Validity window.* The views, and the buffers inside them, are valid only until the
+  enclosing record's processing completes — the same window as `resolved()` and the wire
+  views. Do not retain them, do not mutate them, do not hand them to another thread.
+
+Out-of-band (tests, `PayloadContext.simple()`, embedding the seam outside a managed
+pipeline) the payload-scope accessors are absent on purpose: `topic()`, `partition()` and
+`subject()` return null and `headers()` returns the empty list. If your plugin needs the
+record context, drive it through a managed pipeline (or stub the accessors in tests) —
+the defaults are the deferral, not a promise to back-fill later.
 
 [#errors]
 == Errors and failure semantics
@@ -254,12 +314,27 @@ the javadoc does not specify is unspecified on purpose, and may change without n
 exception (payload scope) — both fail startup before any record is processed.
 
 *At run time*, a step fails a record by throwing, by completing its stage exceptionally,
-or by returning a `StepFailure`. Use `TransformException.permanent(message)` for failures
+or by returning a `StepFailure`. Raise a `PermanentTransformException` for failures
 attributable to the record or your configuration (a malformed payload — retrying will not
-help) and `TransformException.dependency(message)` for failures of something you depend on
-(a registry, a key service, I/O — retrying later may succeed). The factories exist so you
-never have to guess how to categorize a failure you cannot describe more precisely. The
-category travels with the failure; it does not dictate what the flow does about it.
+help) and a `TemporaryTransformException` for failures of something you depend on (a registry,
+a key service, I/O — retrying later may succeed). Both are subclasses of
+`TransformException`; the hierarchy is sealed and these are the only two permitted cases.
+Subclass a case if you want structure of your own — e.g.
+`class RegistryUnavailableException extends TemporaryTransformException` — the categorisation
+is preserved by the machinery. What you must not do is add a third case: that is a MAJOR.
+Whether a failure is permanent or temporary does not dictate what the flow does about it.
+
+*Across the payload-scope seam* the same rule applies with one refinement: what travels
+is the *categorisation*, not the type. If your payload-scope step throws (or its stage
+completes exceptionally with) a `PermanentTransformException` or a `TemporaryTransformException` —
+or a subclass of either — the calling machinery (`ApplyTo`) preserves the case: the record
+fails as that case, exactly as if the throw had happened at record scope. For attribution
+your failure is re-wrapped in a wrapper that names the plugin and the record member, with
+your failure as the cause — but the case is never flipped. Any other exception type is
+treated as permanent, exactly as at record scope. The specific stack and attribution wrapping
+are unspecified beyond the categorisation — never catch across the seam or rely on message
+text. Subclassing a case for structure, as with `RegistryUnavailableException` above, is
+recognised across the seam the same as at record scope.
 
 Whether a failure fails the partition, is absorbed by an `OnError` step further down the
 pipeline, or is absorbed by the terminal `onError` policy (`fail`, `drop`, `respond`,
@@ -309,7 +384,7 @@ public final class Shout implements PayloadTransformService<Shout.Config> {
 ----
 
 Registration goes in your jar's
-`META-INF/services/io.github.tombentley.kroxylicious.manipulation.payload.PayloadTransformService`,
+`META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`,
 exactly as for record-scope plugins. Payload-scope plugins are referenced from
 configuration only as the `via:` of an `ApplyTo` step — never directly in `steps:`:
 
@@ -318,7 +393,7 @@ configuration only as the `via:` of an `ApplyTo` step — never directly in `ste
 steps:
   - plugin: ApplyTo
     config:
-      to: value
+      recordMember: recordValue
       via:
         plugin: Shout
 ----
@@ -351,9 +426,14 @@ Rules of the codec-using shape:
   written by a tag-compatible codec, you get that exact tree back without re-parsing;
   otherwise the payload is re-encoded once and parsed. The reuse is an optimisation, never
   a correctness assumption.
-* Edit the tree in place — the tree is shared and mutable, and in-place edit is the
-  efficient fold. Trees are valid only until the enclosing record's processing completes:
-  never retain them and never hand them to another thread.
+* One owner at a time. `context.read` may return the very tree the payload carries —
+  reading takes ownership of it. If you modify the tree, return `context.write(codec, tree)`,
+  and the input payload is then spent: do not return it, read it again, or pass it on.
+  Return the input payload only if the tree was not modified. To keep an input usable
+  (try-or-keep, branching, a fallback when an edit may throw), snapshot it first with
+  `Payload.ofBytes(member.bytes())`, or edit a copy. Trees are valid only until the
+  enclosing record's processing completes: never retain them and never hand them to another
+  thread.
 * `context.write(codec, tree)` returns a payload that carries the tree; it encodes
   nothing. Encoding happens at most once, the first time `bytes()` is called on the
   payload — typically when the record is finally written out.
@@ -363,27 +443,112 @@ Rules of the codec-using shape:
   not mutate it afterwards.
 
 Complete, production examples of this shape live in-repo: `JsonRemoveProperties` and
-`JsonApplyPatch` in `manipulation-format-json` (both with change detection, startup path
+`JsonApplyPatch` in `manipulation-format-json-jackson2` (both with change detection, startup path
 validation, and no-op-preserves-bytes behaviour).
 
+[#chain-links]
+=== Writing a link of a Chain
+
+A `Chain` (see the operator reference) applies an ordered sequence of payload-scope steps
+to one member; to the steps before and after the chain, the chain is one step. Chain links
+are ordinary payload-scope plugins — no special interface, no registration beyond the
+`PayloadTransformService` your plugin already is — but they are composed more densely than
+any other deployment, so the following rules are load-bearing:
+
+* **Return tree-carried payloads; let siblings reuse them.** A link whose output is a
+  tree-carried payload lets the next link read the tree without a re-encode or re-parse,
+  provided their codecs are tag-compatible (same codec class — `==`, never a string — and
+  same `schemaKey`). An incompatible link silently deopts to re-encode+parse: correct,
+  just slower. Reuse is an optimisation, never a correctness assumption — do not write
+  links whose behaviour depends on it.
+* **Reference-identity still means "no change".** If your link changed nothing, return the
+  payload it was passed, reference-identical. If every link does this, the chain hands the
+  original payload back to `ApplyTo` untouched and no bytes are spliced.
+* **Do not resolve plugins or clients at record time.** Resolution happens once, at
+  startup, in `configure`. A chain link that calls `pluginInstance` from `apply` defeats
+  the startup-only composition model (and fails: the per-invocation seam has no registry).
+* **Never build "half a chain" yourself.** A link cannot nest — a chain cannot nest a
+  chain, so a link cannot smuggle a sequence in. If your plugin needs a fixed sequence of
+  sibling transformations, ship the sequence itself as a plugin whose `configure` creates
+  the children (an inline `Chain`, or your own composite — mind your own cycle story and
+  close children in reverse dependency order, as `Chain` does).
+* **Failure case travels, attribution has your name and index.** Signal permanent vs
+  temporary with `PermanentTransformException` / `TemporaryTransformException` (or a
+  subclass) like everywhere else; the chain wraps your failure as
+  `chain step <k> ('<your plugin>') failed: …` preserving the case. Steps after you do not
+  run, and edits from steps before you are discarded. Links that may reject the payload
+  belong first in any configured sequence; links that mutate belong last.
+
 The zero-marshalling rule — tag comparison, encoded-at-most-once, reuse vs honest
-re-encode — is summarised in the package-info javadoc of the payload-scope module, which
+re-encode — is summarised in the package-info javadoc of the payload-scope package, which
 is the normative statement of how `read`/`write` behave on both paths. The essential
 operator-facing consequence: a well-formed codec-using plugin never pays for a
 re-encode it does not need, and never produces an incorrect payload either way.
+
+[#numbers-in-trees]
+=== Numbers in trees — BigDecimal is part of the contract
+
+The JSON codec (`JsonCodec`, `manipulation-format-json-jackson2`) does not read floating-point numbers into
+`double`. Every non-integer number in a tree it produces is a `DecimalNode` holding an exact `BigDecimal`:
+`12345678901234567.89` stays `12345678901234567.89`, `1e400` stays an exact decimal (it is simply too large
+for `double` to represent), and `1e2` stays `1E+2`. Integers stay `IntNode` / `LongNode` / `BigIntegerNode`,
+whichever fits. This is not an implementation detail you may opt out of on a whim — it is the contract your
+payload-scope plugin can rely on, and must tolerate the relaxation of.
+
+Why it is the contract: any edit re-serialises the whole document, so one imprecise number is corruption
+introduced by a step that never meant to touch it. A redaction that removes `$.cvv` must not rewrite the
+account's cents anywhere else in the payload. Whole-document re-encode fidelity therefore depends on every
+step in the chain behaving, and BigDecimal is what makes it possible.
+
+**What this means for your plugin:**
+
+* **Never assume a float node's class.** `isDouble()`, `isFloat()` and `.doubleValue()` on an arbitrary
+  numeric node are wrong unless you put the node there yourself. Use `isNumber()`, `numberValue()`,
+  `decimalValue()` / `bigDecimalValue()` instead.
+* **Do not produce `DoubleNode` either.** If your plugin writes a number back into the tree, write the same
+  node kind it came in as (`DecimalNode` for floats, `IntNode`/`LongNode` for integers). If a step feeds a
+  chain, the next link may assume you did.
+* **Do not treat textual scale as identity.** Two `BigDecimal`s of different precision (`1.5` vs `1.50`)
+  compare equal numerically. Compare values, not representations.
+* **Trees can drift under an override.** The codec's strict defaults can be relaxed per plugin with
+  `deserializationFeatures` (e.g. `USE_FLOAT_FOR_DOUBLE: true`) — a pipeline configured that way produces
+  `DoubleNode`s again, for everyone downstream of it. Your plugin cannot know; that is precisely why the
+  rule is about node classes, not about `DecimalNode` supremacy.
+* **BigDecimal does not forgive.** `DecimalNode` carries the exact value, but not every operation you might
+  perform on it: if your transformation normalises, sorts or hashes numbers, do it on the canonicalised
+  value (`compareTo`), never on `BigDecimal.equals`, which is scale-sensitive.
+
+If your plugin never looks at numbers, none of this touches you. If it compares, filters or rewrites them —
+even in passing — assume BigDecimal and behave.
 
 [#zero-marshalling]
 === Codec authoring and the conformance kit
 
 If your plugin introduces a new payload format, you write a `PayloadCodec<T>`:
 
-* `tag()` — a `CodecTag(codecId, schemaKey)` identifying your codec and, where the
-  payloads carry a schema, the schema's identity. `codecId` is an opaque short name
-  compared by equality only; it is never parsed. `schemaKey` is null for schemaless
-  formats (JSON is the usual example); otherwise it must be an immutable, value-semantic
-  key stable across JVMs — a registry content id (a `Long`) where one is carried, else an
-  SDK-canonical fingerprint. If your schema keys are not value-semantic, the reuse check
-  silently never reuses; correctness is unaffected, performance is.
+* `tag()` — a `CodecTag(codec, schemaKey)` identifying your codec and, where the
+  payloads carry a schema, the schema's identity. `codec` is the codec's own
+  `Class` object — the class *is* the identity, compared with `==`, never parsed.
+  Identity is globally unique by class and package: there is no name to choose and
+  no convention to get wrong, and two codecs from different vendors can never
+  collide by accident. Return `new CodecTag(getClass(), schemaKey)` from `tag()`.
+  A registry-backed codec creates one codec instance per schema id, caches them
+  (ids are immutable), and tags each instance with its id —
+  `new CodecTag(ConfluentAvroCodec.class, Long.valueOf(schemaId))` — which is what
+  makes per-schema reuse work across steps. `schemaKey` is null for schemaless
+  formats (JSON is the usual example); otherwise it must be an immutable,
+  value-semantic key stable across JVMs — a registry content id (a `Long`) where
+  one is carried, else an SDK-canonical fingerprint. Note registry ids are unique
+  only within their registry; a codec serving more than one registry in one JVM
+  must widen its key (a fingerprint, not the raw id). If your schema keys are not
+  value-semantic, the reuse check silently never reuses; correctness is
+  unaffected, performance is.
+* Codecs and SPI-visible modules must not be shaded, relocated or repackaged.
+  The `Class` object in the tag is the identity; a shaded duplicate of your codec
+  is a different class, and every tag check silently deopts to re-encode+parse —
+  never corruption, but the zero-marshalling rule stops working for any pipeline
+  whose steps load the shaded copy. Shade your private implementation
+  dependencies if you must; never shade the codec class or the SPI packages.
 * `read(ByteBuffer)` / `write(T)` — parse and encode. Throw any unchecked exception with a
   legible message (for example, `payload is not JSON: ...`); the exception type your
   codec throws is your choice and unspecified at the seam.
@@ -394,27 +559,29 @@ If your plugin introduces a new payload format, you write a `PayloadCodec<T>`:
   they hand out are per-invocation and never shared between threads.
 
 Every codec must pass the conformance kit: `PayloadCodecConformanceTest<T>`, shipped in
-the `manipulation-payload-spi` test-jar and consumed as a `test`-scoped
+the `manipulation-spi` test-jar and consumed as a `test`-scoped
 `<type>test-jar</type>` dependency. It checks tag stability and well-formedness,
 read/write round trip under the tree's equality, tree-carry identity through
 `PayloadContext`, and (optionally, with golden wire bytes) exact encoding. Extend it with
 `codec()` and `sampleTree()` hooks; override `goldenWire()`/`invalidWire()` to pin the
-wire format. `manipulation-format-json` shows the shape.
+wire format. `manipulation-format-json-jackson2` shows the shape.
 
 The payload-scope seam does not translate between formats. A codec handed bytes of an
 unexpected family fails with its own parse error; translation belongs in a plugin written
 for it. Two guarantees worth restating because they surprise people: `codec.tag()` must be
-equal across calls and is compared with `Objects.equals` — nothing else about tag values
-is defined — and a codec that does not support a payload simply fails; that failure is
+equal across calls, the codec class is compared with `==` and the schema key
+with `Objects.equals` — nothing else about tag values is defined — and a codec that does
+not support a payload simply fails; that failure is
 the record's failure, not the pipeline's.
 
 [#configuring-the-plugin]
 == Configuration surface and plugin names
 
 Plugin names resolve from the class's simple name, or its fully-qualified name — the
-simple name is what operators will type, so keep it unambiguous. Nested payload-scope
-steps in an `ApplyTo`'s `via:` resolve the same way, and must be payload-scope plugins;
-anything else fails startup.
+simple name is what operators will type, so keep it unambiguous. Payload-scope steps nested
+in an `ApplyTo`'s `via:` — including the links of a `Chain` and the chain itself — resolve
+the same way, and must be payload-scope plugins; anything else fails startup, as does a
+chain nested (transitively) in a chain.
 
 Configuration records are bound by the proxy's strict Jackson-YAML binder: unknown keys,
 unknown enum values and malformed durations fail startup. `@JsonProperty("name")` names the
@@ -429,6 +596,19 @@ rejected everywhere (do not rely on optional defaults to hide typos), and lists 
 `remove: [a, b]` bind as Jackson `List<String>` — the JSON plugins validate element by
 element at startup and report the index of a bad entry. Do the same for any list or map
 you bind.
+
+[#member-targets]
+=== Member targets in your configuration
+
+If your plugin acts on a record member — the key, the value or every header with an exact
+name — reuse the shared `RecordMemberTarget` type from `manipulation-sdk` instead of
+inventing your own spelling. It parses the grammar the operators already know:
+`recordKey`, `recordValue` and `headersWithKey(<name>)` (keywords case-insensitive; the
+name is everything between the parentheses, trimmed, exact and case-sensitive). Bind a
+`RecordMemberTarget` component directly in your configuration record, exactly as `ApplyTo`
+does for its `recordMember` key; malformed spellings then fail startup with the same
+legible message everywhere in the product. The list form, `List<RecordMemberTarget>` on a
+`recordMembers` key, is the same grammar with empty lists rejected.
 
 [#testing]
 == Testing your plugin
@@ -468,11 +648,52 @@ reference-identical to the input when nothing changed is the cheapest way to pin
   your jar — the proxy supplies them once. Do not shade them.
 * Java 17 or later, matching the rest of the project.
 
+[#format-naming]
+=== Format plugins: module and package naming
+
+If your plugin speaks a concrete format — JSON, XML, CSV, Avro, Protobuf — strong
+recommendation (the convention this project uses for its own format plugins, and the one
+to copy): name your module `manipulation-format-<format>-<library|flavour>`, and mirror
+the segments in the package. The format comes first because that is the unit operators
+and plugin authors think in; the library or tree flavour comes last because it is the
+ISO that disambiguates implementations. So, for example: `manipulation-format-json-jackson2`
+packaged as `io.github.tombentley.kroxylicious.manipulation.format.json.jackson2`,
+`manipulation-format-json-jackson3` as `…format.json.jackson3`, and
+`manipulation-format-avro-generic` as `…format.avro.generic`.
+
+This is deliberate, not decorative:
+
+* The tree type is the real identity of a "format" implementation. Jackson 2 `JsonNode`
+  and Jackson 3 are different types with different packages; a module name
+  `manipulation-format-json3` would wrongly imply a "JSON version 3", which does not
+  exist. The spec has no version; the implementation does — so say the implementation.
+* The same scheme scales to formats with no dominant library — `-xml-jackson2` vs
+  `-xml-jaxp` — and to flavours of a format that are really the tree family —
+  `-avro-generic` vs `-avro-specific`. One rule covers all of it.
+* Module, package and tree type line up one-to-one, which keeps `ServiceLoader`
+  discovery unambiguous and makes the deployment decision visible at a glance.
+
+Two hard rules follow:
+
+* **One flavour of a format per deployment.** The proxy refuses to start when two jars
+  contribute the same plugin name (fail-closed by design), and the flavours of one format
+  naturally ship the same plugin names. Pick one flavour per proxy instance, document it,
+  and do not try to run both.
+* **Trees are not portable across flavours.** Do not try to share tree-manipulation code
+  between `-jackson2` and `-jackson3` behind conditionals; if you support both, maintain
+  them as separate implementations over the shared parsing pipeline (see the in-repo
+  format modules for the shape).
+
+Codecs and format plugins that need to move bytes for a format should be able to live in
+the flavour module alongside their codecs' tests — see `manipulation-format-json-jackson2` for a
+worked example, and expect the in-repo layout to follow the `-<format>-<flavour>` naming
+as the format modules are restructured.
+
 [#stability]
 == Stability and compatibility
 
-The two SPI modules (`manipulation-spi`, `manipulation-payload-spi`) are the public
-surface of this project. Within an SPI major version, evolution is additive: existing
+The SPI packages (`spi.record`, `spi.payload` and `spi.error`, all in `manipulation-spi`)
+are the public surface of this project. Within an SPI major version, evolution is additive: existing
 types, methods and contracts do not change incompatibly, and sealed outcome types do not
 gain or lose subtypes. Nothing is stable until the first release; after that, the release
 notes and the API-compat gate say what changed. What the javadoc does not specify is
@@ -482,11 +703,12 @@ your plugin must not depend on.
 [#where-to-look]
 == Where to look next
 
-* The normative contracts: package-info javadoc of `io.github.tombentley.kroxylicious.manipulation.spi`
-  and `io.github.tombentley.kroxylicious.manipulation.payload`.
+* The normative contracts: package-info javadoc of `io.github.tombentley.kroxylicious.manipulation.spi.record`
+  and `io.github.tombentley.kroxylicious.manipulation.spi.payload` (and the shared failure model in
+  `io.github.tombentley.kroxylicious.manipulation.spi.error`).
 * The operator reference (`operator-reference.adoc`): configuration schema, error-handling
   matrix, memory budget, deployment — everything on the operating side of the line.
 * Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
   (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
-  (`manipulation-format-json`, payload scope), `ApplyTo` (`manipulation-filter`, the
+  (`manipulation-format-json-jackson2`, payload scope), `ApplyTo` (`manipulation-filter`, the
   framework's own cross-scope bridge).

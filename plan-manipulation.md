@@ -98,6 +98,8 @@ as below. Renaming later is mechanical.
 
 ## 3. Design summary (what the SPIs look like)
 
+**Namespaces after the 2026-12-15 restructure (supersedes references below):** the contracts were nested — `io.github.tombentley.kroxylicious.manipulation.spi.record` (L1), `io.github.tombentley.kroxylicious.manipulation.spi.payload` (L2) and `io.github.tombentley.kroxylicious.manipulation.spi.error` (the sealed failure model); `HeaderView` (the `ResolvedRecord` header element) lives in `manipulation.records` and is used by the engine and both scopes; the engine's `RecordTransform` is now `RecordEditor`. Where this document names an old path, read it against that layout.
+
 Two layers with deliberately asymmetric SPIs, plus an internal L0 engine. Everything is
 the edit model — **views in, edits out** — so byte-splicing of unedited records, the
 pristine whole-batch copy, and header-only rewrites all fall out for free.
@@ -106,15 +108,21 @@ pristine whole-batch copy, and header-only rewrites all fall out for free.
 L0  manipulation-records    views & edits, encoder, async bounded-window driver.
                             Framework-owned. Ported engine + fixes.
 
-L1  manipulation-spi        Record scope, whole-record power, async: RecordTransformService
-                            + RecordTransform returning the StepOutcome union
-                            (StepEdit | StepFailure). Signing, header injection, framing,
-                            record encryption, per-record authz, fetch-side drop.
+L1  manipulation-spi        (spi.record pkg)  Record scope, whole-record power, async:
+                            RecordTransformService + RecordTransform returning
+                            the StepOutcome union (StepEdit | StepFailure).
+                            Signing, header injection, framing, record
+                            encryption, per-record authz, fetch-side drop.
 
-L2  manipulation-payload-spi  One record member in, one out, bytes as the seam currency:
-                            PayloadTransform(Service), immutable self-describing Payload,
-                            PayloadCodec (+ zero-marshalling rule). Masking, record member
+L2  manipulation-spi        (spi.payload pkg)  One record member in, one out, bytes as
+                            the seam currency: PayloadTransform(Service),
+                            immutable self-describing Payload, PayloadCodec
+                            (+ zero-marshalling rule). Masking, record member
                             encryption, redaction, format conversion.
+                            (Merged into `manipulation-spi` pre-0.1.0;
+                            references Subject — one kroxylicious type,
+                            added in S5 — and manipulation.records.HeaderView,
+                            the unified header type, in-project.)
 ```
 
 Principles (carried from `../kroxy-dm/plan-spi-layers.md`):
@@ -161,6 +169,8 @@ Changes relative to the investigation code, applied during the port (phase P2/P3
 
 - **Delete** the synchronous `RecordTransform` interface and `apply*` terminals.
   Synchronous = `completedFuture`; the driver already streams completed stages inline.
+  (The surviving async engine interface is now named `RecordEditor`; it is *not* the SPI
+  step type — see the namespace note above.)
 - **Issue-gate fix**: `step()` gates opening a new batch on `issued - emitted >= window`
   but issues records of an *open* batch unconditionally; gate per-record issuing too.
   After this, W is a real bound on in-flight transforms rather than "W + whole batch".
@@ -198,8 +208,10 @@ public interface StageInput {
 }
 
 public record ResolvedRecord(@Nullable ByteBuffer key, @Nullable ByteBuffer value,
-                             Header[] headers, long timestamp) {}
-// (illustrative; lives in manipulation-records as RecordEdit.resolve()'s return type)
+                             List<HeaderView> headers, long timestamp) {}
+// (illustrative; lives in manipulation-records as RecordEdit.resolve()'s return type;
+//  HeaderView likewise lives in manipulation-records and is the one header type used
+//  by the engine and both SPI scopes)
 
 public sealed interface StepOutcome permits StepEdit, StepFailure {}
 public record StepEdit(RecordEdit edit) implements StepOutcome {}
@@ -231,7 +243,7 @@ Semantics (contract, enforced at the fold boundary and in review):
   `StepFailure` fails the partition atomically (subject to `onError`); attribution
   (step index + plugin name) travels on `StepFailure`.
 
-### 3.3 L2 — payload scope SPI (`manipulation-payload-spi`)
+### 3.3 L2 — payload scope SPI (`manipulation-spi`, `spi.payload` package)
 
 ```java
 public interface PayloadTransform {
@@ -300,8 +312,8 @@ framework (`manipulation-filter`):
 steps:
   - plugin: ApplyTo
     config:
-      to: value                 # key | value | header(x-trace-id) — closed enum; header = exact name
-      absent: skip              # skip | fail | clear   (default: skip)
+      recordMember: recordValue # recordKey | recordValue | headersWithKey(x-trace-id) — closed enum; header = exact name
+      onAbsentMember: skip      # skip | fail | clear   (default: skip)
       via:                      # L2 plugin, resolved + instanceof-checked at startup
         plugin: JsonRemoveProperties
         config: { remove: ["$.card.cvv"] }
@@ -335,14 +347,14 @@ config:
             config: { key: x-trace-id, value: "00-abc-01" }
           - plugin: ApplyTo
             config:
-              to: value
+              recordMember: recordValue
               via: { plugin: JsonRemoveProperties, config: { remove: ["$.card.cvv"] } }
         onError: { policy: respond }  # optional; overrides filter default
 ```
 
 Choice-of-representation rules: `onError` is always a map (`policy` is the only
 discriminant; `{INVALID_RECORD, POLICY_VIOLATION}` for permanent,
-`UNKNOWN_SERVER_ERROR` fixed for dependency failures); `drop` on produce is
+`UNKNOWN_SERVER_ERROR` fixed for temporary failures); `drop` on produce is
 startup-rejected; the direction × policy matrix is validated in `initialize`, beside the
 existing fail-fast checks. `SchemaRef` may exist (later) as *plugin* config for
 schema-selection plugins — it is not in the filter config. The `transformations`/
@@ -392,7 +404,7 @@ byte-identical to what the proxy writes*).
      carries `recordErrors: [{batchIndex, batchIndexErrorMessage}]` naming the position
      of the offending record **within its batch** (0-based, wire order; the KIP-467 wire
      semantics — the broker validates with a positional zipWithIndex) plus a partition
-     `errorMessage`. Dependency failures instead use `UNKNOWN_SERVER_ERROR` with **no**
+     `errorMessage`. Temporary failures instead use `UNKNOWN_SERVER_ERROR` with **no**
      `recordErrors` (retriable, broker never saw the request). `recordErrors` requires
      produce v8+; absent silently on earlier versions.
    - Fetch-side `respond`: failed partitions rewritten in place (`records=null`,
@@ -406,7 +418,7 @@ byte-identical to what the proxy writes*).
 6. **Facts the config validator enforces at startup** (fail-fast): drop×produce
    rejection; `onError` direction matrix; every referenced plugin exists and
    instanceof-checks for its layer (`ApplyTo.via` ⇒ `PayloadTransformService`);
-   `header(name)` targets exact-match only; batch edits (compression/timestamp-shift)
+   `headersWithKey(<name>)` targets exact-match only; batch edits (compression/timestamp-shift)
    wire or are rejected — never silently ignored; no configuration is accepted and then
    dropped on the floor, ever.
 
@@ -420,8 +432,10 @@ all kroxylicious artifacts.
 ```
 manipulation/                      parent pom (dependencyManagement, build, CI)
 ├── manipulation-records/          L0 engine: views, edits, encoder, driver, options
-├── manipulation-spi/              L1 record-scope SPI + TransformException + StepOutcome
-├── manipulation-payload-spi/      L2 payload-scope SPI: Payload, PayloadCodec, CodecTag
+├── manipulation-spi/              L1 record-scope SPI + L2 payload-scope SPI:
+│                                  RecordTransform/StepOutcome (spi.record), Payload,
+│                                  PayloadCodec, CodecTag (spi.payload), sealed
+│                                  TransformException hierarchy (spi.error)
 ├── manipulation-sdk/              SDK helpers (Framing, SchemaFingerprints) [phase P11+]
 ├── manipulation-budget/           InflightBudget: async byte-permit pool [P9]
 ├── manipulation-filter/           the Kroxylicious filter plugin (FilterFactory):
@@ -435,14 +449,15 @@ manipulation/                      parent pom (dependencyManagement, build, CI)
 └── manipulation-it/               integration tests: real proxy + real Kafka cluster
 ```
 
-Dependency direction (A ← B means B depends on A): `manipulation-payload-spi` is
-self-contained (published seam; no kroxylicious coupling, no `manipulation-records`);
-`manipulation-records` depends only on the pinned kroxylicious artifacts;
-`manipulation-spi` depends on `manipulation-records`; `manipulation-filter` depends on
-`records` + `spi` + `payload-spi` + `budget`; `manipulation-format-json` on
-`payload-spi` only; `manipulation-plugins` on `spi`; `manipulation-test-plugins` on
-`spi` (+ `payload-spi` for a test codec); `manipulation-it` depends on all. No module
-depends on anything kroxylicious beyond the pinned artifacts.
+Dependency direction (A ← B means B depends on A): the payload-scope package carried by
+`manipulation-spi` references only our own types (`Subject`, and — since the header
+unification — `manipulation.records.HeaderView`); `manipulation-records` depends only on the pinned kroxylicious artifacts;
+`manipulation-spi` depends on `manipulation-records` (its own `kroxylicious-api` usage is
+provided scope); `manipulation-filter` depends on `records` + `spi` + `budget`;
+`manipulation-format-json` on `spi` only; `manipulation-plugins` on `spi`;
+`manipulation-test-plugins` on `spi` (+ the `spi` test-jar for a test codec);
+`manipulation-it` depends on all. No module depends on anything kroxylicious beyond the
+pinned artifacts.
 
 ### Phases
 
@@ -501,8 +516,8 @@ phase: `ResolvedRecord` key/value are enforced read-only views (`asReadOnlyBuffe
 **P4 — L1 SPI module** (`manipulation-spi`). *Landed* — commit `396c5b4`.
 Depends on `manipulation-records` (for `BatchView`/`RecordView`/`RecordEdit`/`ResolvedRecord`).
 `RecordTransformService`, `RecordTransform`, `StageInput`,
-`StepOutcome`/`StepEdit`/`StepFailure`, `TransformException` (`permanent(...)` /
-`dependency(...)` factories; unchecked; attribution strings), `TransformInitializationContext`
+`StepOutcome`/`StepEdit`/`StepFailure`, `TransformException` (sealed hierarchy —
+`PermanentTransformException` / `TemporaryTransformException` non-sealed cases; unchecked; attribution strings), `TransformInitializationContext`
 (`serviceClient`/`pluginInstance` — mirrors the kroxylicious interface plugins already
 know), package-info contract docs (threading, thread-safety, lifecycle) that state the
 client contract only, per §3 principle 6: what a plugin author must know — plus explicit
@@ -512,8 +527,7 @@ carries a minimal worked example of the intended usage so the contract is discov
 without prose. `ResolvedRecord`
 stays in `manipulation-records` (it is the return type of `RecordEdit.resolve()`);
 `manipulation-spi` imports it from there — no cycle. API-only: no
-behaviour. Also landed as part of the phase: `TransformException` is final with a frozen
-`Category` enum (`permanent`/`dependency` factories); `StageInput.resolved()` throws
+behaviour. Also landed as part of the phase: `TransformException` hierarchy sealed — exactly two non-sealed cases (`PermanentTransformException`/`TemporaryTransformException`), `Category` enum and factories gone; `StageInput.resolved()` throws
 `IllegalStateException` unless the pending outcome is a non-drop `StepEdit` (mirrors
 `RecordEdit.resolve()`); the sealed `StepOutcome` is documented as fixed for the lifetime
 of an SPI major version; the `api-compat` japicmp profile is wired (activates on
@@ -569,7 +583,7 @@ config rejected at startup, produce/fetch/share-fetch paths.
 `StageInputImpl` (resolved() rebuilt on edit change), fold construction (per-record,
 config order, `StepFailure` propagation, drop-on-produce rejected at the fold boundary),
 single window slot per record across stages, attribution (step index + plugin name), the
-`ApplyTo` bridge L1 plugin (`to: key|value|header(name)`, `absent: skip|fail|clear`,
+`ApplyTo` bridge L1 plugin (`recordMember: recordKey|recordValue|headersWithKey(<name>)`, `onAbsentMember: skip|fail|clear`,
 `via:` instanceof-checked at startup, header exact-name only), `RecordEdit.value(...)`
 sugar validated, `manipulation-test-plugins` arrives here (RecordingPlugin,
 ScriptedFailurePlugin, LatencyPlugin). Failure ⇒ whole-partition fail-closed for now
@@ -577,7 +591,7 @@ ScriptedFailurePlugin, LatencyPlugin). Failure ⇒ whole-partition fail-closed f
 *Tests*: fold ordering, last-writer-wins, header concat, `REPLACE_ALL` supersede,
 `StepFailure` attribution (index + name), one window slot across a 6-stage fold
 (instrumented plugin asserting max concurrent stages per record == 1), `ApplyTo`
-behaviours (absent→skip/fail/clear, header exact name, one-level nesting enforced,
+behaviours (onAbsentMember→skip/fail/clear, header exact name, one-level nesting enforced,
 wrong-layer `via` plugin rejected at startup), drop-on-produce mid-fold rejection,
 batch axis + record pipeline compose (recompress + mask in one pass).
 
@@ -587,14 +601,14 @@ always-map YAML, direction validation at startup; `StepFailure` → policy appli
 **KIP-467 produce `respond`**: request not forwarded, all partitions `INVALID_RECORD`,
 guilty partitions carry `recordErrors` (the position of the offending record within its
 batch + message, the KIP-467 wire semantics) — mirror
-`kroxylicious-record-validation`'s approach via `shortCircuitResponse`; dependency
+`kroxylicious-record-validation`'s approach via `shortCircuitResponse`; temporary
 failures → `UNKNOWN_SERVER_ERROR`, no `recordErrors`; fetch/share-fetch `respond`:
 failed partitions rewritten `records=null` + `errorCode`, siblings deliver; **`OnError`
 L1 decorator plugin** (`on: permanent|any`, `substitute: {clearValue: true}` etc.) in
 `manipulation-plugins`; `manipulation.errors{policy,category}` metric; WARN log per
 manipulation on passthrough (never silent). *Tests*: full policy × direction matrix;
 KIP-467 response asserted record-by-record in a produce harness (record position within
-its batch correct for multi-batch partitions); dependency→`UNKNOWN_SERVER_ERROR`; absorber precedence
+its batch correct for multi-batch partitions); temporary→`UNKNOWN_SERVER_ERROR`; absorber precedence
 (downstream sees failure; first absorber wins; non-absorbed → terminal policy); fetch
 partition rewrite leaves siblings intact; passthrough counted and logged. The
 `StepFailure`/`TransformException` semantics documented in javadoc are the client
@@ -744,7 +758,7 @@ Decisions made landing the phase:
 - Wire-level KIP-467 `recordErrors` (offending record's position within its batch,
   multi-batch) stays pinned by the unit tests (`RecordManipulationFilterErrorTest`); the
   ITs assert the client-visible surface instead — `INVALID_RECORD` surfaces as
-  `InvalidRecordException` (dependency failures as `UnknownServerException`), and nothing
+  `InvalidRecordException` (temporary failures as `UnknownServerException`), and nothing
   is consumable afterwards. `recordErrors` are not exposed by the Java client.
 - `BudgetThrottleIT`: an oversized reservation (2 KB record against a 1 KiB budget with
   `compressionRatio`/`outputToInputSizeRatio` = 1.0) is admitted only when the pool is
@@ -861,8 +875,8 @@ Decisions made landing the phase:
   a toolchain.
 
 **P18 — SPI compatibility policy + japicmp in CI** (`docs/spi-compatibility.adoc`,
-asciidoc). *Landed* — commit `7e1886c`. Semver policy for the three API modules (`manipulation-records`,
-`manipulation-spi`, `manipulation-payload-spi`): frozen at 0.1.0 except additive;
+asciidoc). *Landed* — commit `7e1886c`. Semver policy for the API modules (`manipulation-records`,
+`manipulation-spi`, the latter covering the record- and payload-scope packages): frozen at 0.1.0 except additive;
 `japicmp` gates in CI against the last released version; what counts as additive; how a
 release bumps the pin. CI wiring: a job resolves the last released version (git tag; else a
 published GitHub release, resolving the version from Maven Central; no Central call at all
@@ -968,8 +982,8 @@ above).
   latches and bounded `await`; budget behavior asserted, never timed loosely.
 - **Contract tests**: `manipulation-test-plugins` (RecordingPlugin capturing every
   `StageInput`, ScriptedFailurePlugin, LatencyPlugin) shared by unit tests and ITs.
-- **API stability**: `japicmp` on `manipulation-spi` / `manipulation-payload-spi` /
-  `manipulation-records` from 0.1.0; additive-only between minors.
+- **API stability**: `japicmp` on `manipulation-spi` / `manipulation-records` from 0.1.0;
+  additive-only between minors.
 - **Coverage**: engine ≥ 90% line/branch (it's the correctness core); SPI modules
   compile+lint only; filter ≥ 85%; `manipulation-it` covers the main flows end-to-end,
   not permutations.

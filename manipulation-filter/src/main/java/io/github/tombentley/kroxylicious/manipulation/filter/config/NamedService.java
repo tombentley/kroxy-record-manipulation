@@ -11,7 +11,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.kroxylicious.proxy.plugin.PluginImplConfig;
 import io.kroxylicious.proxy.plugin.PluginImplName;
 
-import io.github.tombentley.kroxylicious.manipulation.filter.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
 
 /**
  * A named, shared service instance created at startup and closed with the filter. Other plugins refer to

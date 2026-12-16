@@ -20,13 +20,13 @@ import io.kroxylicious.proxy.plugin.Plugin;
 
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
  * A step that records what it saw and changes nothing. Every invocation is journalled into the shared
@@ -132,10 +132,10 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
                         ResolvedRecord resolved = input.resolved();
                         keySize = resolved.key() == null ? -1 : resolved.key().remaining();
                         valueSize = resolved.value() == null ? -1 : resolved.value().remaining();
-                        headerCount = resolved.headers().length;
+                        headerCount = resolved.headers().size();
                     }
                 }
-                invocations.add(new Invocation(input.original().offset(), input.batch().batchOrdinal(), shape,
+                invocations.add(new Invocation(input.offset(), input.batch().batchOrdinal(), shape,
                         keySize, valueSize, headerCount));
             }
             finally {

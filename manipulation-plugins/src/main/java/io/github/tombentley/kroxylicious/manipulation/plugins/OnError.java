@@ -15,19 +15,19 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
  * A decorator that absorbs failures reported by earlier steps in a record's pipeline.
  *
- * <p>When the pending outcome for the record is a {@link StepFailure} and its category matches {@code on}
+ * <p>When the pending outcome for the record is a {@link StepFailure} and the failure kind matches {@code on}
  * ({@code permanent} — the default — or {@code any}), the configured {@code substitute} edit is returned in
  * its place: the record proceeds down the pipeline with the substitution applied, and the failure is absorbed.
  * Otherwise the failure — or the pending edit, if there is no failure — passes through unchanged.</p>
@@ -44,7 +44,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.TransformInitializatio
  *       clearValue: true      # clearKey | clearValue | clearHeaders; at least one must be true
  * }</pre>
  *
- * <p>{@code on: permanent} absorbs only permanent failures. Dependency failures (a registry, a key service,
+ * <p>{@code on: permanent} absorbs only permanent failures. Temporary failures (a registry, a key service,
  * I/O) are left to be retried or to fail the record as configured; use {@code on: any} to absorb those too.</p>
  *
  * <p>The substitution is applied per record, after the steps before this one in the configured pipeline; steps
@@ -88,7 +88,7 @@ public final class OnError implements RecordTransformService<OnError.Config> {
                     // no failure to absorb; this step changes nothing
                     return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
                 }
-                if (mode == Mode.PERMANENT && failure.cause().category() != TransformException.Category.PERMANENT) {
+                if (mode == Mode.PERMANENT && !(failure.cause() instanceof PermanentTransformException)) {
                     // not a failure this decorator absorbs: pass it through unchanged
                     return CompletableFuture.completedFuture(failure);
                 }

@@ -9,7 +9,6 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -23,6 +22,7 @@ import org.slf4j.Logger;
 import io.micrometer.core.instrument.Counter;
 
 import io.kroxylicious.identity.Identity;
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.Uuid;
 import io.kroxylicious.kafka.common.message.FetchResponseData;
 import io.kroxylicious.kafka.common.message.ProduceRequestData;
@@ -47,11 +47,11 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchTransform;
+import io.github.tombentley.kroxylicious.manipulation.records.RecordEditor;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -108,9 +108,6 @@ public final class RecordManipulationFilter implements
 
     private static final Logger LOGGER = getLogger(RecordManipulationFilter.class);
 
-    /** The lowercase category label used for dependency failures (shared with the KIP-467 builder). */
-    static final String DEPENDENCY_CATEGORY = TransformException.Category.DEPENDENCY.name().toLowerCase(Locale.ROOT);
-
     private final Init init;
 
     private final TransformOptions options;
@@ -149,7 +146,7 @@ public final class RecordManipulationFilter implements
                 .toList();
         return topicNames(context, idsToResolve).thenCompose(topicNameMapping -> {
             String clusterName = context.getVirtualClusterName();
-            Identity subject = authenticatedSubject(context);
+            Subject subject = authenticatedSubject(context);
             List<PartitionWorkItem> workItems = new ArrayList<>();
             for (var topicData : request.topicData()) {
                 String topicName = resolveTopicName(topicData.name(), topicData.topicId(), topicNameMapping,
@@ -167,7 +164,7 @@ public final class RecordManipulationFilter implements
                         // error/empty partitions carry no records; never inspect them
                         continue;
                     }
-                    workItems.add(new PartitionWorkItem(topicName, partitionData.index(), records, matching,
+                    workItems.add(new PartitionWorkItem(topicName, partitionData.index(), subject, records, matching,
                             partitionData::setRecords,
                             // the produce path never error-codes partitions; a failure short-circuits the whole request
                             errorCode -> {
@@ -218,7 +215,7 @@ public final class RecordManipulationFilter implements
                 .toList();
         return topicNames(context, idsToResolve).thenCompose(topicNameMapping -> {
             String clusterName = context.getVirtualClusterName();
-            Identity subject = authenticatedSubject(context);
+            Subject subject = authenticatedSubject(context);
             List<PartitionWorkItem> workItems = new ArrayList<>();
             for (var topicData : response.responses()) {
                 String topicName = resolveTopicName(topicData.topic(), topicData.topicId(), topicNameMapping,
@@ -236,7 +233,7 @@ public final class RecordManipulationFilter implements
                         // partitions carrying an error carry no records; never inspect them
                         continue;
                     }
-                    workItems.add(new PartitionWorkItem(topicName, partitionData.partitionIndex(), records, matching,
+                    workItems.add(new PartitionWorkItem(topicName, partitionData.partitionIndex(), subject, records, matching,
                             partitionData::setRecords,
                             errorCode -> {
                                 partitionData.setRecords(null);
@@ -272,7 +269,7 @@ public final class RecordManipulationFilter implements
                 .toList();
         return topicNames(context, idsToResolve).thenCompose(topicNameMapping -> {
             String clusterName = context.getVirtualClusterName();
-            Identity subject = authenticatedSubject(context);
+            Subject subject = authenticatedSubject(context);
             List<PartitionWorkItem> workItems = new ArrayList<>();
             for (var topicData : response.responses()) {
                 String topicName = resolveTopicName(null, topicData.topicId(), topicNameMapping,
@@ -290,7 +287,7 @@ public final class RecordManipulationFilter implements
                         // partitions carrying an error carry no records; never inspect them
                         continue;
                     }
-                    workItems.add(new PartitionWorkItem(topicName, partitionData.partitionIndex(), records, matching,
+                    workItems.add(new PartitionWorkItem(topicName, partitionData.partitionIndex(), subject, records, matching,
                             partitionData::setRecords,
                             errorCode -> {
                                 partitionData.setRecords(null);
@@ -352,7 +349,7 @@ public final class RecordManipulationFilter implements
         }
         // every failure is respond-policy: error-code the guilty partitions; siblings deliver normally
         for (PartitionOutcome failure : failures) {
-            failure.item().failPartition().accept(errorCodeFor(categoryOf(failure)));
+            failure.item().failPartition().accept(errorCodeFor(failure));
         }
         writeBackAll(outcomes);
         return forward.get();
@@ -368,8 +365,23 @@ public final class RecordManipulationFilter implements
         long charge = MessageCharge.of(workItems, resourceControl.compressionRatio(),
                 resourceControl.outputToInputSizeRatio());
         return budget.acquire(charge)
-                .thenComposeAsync(permit -> body.get()
-                        .whenComplete((result, error) -> permit.close()), options.executor());
+                .thenComposeAsync(permit -> {
+                    final CompletionStage<T> stage;
+                    try {
+                        stage = body.get();
+                    }
+                    catch (RuntimeException | Error e) {
+                        // the body does synchronous work before any future exists (buffer allocation, metric
+                        // registration, fold construction); losing the permit here leaks the bytes from the pool for good
+                        permit.close();
+                        throw e;
+                    }
+                    if (stage == null) {
+                        permit.close();
+                        throw new IllegalStateException("withBudget body returned a null stage");
+                    }
+                    return stage.whenComplete((result, error) -> permit.close());
+                }, options.executor());
     }
 
     /**
@@ -387,13 +399,13 @@ public final class RecordManipulationFilter implements
         for (PartitionWorkItem workItem : workItems) {
             ByteBufferOutputStream out = bufferFactory.apply(Math.max(workItem.records().sizeInBytes(), 1));
             BatchTransform batchTransform = batchTransformFor(workItem.manipulations());
-            RecordTransform recordTransform = recordTransformFor(workItem, direction, options.executor(),
+            RecordEditor recordEditor = recordTransformFor(workItem, direction, options.executor(),
                     ManipulationMetrics.recordsCounter(clusterName, direction.name()), clusterName);
             CompletableFuture<PartitionOutcome> partition = CompletableFuture
                     .<MemoryRecords> completedFuture(null)
                     // the async terminal must be invoked on the assembly executor
                     .thenComposeAsync(ignored -> RecordFrames.of(workItem.records())
-                            .applyAsync(batchTransform, recordTransform, out, options), options.executor())
+                            .applyAsync(batchTransform, recordEditor, out, options), options.executor())
                     .handle((records, error) -> {
                         if (error == null) {
                             return new PartitionOutcome(workItem, records);
@@ -453,12 +465,19 @@ public final class RecordManipulationFilter implements
     }
 
     /**
-     * {@return the category label of a failure: {@code permanent} or {@code dependency}}
+     * {@return the category label of a failure cause: {@code permanent} or {@code temporary}}
+     */
+    static String categoryLabel(Throwable cause) {
+        return cause instanceof TemporaryTransformException ? "temporary" : "permanent";
+    }
+
+    /**
+     * {@return the category label of a failure: {@code permanent} or {@code temporary}}
      */
     static String categoryOf(PartitionOutcome outcome) {
         Throwable error = outcome.error();
         if (error instanceof FoldFailureException fold) {
-            return fold.failure().cause().category().name().toLowerCase(Locale.ROOT);
+            return categoryLabel(fold.failure().cause());
         }
         return "permanent";
     }
@@ -477,8 +496,12 @@ public final class RecordManipulationFilter implements
         return terminalPolicyOf(outcome, defaultPolicy).policy() == ErrorPolicy.Policy.FAIL;
     }
 
-    private static short errorCodeFor(String category) {
-        return DEPENDENCY_CATEGORY.equals(category) ? Errors.UNKNOWN_SERVER_ERROR.code() : Errors.INVALID_RECORD.code();
+    private static short errorCodeFor(PartitionOutcome outcome) {
+        Throwable error = outcome.error();
+        Throwable cause = error instanceof FoldFailureException fold ? fold.failure().cause() : error;
+        return cause instanceof TemporaryTransformException
+                ? Errors.UNKNOWN_SERVER_ERROR.code()
+                : Errors.INVALID_RECORD.code();
     }
 
     private static List<ConfiguredStep> pipelineOf(PartitionWorkItem workItem) {
@@ -532,19 +555,19 @@ public final class RecordManipulationFilter implements
 
     /**
      * The record axis: the ordered fold of the configured steps of every matching manipulation, run inside one
-     * engine transform per record (one engine window slot per record, sequential steps per record).
+     * engine editor per record (one engine window slot per record, sequential steps per record).
      */
-    private RecordTransform recordTransformFor(PartitionWorkItem workItem,
-                                               Direction direction,
-                                               Executor executor,
-                                               Counter recordsMeter,
-                                               String clusterName) {
+    private RecordEditor recordTransformFor(PartitionWorkItem workItem,
+                                            Direction direction,
+                                            Executor executor,
+                                            Counter recordsMeter,
+                                            String clusterName) {
         List<ConfiguredStep> pipeline = pipelineOf(workItem);
         ErrorPolicy defaultPolicy = init.defaultErrorPolicy();
         String topicName = workItem.topicName();
         int partitionIndex = workItem.partitionIndex();
         RecordFold.FailureReporter reporter = (failure, policy) -> {
-            String category = failure.cause().category().name().toLowerCase(Locale.ROOT);
+            String category = categoryLabel(failure.cause());
             ManipulationMetrics.errorsCounter(clusterName, direction.name(), policy.policy().wire(), category).increment();
             LOGGER.atWarn()
                     .addKeyValue("topic", topicName)
@@ -556,7 +579,8 @@ public final class RecordManipulationFilter implements
                     .addKeyValue("plugin", failure.pluginName())
                     .log("Manipulation failed; the configured onError policy was applied to the record");
         };
-        return RecordFold.create(pipeline, direction, executor, recordsMeter, defaultPolicy, reporter);
+        return RecordFold.create(pipeline, direction, executor, recordsMeter, defaultPolicy, reporter,
+                topicName, partitionIndex, workItem.subject());
     }
 
     private static @Nullable String mappedName(@Nullable String name,
@@ -606,9 +630,20 @@ public final class RecordManipulationFilter implements
         return topicId != null && !Uuid.ZERO_UUID.equals(topicId);
     }
 
+    /**
+     * Resolves the client subject once per message, converting the proxy's (deprecated) subject to the stable
+     * {@link Subject} the plugin SPI exposes. The conversion is written against the {@link Identity} bridge, so
+     * it survives the proxy returning either concrete Subject type unchanged.
+     */
     @SuppressWarnings("removal") // FilterContext#authenticatedSubject returns the deprecated Subject; it implements Identity
-    private static Identity authenticatedSubject(FilterContext context) {
-        return context.authenticatedSubject();
+    private static Subject authenticatedSubject(FilterContext context) {
+        return asSubject(context.authenticatedSubject());
+    }
+
+    private static Subject asSubject(Identity identity) {
+        // every Identity is a Subject already or carries the same principals; either way the record is a lossless,
+        // defensive re-wrap (the set is referenced, not copied)
+        return identity instanceof Subject subject ? subject : new Subject(identity.principals());
     }
 
     private static String topicNames(ProduceRequestData request, TopicNameMapping topicNameMapping) {

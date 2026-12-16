@@ -13,22 +13,23 @@ import java.util.concurrent.CompletionStage;
 
 import org.junit.jupiter.api.Test;
 
-import io.kroxylicious.kafka.common.header.Header;
-import io.kroxylicious.kafka.common.header.internals.RecordHeader;
+import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.record.TimestampType;
 import io.kroxylicious.kafka.common.record.internal.CompressionType;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -152,8 +153,8 @@ class OnErrorTest {
         }
 
         @Override
-        public Header[] headers() {
-            return new Header[]{ new RecordHeader("h", "x".getBytes(StandardCharsets.UTF_8)) };
+        public List<HeaderView> headers() {
+            return List.of(new HeaderView("h", ByteBuffer.wrap("x".getBytes(StandardCharsets.UTF_8)).asReadOnlyBuffer()));
         }
 
         @Override
@@ -165,13 +166,43 @@ class OnErrorTest {
     private static StageInput input(StepOutcome pending) {
         return new StageInput() {
             @Override
+            public String topic() {
+                return "test-topic";
+            }
+
+            @Override
+            public int partition() {
+                return 0;
+            }
+
+            @Override
+            public Subject subject() {
+                return Subject.anonymous();
+            }
+
+            @Override
             public BatchView batch() {
                 return BATCH;
             }
 
             @Override
-            public RecordView original() {
-                return RECORD;
+            public long offset() {
+                return RECORD.offset();
+            }
+
+            @Override
+            public long timestamp() {
+                return RECORD.timestamp();
+            }
+
+            @Override
+            public int sequence() {
+                return RECORD.sequence();
+            }
+
+            @Override
+            public int sizeInBytes() {
+                return RECORD.sizeInBytes();
             }
 
             @Override
@@ -190,11 +221,22 @@ class OnErrorTest {
     }
 
     private static StepFailure permanent() {
-        return new StepFailure(TransformException.permanent("boom"), 3, "failing-step");
+        return new StepFailure(new PermanentTransformException("boom"), 3, "failing-step");
     }
 
-    private static StepFailure dependency() {
-        return new StepFailure(TransformException.dependency("registry down"), 3, "failing-step");
+    private static StepFailure temporary() {
+        return new StepFailure(new TemporaryTransformException("registry down"), 3, "failing-step");
+    }
+
+    /**
+     * The shape of the failure `ApplyTo` produces for a nested payload-scope failure under {@code on: permanent}:
+     * the bridge preserves the temporary case, wrapping the nested failure for attribution (plugin and member
+     * named, the original as cause).
+     */
+    private static StepFailure nestedTemporaryPayloadFailure() {
+        return new StepFailure(new TemporaryTransformException(
+                "payload-scope plugin 'TempFailingPayload' failed for record member 'value': registry down"),
+                2, "ApplyTo");
     }
 
     private static RecordTransform configure(String on, OnError.Substitute substitute) {
@@ -220,7 +262,7 @@ class OnErrorTest {
     void parsesOnCaseInsensitively() {
         assertThat(join(configure("PERMANENT", new OnError.Substitute(true, null, null)).transform(input(permanent()))))
                 .isInstanceOf(StepEdit.class);
-        assertThat(join(configure("Any", new OnError.Substitute(true, null, null)).transform(input(dependency()))))
+        assertThat(join(configure("Any", new OnError.Substitute(true, null, null)).transform(input(temporary()))))
                 .isInstanceOf(StepEdit.class);
     }
 
@@ -272,8 +314,8 @@ class OnErrorTest {
     }
 
     @Test
-    void dependencyFailurePassesThroughWhenOnIsPermanent() {
-        StepFailure pending = dependency();
+    void temporaryFailurePassesThroughWhenOnIsPermanent() {
+        StepFailure pending = temporary();
 
         StepOutcome out = join(configure("permanent", new OnError.Substitute(null, true, null)).transform(input(pending)));
 
@@ -281,8 +323,24 @@ class OnErrorTest {
     }
 
     @Test
-    void dependencyFailureAbsorbedWhenOnIsAny() {
-        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).transform(input(dependency())));
+    void nestedPayloadTemporaryFailureIsNotAbsorbedByPermanent() {
+        StepFailure pending = nestedTemporaryPayloadFailure();
+
+        StepOutcome out = join(configure("permanent", new OnError.Substitute(null, true, null)).transform(input(pending)));
+
+        assertThat(out).isSameAs(pending);
+    }
+
+    @Test
+    void nestedPayloadTemporaryFailureAbsorbedWhenOnIsAny() {
+        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).transform(input(nestedTemporaryPayloadFailure())));
+
+        assertThat(out).isInstanceOf(StepEdit.class);
+    }
+
+    @Test
+    void temporaryFailureAbsorbedWhenOnIsAny() {
+        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).transform(input(temporary())));
 
         assertThat(out).isInstanceOf(StepEdit.class);
     }

@@ -5,8 +5,9 @@
  */
 
 /**
- * The L1 plugins shipped with the filter: small, genuinely useful record-scope plugins a proxy operator can
- * configure alongside the framework's own steps.
+ * The plugins shipped with the filter: small, genuinely useful record-scope steps a proxy operator can
+ * configure alongside the framework's own steps, and the {@link Chain} composite payload-scope step used to
+ * compose payload-scope plugins on one record member.
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)

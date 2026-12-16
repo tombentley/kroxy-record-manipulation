@@ -7,9 +7,8 @@
 package io.github.tombentley.kroxylicious.manipulation.records;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Objects;
-
-import io.kroxylicious.kafka.common.header.Header;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -112,7 +111,7 @@ final class MemberEdits {
      * @param record the record being transformed
      * @return the headers computed by applying the header edits over the record's original headers
      */
-    Header[] resolveHeaders(RecordView record) {
+    List<HeaderView> resolveHeaders(RecordView record) {
         return headers.apply(record.headers());
     }
 

@@ -71,7 +71,7 @@ class RecordEditParityTest {
                                 .addLast("injected", bytes("yes")))
                         .build()),
                 new EditKind("headerReplaceAll", r -> RecordEdit.builder()
-                        .setHeaders(List.of(header("only", "value")))
+                        .setHeaders(List.of(viewHeader("only", "value")))
                         .build()),
                 new EditKind("mixed", r -> RecordEdit.builder()
                         .key(bb("MK")).value(bb("MV"))
@@ -209,7 +209,7 @@ class RecordEditParityTest {
     }
 
     private record Expected(boolean dropped, long offset, long timestamp, byte[] key, byte[] value,
-                            Header[] headers) {}
+                            List<HeaderView> headers) {}
 
     private static List<Expected> expectations(MemoryRecords input, Function<RecordView, RecordEdit> editFn) {
         List<Expected> expected = new ArrayList<>();
@@ -237,7 +237,7 @@ class RecordEditParityTest {
     }
 
     private static MemoryRecords apply(MemoryRecords input, BatchTransform batchTransform,
-                                       RecordTransform transform, ByteBufferOutputStream out) {
+                                       RecordEditor transform, ByteBufferOutputStream out) {
         return RecordFrames.of(input)
                 .applyAsync(batchTransform, transform, out, TransformOptions.builder()
                         .windowSize(4)
@@ -257,15 +257,16 @@ class RecordEditParityTest {
         return out;
     }
 
-    private static void assertHeadersEqual(Header[] actual, Header[] expected) {
-        assertThat(actual.length).isEqualTo(expected.length);
+    private static void assertHeadersEqual(Header[] actual, List<HeaderView> expected) {
+        assertThat(expected).isNotNull();
+        assertThat(actual).hasSameSizeAs(expected);
         for (int i = 0; i < actual.length; i++) {
-            assertThat(actual[i].key()).as("header %d key", i).isEqualTo(expected[i].key());
-            if (expected[i].value() == null) {
+            assertThat(actual[i].key()).as("header %d name", i).isEqualTo(expected.get(i).name());
+            if (expected.get(i).value() == null) {
                 assertThat(actual[i].value()).as("header %d value", i).isNull();
             }
             else {
-                assertThat(actual[i].value()).as("header %d value", i).isEqualTo(expected[i].value());
+                assertThat(actual[i].value()).as("header %d value", i).isEqualTo(bytes(expected.get(i).value()));
             }
         }
     }
@@ -278,6 +279,10 @@ class RecordEditParityTest {
 
     private static Header header(String key, String value) {
         return new RecordHeader(key, bytes(value));
+    }
+
+    private static HeaderView viewHeader(String key, String value) {
+        return new HeaderView(key, value == null ? null : ByteBuffer.wrap(bytes(value)).asReadOnlyBuffer());
     }
 
     private static byte[] bytes(String s) {
