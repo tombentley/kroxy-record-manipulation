@@ -85,14 +85,18 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  * latter as poison entries, so a hot topic referencing an immutable-but-broken id does not re-fetch and
  * re-compile per record.</p>
  *
- * <p>Avro payloads are decoded in one pass per member: a {@code GenericDatumReader} materialises a
- * {@code GenericRecord} graph that is discarded after the read. The reader is not thread-safe, so it is
- * constructed per call and never cached. A payload whose decode leaves bytes unread fails the check
- * (conformance, not success). JSON payloads are parsed with trailing tokens rejected and validated in
- * memory. Both checks delegate to the shared validation helpers in {@code manipulation-framing-confluent},
- * so this plugin and every other framing consumer apply the same rules. Tombstone records
- * (absent member) pass through per the {@code onAbsentMember} policy; note that an absent value is the only
- * member absence the filter can deliver, and both key and value are checked independently.</p>
+ * <p>Avro payloads are walked in one pass per member with an allocation-free decoder — no datum graph is
+ * materialized, so declared repetition counts cannot drive allocations. A payload may not declare more than
+ * {@code avroMaxDecodedItems} array/map elements in total (default {@code 1000000}, {@code 0} disables the
+ * bound); ordering of fields is all that matters. A payload whose decode leaves bytes unread fails the check
+ * (conformance, not success). JSON payloads are parsed as strict UTF-8 with trailing tokens and duplicate keys
+ * rejected and validated in memory. Both checks delegate to the shared validation helpers in
+ * {@code manipulation-framing-confluent}, so this plugin and every other framing consumer apply the same rules.
+ * Tombstone records (absent member) pass through per the {@code onAbsentMember} policy; note that an absent
+ * value is the only member absence the filter can deliver, and both key and value are checked independently.
+ * Avro also offers its own JVM-global system properties ({@code org.apache.avro.limits.*}) for limiting string,
+ * bytes and collection sizes — see the operator reference for what they are and how they compose with this
+ * plugin's bound.</p>
  *
  * <p>Configuration:</p>
  * <pre>{@code
@@ -101,6 +105,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *     service: registry          # required; name of the named service (SchemaRegistryClientFactory) to check against
  *     recordMembers: [recordValue]  # optional; subset of [recordKey, recordValue] (default [recordValue])
  *     onAbsentMember: skip          # optional; skip | fail — what to do when a configured member is absent (default skip)
+ *     avroMaxDecodedItems: 1000000  # optional; bound on array/map elements an Avro payload may declare (default 1000000; 0 disables)
  * }</pre>
  *
  * <p>The configured transform is thread-safe.</p>
@@ -121,8 +126,14 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
      * @param recordMembers which record members to check, a subset of {@code recordKey} and {@code recordValue}
      *        (default {@code [recordValue]}); {@code headersWithKey(<name>)} is rejected at configure time
      * @param onAbsentMember {@code skip} (default) or {@code fail} — what to do when a configured member is absent from the record
+     * @param avroMaxDecodedItems optional bound on the total number of array/map elements an {@code AVRO} payload may
+     *        declare (default {@code 1000000}; {@code 0} disables the bound). The walk itself allocates nothing; the
+     *        bound is what stops a tiny payload declaring an unbounded number of zero-byte elements. Avro's own
+     *        {@code org.apache.avro.limits.*} system properties, if set, apply in addition
      */
-    public record Config(@JsonProperty String service, @JsonProperty List<RecordMemberTarget> recordMembers, @JsonProperty String onAbsentMember) {
+    public record Config(@JsonProperty String service, @JsonProperty List<RecordMemberTarget> recordMembers,
+                         @JsonProperty String onAbsentMember,
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Integer avroMaxDecodedItems) {
 
         /** Defensive copy, so neither the caller's list nor the stored one can be mutated afterwards. */
         public Config {
@@ -133,6 +144,15 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
             recordMembers = recordMembers == null
                     ? List.of(RecordMemberTarget.parse(RecordMemberTarget.RECORD_VALUE))
                     : List.copyOf(recordMembers);
+            if (avroMaxDecodedItems != null && avroMaxDecodedItems < 0) {
+                throw new PluginConfigurationException(
+                        "avroMaxDecodedItems must be at least 0 (0 disables the bound); was " + avroMaxDecodedItems);
+            }
+        }
+
+        /** Backwards-compatible constructor for the common case: no Avro item bound. */
+        public Config(String service, List<RecordMemberTarget> recordMembers, String onAbsentMember) {
+            this(service, recordMembers, onAbsentMember, null);
         }
     }
 
@@ -143,6 +163,10 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         String serviceName = requireService(config.service());
         List<RecordMemberTarget> members = parseMembers(config.recordMembers());
         AbsentPolicy absent = parseOnAbsentMember(config.onAbsentMember());
+
+        long avroMaxItems = config.avroMaxDecodedItems() != null
+                ? config.avroMaxDecodedItems()
+                : SchemaValidation.DEFAULT_MAX_AVRO_ITEMS;
 
         final SchemaRegistryClient client;
         try {
@@ -160,11 +184,12 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
                     "the schema registry service '" + serviceName + "' resolved to null");
         }
 
-        return input -> transform(input, client, members, absent);
+        return input -> transform(input, client, members, absent, avroMaxItems);
     }
 
     private static CompletionStage<StepOutcome> transform(StageInput input, SchemaRegistryClient client,
-                                                          List<RecordMemberTarget> members, AbsentPolicy absent) {
+                                                          List<RecordMemberTarget> members, AbsentPolicy absent,
+                                                          long avroMaxItems) {
         StepOutcome pending = input.pending();
         if (pending instanceof StepFailure) {
             return CompletableFuture.completedFuture(pending);
@@ -195,7 +220,7 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
             // another thread, so the payload is copied and the conformance check runs on the client's
             // fetch executor (or inline, when the schema is already cached)
             byte[] payload = copyRemaining(frame.payload());
-            tasks.add(fetchAndCheck(what, frame.schemaId(), payload, client));
+            tasks.add(fetchAndCheck(what, frame.schemaId(), payload, client, avroMaxItems));
         }
         // configured member order is the failure order: the first member (in configuration order) whose
         // check fails is the one the step reports
@@ -207,16 +232,16 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     }
 
     private static CompletableFuture<Void> fetchAndCheck(String what, int schemaId, byte[] payload,
-                                                         SchemaRegistryClient client) {
+                                                         SchemaRegistryClient client, long avroMaxItems) {
         return client.schemaForIdAsync(schemaId)
-                .thenAccept(entry -> validate(what, entry, payload));
+                .thenAccept(entry -> validate(what, entry, payload, avroMaxItems));
     }
 
-    private static void validate(String what, SchemaEntry entry, byte[] payload) {
+    private static void validate(String what, SchemaEntry entry, byte[] payload, long avroMaxItems) {
         ByteBuffer buffer = ByteBuffer.wrap(payload);
         String rawType = entry.rawSchemaType();
         switch (rawType.toUpperCase(Locale.ROOT)) {
-            case "AVRO" -> checkAvro(what, entry, buffer);
+            case "AVRO" -> checkAvro(what, entry, buffer, avroMaxItems);
             case "JSON" -> checkJson(what, entry, buffer);
             default -> throw new PermanentTransformException(
                     what + " references schema id " + entry.schemaId() + " of type " + rawType
@@ -231,8 +256,8 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         return bytes;
     }
 
-    private static void checkAvro(String what, SchemaEntry entry, ByteBuffer payload) {
-        List<String> problems = conformanceProblems(what, entry, () -> SchemaValidation.validateAvro(entry, payload));
+    private static void checkAvro(String what, SchemaEntry entry, ByteBuffer payload, long avroMaxItems) {
+        List<String> problems = conformanceProblems(what, entry, () -> SchemaValidation.validateAvro(entry, payload, avroMaxItems));
         if (!problems.isEmpty()) {
             throw new PermanentTransformException(what + " " + String.join("; ", problems));
         }

@@ -74,6 +74,35 @@ class SchemaRegistryEnforceBindingTest {
     }
 
     @Test
+    void bindsAvroMaxDecodedItems() throws IOException {
+        SchemaRegistryEnforce.Config config = stepConfig("""
+                manipulations:
+                  - when: { direction: INTO_CLUSTER }
+                    then:
+                      steps:
+                        - plugin: SchemaRegistryEnforce
+                          config:
+                            service: registry
+                            avroMaxDecodedItems: 42
+                """);
+        assertThat(config.avroMaxDecodedItems()).isEqualTo(42);
+    }
+
+    @Test
+    void negativeAvroMaxDecodedItemsFailsAtStartup() {
+        assertBindingFails("""
+                manipulations:
+                  - when: { direction: INTO_CLUSTER }
+                    then:
+                      steps:
+                        - plugin: SchemaRegistryEnforce
+                          config:
+                            service: registry
+                            avroMaxDecodedItems: -1
+                """, "avroMaxDecodedItems");
+    }
+
+    @Test
     void appliesTheDocumentedDefaults() throws IOException {
         SchemaRegistryEnforce.Config config = stepConfig("""
                 manipulations:

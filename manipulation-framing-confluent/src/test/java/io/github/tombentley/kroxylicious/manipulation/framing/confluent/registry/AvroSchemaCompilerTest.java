@@ -39,6 +39,26 @@ class AvroSchemaCompilerTest {
     }
 
     @Test
+    void rejectsBadFieldDefaultAsContentFailure() {
+        // Field defaults that do not match their type surface as AvroTypeException, not SchemaParseException —
+        // these escaped the compiler before and were treated as transport failures (never poison-cached)
+        assertThatThrownBy(() -> new AvroSchemaCompiler().compile(13,
+                "{\"type\":\"record\",\"name\":\"R\",\"fields\":[{\"name\":\"x\",\"type\":\"int\",\"default\":\"nope\"}]}"))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("schema id 13")
+                .hasCauseInstanceOf(org.apache.avro.AvroRuntimeException.class);
+    }
+
+    @Test
+    void rejectsUnresolvableReferenceAsContentFailure() {
+        assertThatThrownBy(() -> new AvroSchemaCompiler().compile(14,
+                "{\"type\":\"record\",\"name\":\"R\",\"fields\":[{\"name\":\"x\",\"type\":\"missing.Type\"}]}"))
+                .isInstanceOf(RegistryContentException.class)
+                .hasMessageContaining("schema id 14")
+                .hasCauseInstanceOf(org.apache.avro.AvroRuntimeException.class);
+    }
+
+    @Test
     void rejectsNullSchema() {
         assertThatThrownBy(() -> new AvroSchemaCompiler().compile(1, null))
                 .isInstanceOf(NullPointerException.class);

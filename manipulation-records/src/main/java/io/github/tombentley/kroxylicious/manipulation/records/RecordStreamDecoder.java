@@ -36,9 +36,12 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  *
  * <p>For v2 batches the record framing is decoded here directly: each record's declared size is read first,
  * checked against the remaining budget, and only then is a buffer allocated for it — no allocation larger
- * than the remaining budget ever happens, no matter what the (untrusted) batch claims. Legacy (magic &lt; V2)
- * batches are handled by a pre-flight pass that decompresses and counts the nested message set without
- * materializing it, after which decoding is capped as usual.</p>
+ * than the remaining budget ever happens, no matter what the (untrusted) batch claims. Header counts are
+ * pre-scanned before materialization and charged against the budget (a tiny header costs ~2 bytes on the wire
+ * but ~an order of magnitude more as objects), with a hard ceiling on headers per record; after decoding, the
+ * pre-scan is cross-checked against the decoded header count. Legacy (magic &lt; V2) batches are handled by a
+ * pre-flight pass that decompresses and counts the nested message set without materializing it, after which
+ * decoding is capped as usual (header counts post-checked).</p>
  */
 final class RecordStreamDecoder {
 
@@ -118,7 +121,25 @@ final class RecordStreamDecoder {
                             + " bytes in record payload, but the record payload reached EOF.");
                 }
                 body.flip();
+                int numHeaders = scanHeaderCount(body, baseOffset, batchOrdinal);
+                if (numHeaders > DecodeLimits.DEFAULT_MAX_HEADERS_PER_RECORD) {
+                    throw new DecompressionLimitException("record (base offset " + baseOffset + ", ordinal " + batchOrdinal
+                            + ") declares " + numHeaders + " headers, exceeding the limit of "
+                            + DecodeLimits.DEFAULT_MAX_HEADERS_PER_RECORD + " headers per record");
+                }
+                remaining -= (long) numHeaders * DecodeLimits.HEADER_OBJECT_CHARGE_BYTES;
+                if (remaining < 0) {
+                    // the header object-graph overhead of this record exceeds the remaining budget — refuse before materializing
+                    throw new DecompressionLimitException("record (base offset " + baseOffset + ", ordinal " + batchOrdinal
+                            + ") declares " + numHeaders + " headers, whose object overhead exceeds the remaining"
+                            + " decompressed-bytes limit (cap " + limits.maxDecompressedBytes() + ")");
+                }
                 Record record = DefaultRecord.readFrom(body, baseOffset, baseTimestamp, baseSequence, logAppendTime);
+                if (record.headers().length != numHeaders) {
+                    // the pre-scan desynced from the decoder — under-counting would silently erode the budget, so fail the batch
+                    throw new InvalidRecordException("record (base offset " + baseOffset + ", ordinal " + batchOrdinal
+                            + ") declares " + numHeaders + " headers but decodes as " + record.headers().length);
+                }
                 views.add(new RecordViewImpl(record));
                 remaining -= sizeOfBodyInBytes;
                 recordsRead++;
@@ -214,6 +235,51 @@ final class RecordStreamDecoder {
     }
 
     /**
+     * Reads a v2 record body to find the header count, without allocating anything and without decoding
+     * the headers themselves. The cost is a handful of varint reads and two buffer seeks — O(1) in the number of
+     * headers. A body that cannot be scanned is malformed; the failure is raised as {@link InvalidRecordException},
+     * matching what the decoder proper would have thrown.
+     */
+    private static int scanHeaderCount(ByteBuffer body, long baseOffset, int batchOrdinal) {
+        ByteBuffer dup = body.duplicate();
+        try {
+            ByteUtils.readVarint(dup); // sizeOfBodyInBytes prefix; consumed before the record framing
+            dup.get(); // attributes
+            ByteUtils.readVarlong(dup); // timestamp delta
+            ByteUtils.readVarint(dup); // offset delta
+            skipBytes(dup, ByteUtils.readVarint(dup)); // key (-1 = absent)
+            skipBytes(dup, ByteUtils.readVarint(dup)); // value (-1 = absent)
+            int numHeaders = ByteUtils.readVarint(dup);
+            if (numHeaders < 0) {
+                throw new InvalidRecordException("Invalid record: negative header count " + numHeaders);
+            }
+            return numHeaders;
+        }
+        catch (InvalidRecordException e) {
+            throw e;
+        }
+        catch (RuntimeException e) {
+            throw new InvalidRecordException(
+                    "malformed record body at base offset " + baseOffset + ", ordinal " + batchOrdinal + ": " + e, e);
+        }
+    }
+
+    private static void skipBytes(ByteBuffer buffer, int length) {
+        if (length == -1) {
+            // -1 marks an absent key or value
+            return;
+        }
+        if (length < -1) {
+            throw new InvalidRecordException("Invalid record: negative key/value length " + length);
+        }
+        if (length > buffer.remaining()) {
+            throw new InvalidRecordException(
+                    "Invalid record: declared key/value length " + length + " exceeds the remaining " + buffer.remaining() + " bytes");
+        }
+        buffer.position(buffer.position() + length);
+    }
+
+    /**
      * Decodes via the streaming iterator, checking the running byte and record counters as records are read
      * (the pre-flight has already bounded the bytes; the record counter bounds the record count, which the
      * byte cap cannot).
@@ -232,7 +298,13 @@ final class RecordStreamDecoder {
                             + ") decodes more than " + limits.maxRecords() + " records");
                 }
                 Record record = iterator.next();
-                bytes += record.sizeInBytes();
+                int numHeaders = record.headers().length;
+                if (numHeaders > DecodeLimits.DEFAULT_MAX_HEADERS_PER_RECORD) {
+                    throw new DecompressionLimitException("batch (base offset " + batch.baseOffset() + ", ordinal " + batchOrdinal
+                            + ") declares a record with " + numHeaders + " headers, exceeding the limit of "
+                            + DecodeLimits.DEFAULT_MAX_HEADERS_PER_RECORD + " headers per record");
+                }
+                bytes += record.sizeInBytes() + (long) numHeaders * DecodeLimits.HEADER_OBJECT_CHARGE_BYTES;
                 if (bytes > limits.maxDecompressedBytes()) {
                     throw new DecompressionLimitException("batch (base offset " + batch.baseOffset() + ", ordinal " + batchOrdinal
                             + ") decodes more than " + limits.maxDecompressedBytes() + " bytes of record data");

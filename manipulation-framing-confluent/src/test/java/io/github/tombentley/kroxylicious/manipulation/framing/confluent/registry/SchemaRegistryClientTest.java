@@ -119,6 +119,27 @@ class SchemaRegistryClientTest {
     }
 
     @Test
+    void compilerStackOverflowErrorIsContentFailureAndIsPoisonCached() {
+        registry.registerRaw(17, 200, "{\"schema\":\"STACK_OVERFLOW\",\"schemaType\":\"BOMB\"}");
+        try (SchemaRegistryClient client = client()) {
+            Assertions.assertThatThrownBy(() -> fetch(client, 17)).isInstanceOf(RegistryContentException.class);
+            // the future completes — no hang — and the id is poison-cached, not re-fetched per record
+            Assertions.assertThatThrownBy(() -> fetch(client, 17)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThat(registry.requestCount()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void compilerRuntimeExceptionIsContentFailureAndIsPoisonCached() {
+        registry.registerRaw(18, 200, "{\"schema\":\"anything\",\"schemaType\":\"BOMB\"}");
+        try (SchemaRegistryClient client = client()) {
+            Assertions.assertThatThrownBy(() -> fetch(client, 18)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThatThrownBy(() -> fetch(client, 18)).isInstanceOf(RegistryContentException.class);
+            Assertions.assertThat(registry.requestCount()).isEqualTo(1);
+        }
+    }
+
+    @Test
     void serverErrorIsNotCached() {
         registry.registerRaw(5, 500, "{\"error_code\":500}");
         try (SchemaRegistryClient client = client()) {

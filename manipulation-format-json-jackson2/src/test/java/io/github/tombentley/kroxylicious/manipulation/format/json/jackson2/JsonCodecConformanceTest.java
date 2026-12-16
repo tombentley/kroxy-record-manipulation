@@ -6,13 +6,14 @@
 
 package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.BooleanNode;
-import com.fasterxml.jackson.databind.node.DoubleNode;
+import com.fasterxml.jackson.databind.node.DecimalNode;
 import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -40,7 +41,7 @@ class JsonCodecConformanceTest extends PayloadCodecConformanceTest<JsonNode> {
         ArrayNode tags = tree.putArray("tags");
         tags.add("a").add("b");
         tree.set("count", IntNode.valueOf(3));
-        tree.set("score", DoubleNode.valueOf(1.5));
+        tree.set("score", DecimalNode.valueOf(new BigDecimal("1.5")));
         tree.set("active", BooleanNode.TRUE);
         tree.set("nothing", NullNode.getInstance());
         ObjectNode nested = tree.putObject("nested");

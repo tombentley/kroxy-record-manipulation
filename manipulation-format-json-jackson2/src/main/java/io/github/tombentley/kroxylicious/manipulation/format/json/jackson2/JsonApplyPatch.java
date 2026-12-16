@@ -6,9 +6,11 @@
 
 package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -41,6 +43,12 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransfo
  *       - { op: replace, path: /card/cvv, value: "***" }
  *       - { op: remove, path: /card/verificationToken }
  * }</pre>
+ *
+ * <p>Two optional maps, <code>readFeatures</code> and <code>deserializationFeatures</code>, relax or adjust the
+ * Jackson mapper used to parse the payload and the patch's values — e.g.
+ * <code>deserializationFeatures: { STRICT_DUPLICATE_DETECTION: false }</code> to cope with a peer that emits
+ * duplicate keys. Keys are Jackson feature enum constant names; an unknown name fails startup. The defaults are
+ * strict (no trailing tokens, no duplicate keys, decimals read exactly, payloads must be UTF-8).</p>
  *
  * <p>The patch is the RFC 6902 document itself, written as a YAML list of operation objects and bound directly at
  * startup — there is no JSON-in-a-string wrapping. Each operation object carries an {@code op}
@@ -83,11 +91,22 @@ public final class JsonApplyPatch implements PayloadTransformService<JsonApplyPa
      * the tree the configuration was bound from can be mutated afterwards without affecting the plugin; null is
      * allowed here and rejected in {@code configure} with a legible message.
      * @param patch the RFC 6902 JSON Patch document, as a YAML list of operation objects (required)
+     * @param readFeatures optional {@code JsonReadFeature} overrides by enum-constant name, applied to the codec's mapper
+     * @param deserializationFeatures optional {@code DeserializationFeature} overrides by enum-constant name, applied to the codec's mapper
      */
-    public record Config(@JsonProperty("patch") JsonNode patch) {
+    public record Config(@JsonProperty("patch") JsonNode patch,
+                         @JsonProperty("readFeatures") @edu.umd.cs.findbugs.annotations.Nullable Map<String, Boolean> readFeatures,
+                         @JsonProperty("deserializationFeatures") @edu.umd.cs.findbugs.annotations.Nullable Map<String, Boolean> deserializationFeatures) {
         /** Defensive copy, so the patch is the plugin's own snapshot; null is rejected at configure time with a clear message. */
         public Config {
             patch = patch == null ? null : patch.deepCopy();
+            readFeatures = readFeatures == null ? null : Map.copyOf(readFeatures);
+            deserializationFeatures = deserializationFeatures == null ? null : Map.copyOf(deserializationFeatures);
+        }
+
+        /** Convenience constructor for the common case: no mapper overrides. */
+        public Config(JsonNode patch) {
+            this(patch, null, null);
         }
     }
 
@@ -103,8 +122,26 @@ public final class JsonApplyPatch implements PayloadTransformService<JsonApplyPa
         Objects.requireNonNull(config, "config must not be null");
         Objects.requireNonNull(context, "context must not be null");
         JsonNode patch = requirePatch(config.patch());
-        JsonCodec codec = new JsonCodec();
-        return new ApplyPatchTransform(patch, codec);
+        final JsonCodec codec;
+        try {
+            codec = new JsonCodec(config.readFeatures(), config.deserializationFeatures());
+        }
+        catch (IllegalArgumentException e) {
+            throw new PluginConfigurationException(e.getMessage(), e);
+        }
+        // Re-read the patch through the same strict codec as the payload it will be applied to: numbers in the
+        // patch arrive as the binding mapper produced them (doubles), while the payload contract is exact
+        // BigDecimal — normalising here keeps node classes aligned, so a `test` op compares like with like and
+        // a `replace` never inserts a DoubleNode into a BigDecimal tree
+        final JsonNode normalizedPatch;
+        try {
+            normalizedPatch = codec.read(ByteBuffer.wrap(codec.write(patch).array()));
+        }
+        catch (RuntimeException e) {
+            throw new PluginConfigurationException(
+                    "patch could not be normalised through the codec: " + e.getMessage(), e);
+        }
+        return new ApplyPatchTransform(normalizedPatch, codec);
     }
 
     private static JsonNode requirePatch(JsonNode patch) {

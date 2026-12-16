@@ -308,6 +308,93 @@ class JsonRemovePropertiesTest {
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("$.[");
     }
+
+    @Test
+    void multipleArrayIndicesFromSiblingPathsRemoveTheIntendedElements() {
+        // remove $.a[0] then $.a[1]: both refer to the original document — sibling paths never observe each other's splices
+        Payload result = configure("$.a[0]", "$.a[1]").apply(bytesOf("{\"a\":[1,2,3]}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.get("a")).hasSize(1);
+        assertThat(tree.get("a").get(0).asInt()).isEqualTo(3);
+    }
+
+    @Test
+    void negativeArrayIndexIsRejectedAtStartup() {
+        JsonRemoveProperties plugin = new JsonRemoveProperties();
+
+        assertThatThrownBy(() -> plugin.configure(new JsonRemoveProperties.Config(List.of("$.a[-1]")), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("$.a[-1]");
+    }
+
+    @Test
+    void negativeSliceBoundIsRejectedAtStartup() {
+        JsonRemoveProperties plugin = new JsonRemoveProperties();
+
+        assertThatThrownBy(() -> plugin.configure(new JsonRemoveProperties.Config(List.of("$.a[-3:-1]")), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("$.a[-3:-1]");
+    }
+
+    @Test
+    void wholeDocumentPathIsRejectedAtStartup() {
+        JsonRemoveProperties plugin = new JsonRemoveProperties();
+
+        assertThatThrownBy(() -> plugin.configure(new JsonRemoveProperties.Config(List.of("$")), initContext()))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("'$'");
+    }
+
+    @Test
+    void unionOfIndicesRemovesExactlyThoseSlots() {
+        Payload result = configure("$.a[0,2]").apply(bytesOf("{\"a\":[1,2,3,4]}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.get("a").toString()).isEqualTo("[2,4]");
+    }
+
+    @Test
+    void positiveSliceRemovesExactlyThoseSlots() {
+        Payload result = configure("$.a[1:3]").apply(bytesOf("{\"a\":[10,20,30,40]}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.get("a").toString()).isEqualTo("[10,40]");
+    }
+
+    @Test
+    void outOfRangeIndexIsANoOpAndKeepsThePayloadReferenceIdentical() {
+        Payload member = bytesOf("{\"a\":[1,2,3]}");
+
+        Payload result = configure("$.a[5]").apply(member, PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        assertThat(result).isSameAs(member);
+    }
+
+    @Test
+    void removingOneScalarDoesNotRemoveAnIdenticallyValuedSibling() {
+        // the tree nodes are value-equal; removal is positional, not by equals()
+        Payload result = configure("$.card.cvv").apply(
+                bytesOf("{\"card\":{\"cvv\":123},\"other\":123}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.get("card").has("cvv")).isFalse();
+        assertThat(tree.get("other").asInt()).isEqualTo(123);
+    }
+
+    @Test
+    void removingArrayElementsFromWildcardMatchesSplicesExactlyThoseElements() {
+        Payload result = configure("$.a[*]").apply(bytesOf("{\"a\":[1,2,3]}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(result);
+        assertThat(tree.get("a")).isEmpty();
+    }
 }
 
 /**

@@ -18,6 +18,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import io.kroxylicious.kafka.common.compress.Compression;
+import io.kroxylicious.kafka.common.header.Header;
+import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.kafka.common.record.internal.DefaultRecordBatch;
 import io.kroxylicious.kafka.common.record.internal.MemoryRecords;
 import io.kroxylicious.kafka.common.record.internal.MutableRecordBatch;
@@ -137,6 +139,53 @@ class DecodeLimitTest {
                 completion -> assertThat(completion.getCause())
                         .isInstanceOfSatisfying(DecompressionLimitException.class,
                                 limit -> assertThat(limit.getMessage()).contains("decompresses to more than")));
+    }
+
+    @Test
+    void recordWithTooManyHeadersIsRefusedBeforeMaterializing() {
+        // ~2 bytes of wire format per header, but ~100 bytes of objects; the decoder must refuse before building them
+        Header[] headers = new Header[DecodeLimits.DEFAULT_MAX_HEADERS_PER_RECORD + 1];
+        Arrays.fill(headers, new RecordHeader("h", new byte[0]));
+        MemoryRecords input = MemoryRecords.withRecords(0L, Compression.NONE,
+                new SimpleRecord(100L, "k".getBytes(StandardCharsets.UTF_8), "v".getBytes(StandardCharsets.UTF_8), headers));
+
+        CompletionStage<MemoryRecords> stage = RecordFrames.of(input).applyAsync(
+                (batch, record) -> CompletableFuture.completedFuture(RecordEdit.keep()),
+                newBuffer(), options(4, 64L * 1024 * 1024, 100));
+
+        assertLimitExceeded(stage, "headers");
+    }
+
+    @Test
+    void recordWithManyHeadersBelowTheCeilingDecodes() {
+        Header[] headers = new Header[1_000];
+        for (int i = 0; i < headers.length; i++) {
+            headers[i] = new RecordHeader("h" + i, new byte[0]);
+        }
+        MemoryRecords input = MemoryRecords.withRecords(0L, Compression.NONE,
+                new SimpleRecord(100L, "k".getBytes(StandardCharsets.UTF_8), "v".getBytes(StandardCharsets.UTF_8), headers));
+
+        MemoryRecords actual = completed(RecordFrames.of(input).applyAsync(
+                (batch, record) -> CompletableFuture.completedFuture(RecordEdit.keep()),
+                newBuffer(), options(4, 64L * 1024 * 1024, 100)));
+
+        assertThat(actual.buffer().remaining()).isPositive();
+    }
+
+    @Test
+    void headerObjectOverheadIsChargedAgainstTheByteBudget() {
+        // 10,000 zero-length headers: ~20 KB on the wire, ~1.28 MB of objects — exceeds a 1 MiB cap on
+        // object overhead even though the body bytes alone would fit comfortably
+        Header[] headers = new Header[DecodeLimits.DEFAULT_MAX_HEADERS_PER_RECORD];
+        Arrays.fill(headers, new RecordHeader("h", new byte[0]));
+        MemoryRecords input = MemoryRecords.withRecords(0L, Compression.NONE,
+                new SimpleRecord(100L, "k".getBytes(StandardCharsets.UTF_8), "v".getBytes(StandardCharsets.UTF_8), headers));
+
+        CompletionStage<MemoryRecords> stage = RecordFrames.of(input).applyAsync(
+                (batch, record) -> CompletableFuture.completedFuture(RecordEdit.keep()),
+                newBuffer(), options(4, 1024 * 1024, 100)); // 1 MiB cap
+
+        assertLimitExceeded(stage, "object overhead");
     }
 
     @Test

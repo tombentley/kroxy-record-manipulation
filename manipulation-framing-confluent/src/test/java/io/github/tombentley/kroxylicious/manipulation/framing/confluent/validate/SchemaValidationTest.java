@@ -113,6 +113,91 @@ class SchemaValidationTest {
         assertThat(problems).hasSize(1);
     }
 
+    private static final String AVRO_NULL_ITEMS = "{\"type\":\"record\",\"name\":\"R\",\"fields\":[{\"name\":\"items\",\"type\":{\"type\":\"array\",\"items\":\"null\"}}]}";
+
+    private static byte[] avroArrayOfNulls(long declaredCount) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            var encoder = EncoderFactory.get().binaryEncoder(out, null);
+            encoder.writeArrayStart();
+            encoder.setItemCount(declaredCount);
+            // no items are written — null-element arrays encode no payload per element
+            encoder.writeArrayEnd();
+            encoder.flush();
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out.toByteArray();
+    }
+
+    @Test
+    void avroNullItemBombFailsFastWithoutAllocation() {
+        // a 5-byte payload declaring 60,000,000 zero-byte nulls would pre-size a 60M Object array in a naive reader
+        SchemaEntry entry = avroEntry(60, AVRO_NULL_ITEMS);
+        byte[] bomb = avroArrayOfNulls(60_000_000L);
+        assertThat(bomb.length).isLessThan(16);
+
+        List<String> problems = SchemaValidation.validateAvro(entry, ByteBuffer.wrap(bomb));
+
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0)).contains("schema id 60");
+        assertThat(problems.get(0)).containsIgnoringCase("array/map elements");
+    }
+
+    @Test
+    void avroItemBudgetIsEnforcedAndCanBeRelaxed() {
+        SchemaEntry entry = avroEntry(61, AVRO_NULL_ITEMS);
+        byte[] bomb = avroArrayOfNulls(2_000_000L);
+
+        // over the default bound
+        assertThat(SchemaValidation.validateAvro(entry, ByteBuffer.wrap(bomb))).hasSize(1);
+        // relaxed to zero (no bound): a 2M-null walk allocates nothing and conforms
+        assertThat(SchemaValidation.validateAvro(entry, ByteBuffer.wrap(bomb), 0)).isEmpty();
+        // relaxed to exactly the declared size: conforms
+        assertThat(SchemaValidation.validateAvro(entry, ByteBuffer.wrap(bomb), 2_000_000L)).isEmpty();
+        // relaxed only partially: still fails
+        assertThat(SchemaValidation.validateAvro(entry, ByteBuffer.wrap(bomb), 1_999_999L)).hasSize(1);
+    }
+
+    @Test
+    void avroEnumOrdinalOutOfRangeFailsToConform() {
+        String enumSchema = "{\"type\":\"record\",\"name\":\"R\",\"fields\":["
+                + "{\"name\":\"k\",\"type\":{\"type\":\"enum\",\"name\":\"Suit\",\"symbols\":[\"CLUBS\",\"SPADES\"]}}]}";
+        SchemaEntry entry = avroEntry(62, enumSchema);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            var encoder = EncoderFactory.get().binaryEncoder(out, null);
+            encoder.writeEnum(2); // one past the last symbol
+            encoder.flush();
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        List<String> problems = SchemaValidation.validateAvro(entry, ByteBuffer.wrap(out.toByteArray()));
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0)).contains("enum").contains("ordinal 2");
+    }
+
+    @Test
+    void avroUnionIndexOutOfRangeFailsToConform() {
+        String unionSchema = "{\"type\":\"record\",\"name\":\"R\",\"fields\":["
+                + "{\"name\":\"v\",\"type\":[\"null\",\"int\"]}]}";
+        SchemaEntry entry = avroEntry(63, unionSchema);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            var encoder = EncoderFactory.get().binaryEncoder(out, null);
+            encoder.writeIndex(5); // one past the last branch
+            encoder.flush();
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        List<String> problems = SchemaValidation.validateAvro(entry, ByteBuffer.wrap(out.toByteArray()));
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0)).contains("union index 5");
+    }
+
     @Test
     void avroValidatorRejectsJsonEntry() {
         SchemaEntry json = jsonEntry(45, JSON_OBJECT);
@@ -186,6 +271,24 @@ class SchemaValidationTest {
         SchemaEntry entry = jsonEntry(57, JSON_OBJECT);
         assertThat(SchemaValidation.validateJson(entry, utf8("{\"a\": 1}{\"a\": 2}")))
                 .hasSize(1);
+    }
+
+    @Test
+    void jsonPayloadWithDuplicateKeysFailsToConform() {
+        // a downstream first-wins parser would see {"role":"admin"}; last-wins validation alone would wave it through
+        SchemaEntry entry = jsonEntry(58, "{ \"type\": \"object\", \"properties\": { \"role\": {\"type\":\"string\"} }, \"required\": [\"role\"] }");
+        List<String> problems = SchemaValidation.validateJson(entry, utf8("{\"role\":\"admin\",\"role\":\"user\"}"));
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0)).contains("schema id 58").containsIgnoringCase("duplicate");
+    }
+
+    @Test
+    void jsonPayloadThatIsNotUtf8FailsToConform() {
+        SchemaEntry entry = jsonEntry(59, JSON_OBJECT);
+        byte[] utf16 = "{\"a\": 1}".getBytes(StandardCharsets.UTF_16LE); // no BOM: a UTF-16LE document, ambiguous with UTF-8
+        assertThat(SchemaValidation.validateJson(entry, ByteBuffer.wrap(utf16)))
+                .hasSize(1)
+                .allSatisfy(problem -> assertThat(problem).contains("schema id 59"));
     }
 
     @Test

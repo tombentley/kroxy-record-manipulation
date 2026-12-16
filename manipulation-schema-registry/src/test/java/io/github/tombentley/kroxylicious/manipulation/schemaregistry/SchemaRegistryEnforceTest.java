@@ -163,6 +163,26 @@ class SchemaRegistryEnforceTest {
     }
 
     @Test
+    void avroNullItemBombFailsPermanently() {
+        registry.register(50, TestSupport.AVRO_NULL_ITEMS_SCHEMA, "AVRO");
+        RecordTransform transform = configure(config("recordValue"));
+
+        TransformException failure = transformFailure(transform,
+                input0(null, TestSupport.framed(50, TestSupport.avroNullItems(2_000_000L))));
+
+        Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(failure.getMessage()).contains("array/map elements");
+    }
+
+    @Test
+    void avroItemBudgetCanBeRelaxedToZero() throws Exception {
+        registry.register(51, TestSupport.AVRO_NULL_ITEMS_SCHEMA, "AVRO");
+        RecordTransform transform = configure(new SchemaRegistryEnforce.Config("registry", null, null, 0));
+
+        assertValid(transform, null, TestSupport.framed(51, TestSupport.avroNullItems(2_000_000L)));
+    }
+
+    @Test
     void jsonWithTrailingGarbageFailsPermanently() {
         RecordTransform transform = configure(config("recordValue"));
         TransformException failure = transformFailure(transform,

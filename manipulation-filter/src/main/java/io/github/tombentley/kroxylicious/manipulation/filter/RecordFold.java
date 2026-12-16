@@ -38,8 +38,10 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * <p>The pipeline is the concatenation of the steps of every matching manipulation, in configured order —
  * configured manipulation order first, and within each manipulation its configured step order. A step's
  * <em>pipeline index</em> is its 0-based position in that sequence; it is also the position reported on a
- * {@link StepFailure} manufactured at that step. For a single matching manipulation (the common case) the
- * pipeline index is simply the configured step index.</p>
+ * {@link StepFailure} manufactured or raised at that step — including one returned by the step itself, whose
+ * own index and plugin name are replaced with the step's real attribution (a pass-through that returns the
+ * incoming failure instance unchanged keeps the original attribution). For a single matching manipulation
+ * (the common case) the pipeline index is simply the configured step index.</p>
  *
  * <p>Fold semantics:</p>
  * <ul>
@@ -237,6 +239,13 @@ final class RecordFold {
                     failure = null; // a step returning an edit absorbs an earlier failure
                 }
                 case StepFailure f -> {
+                    if (failure == null || f != failure) {
+                        // Self-reported, not passed through: the step supplied the attribution itself, but it cannot
+                        // know its position in this pipeline — trust it to neither index nor name the failure.
+                        // (A pass-through returns the incoming instance itself, and keeps the original attribution.)
+                        ConfiguredStep step = steps.get(index);
+                        f = new StepFailure(f.cause(), index, step.plugin());
+                    }
                     if (failure == null) {
                         failure = f; // the earliest-origin failure stands
                     }

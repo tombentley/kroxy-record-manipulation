@@ -8,8 +8,8 @@ package io.github.tombentley.kroxylicious.manipulation.framing.confluent.registr
 
 import java.util.Objects;
 
+import org.apache.avro.AvroRuntimeException;
 import org.apache.avro.Schema;
-import org.apache.avro.SchemaParseException;
 
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryContentException;
 
@@ -31,9 +31,12 @@ public final class AvroSchemaCompiler implements SchemaCompiler {
         try {
             return new Schema.Parser().parse(schemaText);
         }
-        catch (SchemaParseException e) {
+        catch (AvroRuntimeException e) {
+            // not just SchemaParseException: bad field defaults, dangling references (Confluent's normal
+            // `references` feature) and other resolution failures surface as AvroTypeException et al. — all
+            // permanent content failures, so the client can negatively cache them rather than re-fetch per record
             throw new RegistryContentException(
-                    "schema id " + schemaId + " is not a parseable Avro schema: " + e.getMessage(), e);
+                    "schema id " + schemaId + " is not a usable Avro schema: " + e.getMessage(), e);
         }
     }
 }

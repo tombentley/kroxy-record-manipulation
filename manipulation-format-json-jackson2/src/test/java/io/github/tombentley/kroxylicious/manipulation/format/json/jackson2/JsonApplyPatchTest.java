@@ -449,6 +449,40 @@ class JsonApplyPatchTest {
     }
 
     @Test
+    void unrelatedExactDecimalsSurviveAPatch() {
+        // an edit elsewhere in the document must not re-serialise unrelated numbers out of their exact decimal form
+        Payload payload = configure("[{\"op\":\"remove\",\"path\":\"/cvv\"}]").apply(
+                bytesOf("{\"cvv\":\"secret\",\"amount\": 12345678901234567.89,\"flag\": 1e400}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(payload);
+        assertThat(tree.has("cvv")).isFalse();
+        assertThat(tree.get("amount").decimalValue()).isEqualByComparingTo("12345678901234567.89");
+        assertThat(tree.get("flag").decimalValue()).isEqualByComparingTo("1E+400");
+    }
+
+    @Test
+    void testOperationAgainstAnExactDecimal() {
+        // numbers in the patch are re-read through the same strict codec, so a decimal literal in a `test`
+        // operation equals the identical literal in the payload, however the payload spells it
+        Payload payload = configure("[{\"op\":\"test\",\"path\":\"/n\",\"value\":1e2}]").apply(
+                bytesOf("{\"n\": 1e2}"), PayloadContext.simple())
+                .toCompletableFuture().join();
+
+        JsonNode tree = readBack(payload);
+        assertThat(tree.get("n").decimalValue()).isEqualByComparingTo("1E+2");
+    }
+
+    @Test
+    void duplicateKeyPayloadFails() {
+        Throwable cause = failureOf(configure("[{\"op\":\"remove\",\"path\":\"/cvv\"}]").apply(
+                bytesOf("{\"role\":\"admin\",\"role\":\"user\",\"cvv\":\"x\"}"), PayloadContext.simple()));
+
+        assertThat(cause).isInstanceOf(IllegalArgumentException.class);
+        assertThat(String.valueOf(cause.getMessage())).contains("Duplicate");
+    }
+
+    @Test
     void replaceAndTestWithoutValueAreRejected() {
         JsonApplyPatch plugin = new JsonApplyPatch();
         JsonNode patch = MAPPER.createArrayNode()

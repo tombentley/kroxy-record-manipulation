@@ -475,11 +475,41 @@ is the normative statement of how `read`/`write` behave on both paths. The essen
 operator-facing consequence: a well-formed codec-using plugin never pays for a
 re-encode it does not need, and never produces an incorrect payload either way.
 
-The zero-marshalling rule — tag comparison, encoded-at-most-once, reuse vs honest
-re-encode — is summarised in the package-info javadoc of the payload-scope package, which
-is the normative statement of how `read`/`write` behave on both paths. The essential
-operator-facing consequence: a well-formed codec-using plugin never pays for a
-re-encode it does not need, and never produces an incorrect payload either way.
+[#numbers-in-trees]
+=== Numbers in trees — BigDecimal is part of the contract
+
+The JSON codec (`JsonCodec`, `manipulation-format-json-jackson2`) does not read floating-point numbers into
+`double`. Every non-integer number in a tree it produces is a `DecimalNode` holding an exact `BigDecimal`:
+`12345678901234567.89` stays `12345678901234567.89`, `1e400` stays an exact decimal (it is simply too large
+for `double` to represent), and `1e2` stays `1E+2`. Integers stay `IntNode` / `LongNode` / `BigIntegerNode`,
+whichever fits. This is not an implementation detail you may opt out of on a whim — it is the contract your
+payload-scope plugin can rely on, and must tolerate the relaxation of.
+
+Why it is the contract: any edit re-serialises the whole document, so one imprecise number is corruption
+introduced by a step that never meant to touch it. A redaction that removes `$.cvv` must not rewrite the
+account's cents anywhere else in the payload. Whole-document re-encode fidelity therefore depends on every
+step in the chain behaving, and BigDecimal is what makes it possible.
+
+**What this means for your plugin:**
+
+* **Never assume a float node's class.** `isDouble()`, `isFloat()` and `.doubleValue()` on an arbitrary
+  numeric node are wrong unless you put the node there yourself. Use `isNumber()`, `numberValue()`,
+  `decimalValue()` / `bigDecimalValue()` instead.
+* **Do not produce `DoubleNode` either.** If your plugin writes a number back into the tree, write the same
+  node kind it came in as (`DecimalNode` for floats, `IntNode`/`LongNode` for integers). If a step feeds a
+  chain, the next link may assume you did.
+* **Do not treat textual scale as identity.** Two `BigDecimal`s of different precision (`1.5` vs `1.50`)
+  compare equal numerically. Compare values, not representations.
+* **Trees can drift under an override.** The codec's strict defaults can be relaxed per plugin with
+  `deserializationFeatures` (e.g. `USE_FLOAT_FOR_DOUBLE: true`) — a pipeline configured that way produces
+  `DoubleNode`s again, for everyone downstream of it. Your plugin cannot know; that is precisely why the
+  rule is about node classes, not about `DecimalNode` supremacy.
+* **BigDecimal does not forgive.** `DecimalNode` carries the exact value, but not every operation you might
+  perform on it: if your transformation normalises, sorts or hashes numbers, do it on the canonicalised
+  value (`compareTo`), never on `BigDecimal.equals`, which is scale-sensitive.
+
+If your plugin never looks at numbers, none of this touches you. If it compares, filters or rewrites them —
+even in passing — assume BigDecimal and behave.
 
 [#zero-marshalling]
 === Codec authoring and the conformance kit

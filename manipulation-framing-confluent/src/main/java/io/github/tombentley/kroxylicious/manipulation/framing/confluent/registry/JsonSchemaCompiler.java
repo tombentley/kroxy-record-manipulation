@@ -32,7 +32,9 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
 public final class JsonSchemaCompiler implements SchemaCompiler {
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
 
     @Override
     public String rawSchemaType() {

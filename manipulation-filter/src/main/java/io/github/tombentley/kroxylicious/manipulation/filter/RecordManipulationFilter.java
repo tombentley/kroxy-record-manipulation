@@ -365,8 +365,23 @@ public final class RecordManipulationFilter implements
         long charge = MessageCharge.of(workItems, resourceControl.compressionRatio(),
                 resourceControl.outputToInputSizeRatio());
         return budget.acquire(charge)
-                .thenComposeAsync(permit -> body.get()
-                        .whenComplete((result, error) -> permit.close()), options.executor());
+                .thenComposeAsync(permit -> {
+                    final CompletionStage<T> stage;
+                    try {
+                        stage = body.get();
+                    }
+                    catch (RuntimeException | Error e) {
+                        // the body does synchronous work before any future exists (buffer allocation, metric
+                        // registration, fold construction); losing the permit here leaks the bytes from the pool for good
+                        permit.close();
+                        throw e;
+                    }
+                    if (stage == null) {
+                        permit.close();
+                        throw new IllegalStateException("withBudget body returned a null stage");
+                    }
+                    return stage.whenComplete((result, error) -> permit.close());
+                }, options.executor());
     }
 
     /**

@@ -71,7 +71,9 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 public final class SchemaRegistryClient implements AutoCloseable {
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final String V1_JSON = "application/vnd.schemaregistry.v1+json";
     private static final AtomicInteger FETCH_THREAD_SEQUENCE = new AtomicInteger();
 
@@ -170,8 +172,11 @@ public final class SchemaRegistryClient implements AutoCloseable {
         try {
             fetched = fetch(schemaId);
         }
-        catch (RuntimeException e) {
-            failAndEvict(schemaId, future, e);
+        catch (RuntimeException | StackOverflowError e) {
+            // a compiler can die in ways RuntimeException alone misses (e.g. a JSON schema nested ~1000 levels
+            // deep blows the stack); the future must never be left to hang, and any non-transport failure is
+            // bad content — negatively cache it rather than re-fetch and re-compile per record
+            failAndEvict(schemaId, future, asRegistryFailure(schemaId, e));
             return;
         }
         synchronized (cacheLock) {
@@ -181,6 +186,23 @@ public final class SchemaRegistryClient implements AutoCloseable {
             }
         }
         future.complete(fetched);
+    }
+
+    /**
+     * Maps a failure thrown while fetching or compiling to the cacheable outcome for the registry: a
+     * {@code SchemaNotFoundException}, {@code RegistryUnavailableException} or {@code RegistryContentException}
+     * passes through unchanged; anything else (including an error such as {@link StackOverflowError}) is a
+     * registry-<em>content</em> failure — deterministic for this immutable id — and is poison-cached.
+     */
+    private static RuntimeException asRegistryFailure(int schemaId, Throwable e) {
+        if (e instanceof SchemaNotFoundException || e instanceof RegistryUnavailableException
+                || e instanceof RegistryContentException) {
+            // all three extend RuntimeException; a non-transport content failure keeps its own categorisation
+            return (RuntimeException) e;
+        }
+        String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        return new RegistryContentException(
+                "schema id " + schemaId + " could not be fetched or compiled: " + detail, e);
     }
 
     private void failAndEvict(int schemaId, CompletableFuture<SchemaEntry> future, RuntimeException error) {
@@ -194,7 +216,8 @@ public final class SchemaRegistryClient implements AutoCloseable {
                     replaceAfterFailure(schemaId, CacheEntry.poison(content, expiry()));
                 }
                 else {
-                    // transport (or the unexpected): never cached — evict the in-flight entry
+                    // transport (a RegistryUnavailableException is the only failure class that lands here):
+                    // never cached — evict the in-flight entry
                     cache.remove(schemaId);
                 }
             }
@@ -284,7 +307,15 @@ public final class SchemaRegistryClient implements AutoCloseable {
         if (compiler == null) {
             return SchemaEntry.unsupported(schemaId, rawType);
         }
-        return SchemaEntry.compiled(schemaId, rawType, compiler.compile(schemaId, schemaString));
+        try {
+            return SchemaEntry.compiled(schemaId, rawType, compiler.compile(schemaId, schemaString));
+        }
+        catch (RuntimeException | StackOverflowError e) {
+            // any compiler misbehaviour is bad content for this immutable id — poison-cache it, never re-fetch
+            String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            throw new RegistryContentException(
+                    "schema id " + schemaId + " is not a compilable " + rawType + " schema: " + detail, e);
+        }
     }
 
     /**

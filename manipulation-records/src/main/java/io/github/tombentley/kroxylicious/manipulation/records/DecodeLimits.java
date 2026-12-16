@@ -16,6 +16,17 @@ record DecodeLimits(long maxDecompressedBytes, int maxRecords) {
     static final long DEFAULT_MAX_DECOMPRESSED_BYTES = 64L * 1024 * 1024;
     /** The default cap on records per batch. */
     static final int DEFAULT_MAX_RECORDS = 10_000;
+    /**
+     * The ceiling on headers per record, checked before the record is materialized. An empty header is ~2 bytes
+     * on the wire but ~100+ bytes of objects in memory; this bound stops a small record pinning gigabytes.
+     */
+    static final int DEFAULT_MAX_HEADERS_PER_RECORD = 10_000;
+    /**
+     * The per-header charge against the decompressed-bytes budget, accounting for the object-graph overhead of a
+     * decoded header (the {@code Header} array slot, the header object, its key string and value buffer) beyond
+     * the bytes the header occupies on the wire.
+     */
+    static final long HEADER_OBJECT_CHARGE_BYTES = 128;
     /** The shipped defaults. */
     static final DecodeLimits DEFAULTS = new DecodeLimits(DEFAULT_MAX_DECOMPRESSED_BYTES, DEFAULT_MAX_RECORDS);
 

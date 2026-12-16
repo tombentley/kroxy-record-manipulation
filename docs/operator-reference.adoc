@@ -399,6 +399,15 @@ payload transformations — redact, then patch, say:
 * Steps are resolved and configured at startup only; no plugin resolution happens at record
   time.
 
+JSON payloads are read and written with a strict default Jackson mapper: trailing content after the root
+value is rejected, objects with duplicate keys are rejected, floating-point numbers are read as
+`BigDecimal` (so editing one field does not change the decimal form of unrelated numbers elsewhere in the
+document), and payloads must be UTF-8 (a leading UTF-8 BOM is tolerated). Any of these rails can be relaxed
+per plugin, with two optional maps — `readFeatures` (naming `JsonReadFeature`s, e.g. `ALLOW_JAVA_COMMENTS:
+true`) and `deserializationFeatures` (naming `DeserializationFeature`s, e.g.
+`FAIL_ON_READING_DUP_TREE_KEY: false` to cope with a peer that emits duplicate keys). Keys are Jackson enum
+constant names; an unknown name fails startup with a message naming the valid ones.
+
 === JsonRemoveProperties
 
 Removes properties matching configured JSONPath expressions from each JSON payload. Suited to
@@ -415,12 +424,18 @@ via:
       - $.orders[*].token
 ----
 
+* `readFeatures` / `deserializationFeatures` (optional) override the strict default mapper — see above.
 * Paths are compiled at startup; an invalid path (or one not starting with `$`) fails
-  startup with a message naming the entry.
+  startup with a message naming the entry. A path targeting the whole document (`$`) or containing
+  a negative array index or negative slice bound is rejected at startup as well — such a path would
+  silently remove nothing, which is not a redaction.
 * A path that matches nothing is a no-op — at any depth, including a path segment whose
   shape does not fit the document. Only what matches is removed.
-* Wildcard matches are applied element by element; matched array indices or wildcards
-  delete the element, shrinking the array.
+* Wildcard matches are applied element by element; elements of an array that do not match are left alone.
+  Every configured path is matched against the same document before anything is removed; a matched array
+  element is removed by splicing it out — indices never shift under another configured path, so removing
+  `["$.a[0]", "$.a[1]"]` removes the original first and second elements, never the third. Unions (`[0,1]`)
+  and positive slices (`[1:3]`) remove exactly the resolved slots.
 * A payload that is not JSON fails the step with a message beginning `payload is not JSON`.
 * If nothing was removed, the payload is carried through reference-identical, preserving the
   fast path (no re-encode).
@@ -445,7 +460,8 @@ there is no JSON-in-a-string wrapping. `op` must be one of `add`, `remove`, `rep
 `move`, `copy`, `test`; `path` (and `from` for `move`/`copy`) must be an RFC 6901 JSON
 Pointer (`""` addresses the whole document); `value` is required — but may be JSON `null` —
 for `add`, `replace` and `test`. Additional operation members are ignored, as RFC 6902
-specifies.
+specifies. `readFeatures` / `deserializationFeatures` (optional) override the strict default
+mapper — see above.
 
 * The patch is validated once at startup (operation array, known `op`, pointer syntax,
   required members); any violation fails startup with a message naming the operation's
@@ -486,13 +502,34 @@ manipulations:
             service: registry              # required; name of the named service above
             recordMembers: [recordValue]   # optional; subset of [recordKey, recordValue] (default [recordValue])
             onAbsentMember: skip           # optional; skip (default) | fail
+            avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
 ----
 
 * What is checked, per configured member: the member carries the Confluent wire framing (one
   magic byte `0x00`, a big-endian 32-bit schema id, then the payload); the schema id is
-  registered; the payload conforms. For `AVRO` the payload is decoded against the schema;
-  for `JSON` it is parsed and validated against the schema (the dialect named by the schema's
-  `$schema` keyword is honoured — drafts 4, 6, 7, 2019-09 and 2020-12 — defaulting to 2020-12).
+  registered; the payload conforms. For `AVRO` the payload is decoded against the schema with
+  an allocation-free walker — no datum graph is materialized, so a payload's declared
+  repetition counts drive no allocations; a payload may declare at most `avroMaxDecodedItems`
+  array/map elements in total (`0` disables the bound). For `JSON` it is parsed (as strict
+  UTF-8, trailing tokens and duplicate keys rejected) and validated against the schema (the
+  dialect named by the schema's `$schema` keyword is honoured — drafts 4, 6, 7, 2019-09 and
+  2020-12 — defaulting to 2020-12).
+* Avro additionally offers JVM-global system properties (`org.apache.avro.limits.*`) for
+  bounding string, bytes, and collection sizes — an optional second rail those who want defence in
+  depth can set, in addition to or instead of `avroMaxDecodedItems`. They are global to the JVM
+  (they apply to every Avro user in the process, not per filter instance), read once into statics
+  (restart required after changing), and are coarse:
+  `org.apache.avro.limits.collectionItems.maxLength` caps items in a *single* array/map (default
+  ~2 billion); `org.apache.avro.limits.collectionItems.maxAllocation` caps total collection slots
+  allocated per decode, heap-proportionally (default heap/4 bytes ÷ 8);
+  `org.apache.avro.limits.string.maxLength` and `org.apache.avro.limits.bytes.maxLength` cap
+  individual string/bytes lengths (default ~2 billion each). Setting the collection limits low
+  (e.g. `collectionItems.maxLength=1000000`) is a reasonable substitute for `avroMaxDecodedItems:
+  0` where a proxy-wide bound is wanted and per-plugin tuning is not needed — bear in mind the
+  per-collection nature of `maxLength`: it does not limit sibling collections, and
+  `maxAllocation` is the only one of the three that sees them, and only proportionally to heap.
+  The defaults change nothing unless set; Avro's built-in bounds are not required for this
+  plugin's safety, which rests on the item walk and the decompressed-bytes budget.
 * JSON schemas served by the registry may not use remote `$ref`s (an absolute IRI, e.g.
   `https://…`): they are never fetched — not at compile time, not at validation time. A schema
   with a remote ref fails validation as a permanent failure whose message says the schema is
@@ -603,6 +640,17 @@ Notes:
   (`passthrough`, `drop`) are logged and counted; failures absorbed by an `OnError` step
   are visible to later steps as ordinary edits.
 * `passthrough` is explicit opt-in; no path silently passes a failed record through.
+* **Caution — `passthrough` discards the edits of _every_ manipulation, not just the failing one.**
+  When several manipulations match the same topic, their steps are folded into one pipeline and the
+  failure of one manipulation's step short-circuits later steps of _other_ manipulations too: they
+  observe the pending failure and pass it through without doing their work. `passthrough` then emits
+  the record byte-for-byte — including any redaction, masking or signing another manipulation would
+  have applied. The same happens when the other manipulation ran earlier in the pipeline: its already
+  accumulated edits are discarded wholesale. If any manipulation in a matched set is configured with
+  `passthrough`, treat it as disabling transformation for the whole record, including the redactions of
+  manipulations you do not own. Prefer `fail` or `respond` (the default is `fail`), or `OnError` for
+  a targeted repair; do not mix `passthrough` with redacting manipulations on the same topic. A
+  safer, composition-friendly error model is planned — see #25.
 * Under `respond`, Java clients do not expose `recordErrors`; clients observe the partition
   error codes — `InvalidRecordException` (permanent) or `UnknownServerException`
   (temporary, retriable). Fetch-side, clients observe the partition error codes on the

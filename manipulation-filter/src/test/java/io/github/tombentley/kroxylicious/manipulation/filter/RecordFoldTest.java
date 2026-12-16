@@ -245,6 +245,21 @@ class RecordFoldTest {
     }
 
     @Test
+    void stepFabricatingAFailureIsAttributedToItsOwnPosition() {
+        // a step cannot know its pipeline position; a self-reported StepFailure with a guessed index or
+        // name is re-attributed to the step's real position and plugin before the terminal policy sees it
+        var fabricator = step("fabricator", input -> outcome(new StepFailure(new PermanentTransformException("fabricated"), 999, "not-me")));
+
+        assertThatThrownBy(() -> run(List.of(fabricator), OUT_OF_CLUSTER, oneRecordBatch()))
+                .isInstanceOf(FoldFailureException.class)
+                .satisfies(e -> {
+                    StepFailure failure = ((FoldFailureException) e).failure();
+                    assertThat(failure.stepIndex()).isZero();
+                    assertThat(failure.pluginName()).isEqualTo("fabricator");
+                });
+    }
+
+    @Test
     void temporaryFailureKindTravelsWithTheAttribution() {
         var dep = step("dep", input -> {
             throw new TemporaryTransformException("registry down");

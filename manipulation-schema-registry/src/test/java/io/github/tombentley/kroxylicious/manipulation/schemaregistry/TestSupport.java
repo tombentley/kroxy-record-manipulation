@@ -43,6 +43,25 @@ final class TestSupport {
              "properties":{"name":{"type":"string"}},"required":["name"]}
             """;
 
+    static final String AVRO_NULL_ITEMS_SCHEMA = """
+            {"type":"record","name":"Bomb","fields":[{"name":"items","type":{"type":"array","items":"null"}}]}
+            """;
+
+    static byte[] avroNullItems(long count) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            BinaryEncoder encoder = EncoderFactory.get().directBinaryEncoder(out, null);
+            encoder.writeArrayStart();
+            encoder.setItemCount(count);
+            encoder.writeArrayEnd();
+            encoder.flush();
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out.toByteArray();
+    }
+
     private TestSupport() {
     }
 
