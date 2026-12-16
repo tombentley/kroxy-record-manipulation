@@ -7,7 +7,8 @@ flight — masking, header injection, recompression, and groundwork for record e
 and signing — as an ordered pipeline of single-purpose plugins.
 
 > **Status: early development.** This project is being built in phases; it is not ready
-> for production use yet. The design and phase plan live in `plan-manipulation.md` in
+> for production use yet. The design and phase plan live in
+> `dev/plans/2026-12-record-manipulation-filter.md` in
 > this repository (moved here from the Kroxylicious fork in which the explorative work
 > happened; file references in it still point back to `../kroxy-dm`). Nothing here is
 > stable; APIs will change.
@@ -63,7 +64,7 @@ repository. The policy that applies from then on is in
 - [SPI compatibility policy](docs/spi-compatibility.adoc) — the semver policy for the
   published API modules, what counts as additive, and how the japicmp gate in CI
   enforces it.
-- [Upgrading Kroxylicious](docs/upgrading-kroxylicious.adoc) — how to bump the
+- [Upgrading Kroxylicious](dev/upgrading-kroxylicious.md) — how to bump the
   `kroxylicious.version` pin: what drifts, how the testing artifacts are aligned, and
   what the build insists on.
 

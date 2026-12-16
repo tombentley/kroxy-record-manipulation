@@ -88,7 +88,7 @@
         <maven.compiler.parameters>true</maven.compiler.parameters>
 
         <!-- Single property pinning every kroxylicious artifact this project consumes.
-             Bump deliberately and re-test against your deployment version (see plan-manipulation.md §2). -->
+             Bump deliberately and re-test against your deployment version (see dev/plans/2026-12-record-manipulation-filter.md §2). -->
         <kroxylicious.version>0.25.1</kroxylicious.version>
         <!-- io.kroxylicious.testing:testing-junit5-extension is published separately and is not in the BOM -->
         <kroxylicious.testing.version>0.16.0</kroxylicious.testing.version>

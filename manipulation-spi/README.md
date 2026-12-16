@@ -47,7 +47,7 @@ kit third-party codec developers run to prove their codec.
 | NFR-COMPAT-01 | Additive-only evolution within a major; japicmp gate breaks the build otherwise, 0.x included. | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
 | NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. | `.github/workflows/ci.yml` |
 | NFR-COMPAT-03 | Sealed `StepOutcome` and `TransformException` fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
-| NFR-DEP-02 | `kroxylicious-api` / `kroxylicious-identity-api` `provided`; `manipulation-records` keeps the internal-model coupling and re-exposes `kroxylicious-api` at normal scope. | `pom.xml`; `docs/upgrading-kroxylicious.adoc#where-the-binding-lives` |
+| NFR-DEP-02 | `kroxylicious-api` / `kroxylicious-identity-api` `provided`; `manipulation-records` keeps the internal-model coupling and re-exposes `kroxylicious-api` at normal scope. | `pom.xml`; `dev/upgrading-kroxylicious.md#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `spi.payload.package-info` ("Shading") |
 
 Collaborates on: FR-PIPE-04…06 (the pipeline calls into these types), NFR-BUILD-01, NFR-BUILD-02.
@@ -101,5 +101,5 @@ never shade the module. See the plugin-developer guide.
 
 - [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the freeze policy and the japicmp gate
 - [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — how to write a step
-- [docs/upgrading-kroxylicious.adoc](../docs/upgrading-kroxylicious.adoc) — the `kroxylicious.version` pin
+- [dev/upgrading-kroxylicious.md](../dev/upgrading-kroxylicious.md) — the `kroxylicious.version` pin
 - `manipulation-sdk` — the member-target grammar plugins share

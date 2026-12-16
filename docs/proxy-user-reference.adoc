@@ -62,5 +62,4 @@ include::_modules/ref-troubleshooting.adoc[leveloffset=+1]
 
 * link:plugin-developer-guide.adoc[Plugin developer guide] — how to build the plugins
   this filter runs
-* link:upgrading-kroxylicious.adoc[Upgrading Kroxylicious] — moving the `kroxylicious.version` pin
 * link:spi-compatibility.adoc[SPI compatibility policy] — the frozen SPI surface

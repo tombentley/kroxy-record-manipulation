@@ -54,7 +54,7 @@ The schema registry enforcement step additionally needs `org.apache.avro:avro`,
 +
 include::../_snippets/snip-kroxylicious-pin.adoc[]
 +
-(Maintainers: see the link:upgrading-kroxylicious.adoc[upgrade playbook] for how the pin
+(Maintainers: see `dev/upgrading-kroxylicious.md` in the repository for how the pin
 is bumped and what to check.)
 . Reference the filter from the proxy configuration's `filterDefinitions` list by plugin
   name (the class's simple name, or its fully-qualified name), then add it to the
@@ -95,4 +95,4 @@ virtualClusters:
   seen and what happened to it. See <<metrics>>.
 
 .Additional resources
-* link:upgrading-kroxylicious.adoc[Upgrading Kroxylicious]
+* link:spi-compatibility.adoc[SPI compatibility policy]

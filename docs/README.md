@@ -1,11 +1,11 @@
 # docs
 
-The four reference documents for the project, as AsciiDoc. Everything else that describes behaviour should either
+The three reference documents for the project, as AsciiDoc. Everything else that describes behaviour should either
 live here, or in the module's Javadoc — never in a third place that can drift.
 
 ## What this module does
 
-Holds the Proxy User and plugin developer reference, plus the two policy documents that govern the published API.
+Holds the Proxy User and plugin developer reference, plus the policy document that governs the published API.
 These are the documents a reader who has seen none of the planning materials uses. This directory is also a reactor
 module (`manipulation-docs`): the AsciiDoctor Maven plugin renders the pages to HTML on every build, so broken
 includes, cross-references and admonitions fail the build. Pages under `_`-prefixed directories are internal and
@@ -29,11 +29,10 @@ commit. Ownership:
 | `proxy-user-reference.adoc` | Proxy Users | Everything in `RecordManipulationConfig`: selection semantics, error handling, resource control, metrics, startup validation — and what the filter refuses to do |
 | `plugin-developer-guide.adoc` | Plugin developers | The SPI contract from a developer's seat: lifecycle, threading, failure semantics, named services, the zero-marshalling rule, codec development, packaging |
 | `spi-compatibility.adoc` | Maintainers, plugin developers | The freeze policy for `manipulation-records` and the four `spi.*` packages; what the japicmp gate checks |
-| `upgrading-kroxylicious.adoc` | Maintainers | How to move the `kroxylicious.version` pin safely: what drifts, what breaks, how to verify |
 
 The two guides are modular documentation: assemblies (`proxy-user-reference.adoc`, `plugin-developer-guide.adoc`)
 that `include::` concept (`con-*`), procedure (`proc-*`) and reference (`ref-*`) modules from `_modules/`, with
-content shared verbatim factored into `_snippets/`. The remaining pages are standalone. No module carries an anchor
+content shared verbatim factored into `_snippets/`. The remaining page is standalone. No module carries an anchor
 that another module owns, and no module appears in the rendered table of contents on its own — the assemblies are
 the entry documents.
 
@@ -45,7 +44,7 @@ they are the ones that make the rest of the repository's promises actionable:
 | Threat | Mitigation |
 |---|---|
 | A reader trusts the happy path without its caveat (e.g. plaintext `basicAuthUserInfo`, unsupported header framing, id-only enforcement, `passthrough` being opt-in) | **Fail-closed docs rule** — where behaviour is unsafe, these pages say so explicitly and prominently, next to the feature, not in a footnote |
-| Planning shorthand leaking in (plan IDs, review dispositions, PR archaeology), which makes the pages unreadable standalone | **No-leak rule** — planning archaeology stays in the records (`plan*.md`, `review*.md`); every page must stand alone for a reader who has seen none of them |
+| Planning shorthand leaking in (plan IDs, review dispositions, PR archaeology), which makes the pages unreadable standalone | **No-leak rule** — planning archaeology stays in the records (`dev/plans/` and git history); every page must stand alone for a reader who has seen none of them |
 | Docs drifting from the code they describe (config reference vs `RecordManipulationConfig`, failure tables vs produced codes) | **Same-change rule** — when a requirement changes, the page(s) carrying it change in the same commit; each section names the enforcing code (class, config key, metric) so drift is greppable; the build renders the pages with `attribute-missing: warn` and fails on any AsciiDoctor warning |
 | Javadoc and docs contradicting each other | **Javadoc wins** — docs pages point at Javadoc as the contract; on conflict, the doc page is wrong |
 | A snippet or module included but never rendered (or silently empty) | **Build catches it** — `_modules` and `_snippets` are internal to the render; a typo'd `include::` path or a broken module fails `mvn verify` |
@@ -61,7 +60,7 @@ they are the ones that make the rest of the repository's promises actionable:
   imperative steps, `Prerequisites`, `Verification`), references look up (tables, no pedagogy), snippets share
   text. Both guides are assemblies with generated tables of contents (`:toc: left`). New modules and pages follow
   the same standards.
-- **AsciiDoc, assemblies as entry documents.** The four pages are the only rendered entry documents;
+- **AsciiDoc, assemblies as entry documents.** The three pages are the only rendered entry documents;
   `_modules/` and `_snippets/` are intentionally unrenderable. Rendering is part of the reactor build
   (`manipulation-docs`, bound to `package`), not a separate CI job; the pages are written to read acceptably as
   source and as rendered HTML.
@@ -85,4 +84,5 @@ mvn -pl docs package
 ## See also
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — house rules (Javadoc-is-the-contract, terminology, fail closed)
+- [dev/upgrading-kroxylicious.md](../dev/upgrading-kroxylicious.md) — the maintainer playbook for bumping the `kroxylicious.version` pin (moved out of this set: it is for maintainers, not for readers of the reference)
 - The module READMEs — one per reactor module, carrying Public API / Requirements / Threat model

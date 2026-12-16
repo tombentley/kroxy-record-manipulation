@@ -1,6 +1,6 @@
 # Plan — Post-merge mop-up (revised 2026-12-15)
 
-**Status:** partially executed 2026-12-15 — SPI redesign (S1–S7) and the `manipulation-format-json` → `manipulation-format-json-jackson2` rename (`7571916`) and the plan-doc retirement (`379ff27`) land on `origin/main` via PR #15 (`schema-registry-enforcer`, reviewed by Rob); `plan.md` superseded by header; issues filed (#16–#24; #14 updated). **Everything else executes after PR #15 merges.** `plan-spis.md` and `plan-validation.md` are complete; kept as the record.
+**Status:** partially executed 2026-12-15 — SPI redesign (S1–S7) and the `manipulation-format-json` → `manipulation-format-json-jackson2` rename (`7571916`) and the plan-doc retirement (`379ff27`) land on `origin/main` via PR #15 (`schema-registry-enforcer`, reviewed by Rob); `2026-12-schema-registry-enforcer.md` superseded by header; issues filed (#16–#24; #14 updated). **Everything else executes after PR #15 merges.** `2026-12-spi-redesign.md` and `2026-12-schema-registry-enforcer-revised-spi.md` are complete; kept as the record.
 
 **Governing constraint:** 0.1.0 (issue #12) is the release boundary. Anything marked **0.1.0** blocks the release notes for #12; the rest is ordinary follow-on work.
 
@@ -16,10 +16,10 @@
    - CI green on `main` (all modules; in-VM ITs).
    - Confirm `FailClosedIT` green with the `"temporary"` fixture and `SchemaRegistryEnforceIT` green.
    - Verify `mvn -q verify` on `main` fresh.
-   - Sweep living documents: `git grep -i 'dependen'`, `git grep -i 'manipulation-payload-spi'`, `git grep -i '\bmanipulation-format-json\b'` — historical mentions inside `plan*.md`/`review*.md` stay; living docs must name `format-json-jackson2`. (docs/spi-compatibility.adoc's "was developed as the manipulation-payload-spi module" line is intentional history — keep.)
+   - Sweep living documents: `git grep -i 'dependen'`, `git grep -i 'manipulation-payload-spi'`, `git grep -i '\bmanipulation-format-json\b'` — historical mentions inside `dev/plans/` and `review*.md` stay; living docs must name `format-json-jackson2`. (docs/spi-compatibility.adoc's "was developed as the manipulation-payload-spi module" line is intentional history — keep.)
    - Demo (`demo/schema-registry-enforce/run-demo.sh`) needs podman (KRaft + `cp-schema-registry`) — unavailable in this sandbox; verify via CI or by the user; demo already spells `recordMembers:` correctly.
    - Close PR #13 as superseded by #15.
-4. `review1.md`, `review2.md`, `plan*.md` are records — never rewritten; only `plan.md` received the permitted supersession header (2026-12-15).
+4. `review1.md`, `review2.md`, the files in `dev/plans/` are records — never rewritten; only `2026-12-schema-registry-enforcer.md` received the permitted supersession header (2026-12-15).
 
 ## 2. 0.1.0 release — #12 (release boundary; do at the release review)
 
@@ -67,7 +67,7 @@ Deliberately **not** filed: G3 decision support (stays a #12-review decision), G
 - The cross-step **memo** — revisited only under re-scoped #14 with chain-deployment evidence in hand.
 - Recasting the enforcer **in the validation PR** — already decided (V-D1); #16 is the follow-up, with numbers.
 - Record-scope **topic exposure** beyond what S5 added — that's #18's decision, gated on endpoint verification.
-- Rewriting `review1.md`/`review2.md`/`plan-manipulation.md` — records stay records.
+- Rewriting `review1.md`/`review2.md`/`2026-12-record-manipulation-filter.md` — records stay records.
 - Any change here that would need the freeze to be wrong — if something shows up that breaks the just-frozen contract, it waits for the next MINOR/MAJOR, no exceptions.
 
 ## 6. Baseline facts (verified 2026-12-15, pre-merge)
