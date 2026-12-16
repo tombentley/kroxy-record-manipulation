@@ -1,0 +1,41 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#configuration-then]
+= `then`: what the manipulation does
+
+[role="_abstract"]
+The `then` clause holds the batch-level edits, the ordered pipeline of record-scope
+steps, and the optional per-manipulation error policy applied to the matched records.
+
+[cols="1,3",options="header"]
+|===
+| Key | Meaning
+
+| `compressionType` | _Optional._ Configure the codec matched batches are re-encoded with: `preserve`, `none`, `gzip`, `snappy`, `lz4`, or `zstd`. `preserve` (the default when the key is absent) keeps whatever codec the batch used; `none` re-encodes the batch uncompressed; the named codecs re-encode the batch with that codec — a batch is re-encoded even if it already uses the configured codec. Spellings are the lowercase Kafka codec names (as in `compression.type`) and are parsed case-insensitively. Batch edits are never silently dropped: a batch that cannot be encoded with the edits applied (for example a legacy-format batch) fails the transform rather than dropping the edits.
+| `shiftTimestampBy` | _Optional._ Add this delta to every record's timestamp in matched batches. Spelled as a compact duration like every other duration in the proxy configuration: `d`, `h`, `m`, `s`, `ms`, `μs`/`us`, `ns` units, optional leading `-` (e.g. `5m`, `-1h30m`). Sub-millisecond precision is rejected at startup (timestamps are shifted in whole milliseconds).
+| `steps` | _Optional._ The ordered pipeline of record-scope steps applied to every matched record. May be empty or absent. See <<steps>>.
+| `onError` | _Optional._ The error policy for this manipulation, overriding the filter-wide default for failures of this manipulation. Same map shape as the top-level `onError`. See <<error-handling>>.
+|===
+
+A manipulation with no batch edits (`compressionType`, `shiftTimestampBy`) and no steps is
+an all-keep manipulation: matched records pass through byte-for-byte, at zero decode cost.
+An empty `steps` list with a configured batch edit applies only the batch edit.
+
+A legacy-format batch (message format v0/v1, magic < 2) that carries any non-keep edit
+fails the transform — the engine does not understand the legacy format and will not
+silently drop edits. Legacy batches whose edits are all no-ops are copied verbatim. Kafka 4
+no longer produces v0/v1 batches; this can only arise for older data read from the broker.
+
+[#configuration-compression-levels]
+== Compression levels
+
+`compressionType` configures the codec. Recompression always happens at the codec default
+(zstd 3, lz4 9, gzip's JDK default) — the same defaults Kafka producers use unless they
+set `compression.gzip.level`, `compression.lz4.level` or `compression.zstd.level`
+(see KIP-390). Per-codec compression levels are not configurable yet.

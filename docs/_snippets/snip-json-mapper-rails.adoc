@@ -1,0 +1,16 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+JSON payloads are read and written with a strict default Jackson mapper: trailing content
+after the root value is rejected, objects with duplicate keys are rejected, floating-point
+numbers are read as `BigDecimal` (so editing one field does not change the decimal form of
+unrelated numbers elsewhere in the document), and payloads must be UTF-8 (a leading UTF-8 BOM
+is tolerated). Any of these rails can be relaxed per plugin, with two optional maps —
+`readFeatures` (naming `JsonReadFeature`s, e.g. `ALLOW_JAVA_COMMENTS: true`) and
+`deserializationFeatures` (naming `DeserializationFeature`s, e.g.
+`FAIL_ON_READING_DUP_TREE_KEY: false` to cope with a peer that emits duplicate keys). Keys
+are Jackson enum constant names; an unknown name fails startup with a message naming the
+valid ones.

@@ -1,0 +1,59 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#resource-control-model]
+= How the filter bounds memory
+
+[role="_abstract"]
+The filter bounds the memory attributable to record processing in two layers. Plugins
+never see either layer.
+
+== Layer A: the inflight budget
+
+A process-wide, byte-denominated permit pool per filter definition, shared by every
+connection that uses the filter definition. A message that matches a manipulation is
+admitted only after reserving an estimated number of bytes; the reservation covers the
+decode, the transform and the encode of the message. Messages that match no manipulation
+are never charged.
+
+* Reservation estimate: per message, each batch in every partition reserves
+  `compressed size × compressionRatio` (compressed batches; the compressed size is known
+  without decoding) or its exact size (uncompressed batches). The total is then
+  multiplied by `outputToInputSizeRatio` to cover the encoded output. Estimation is
+  deliberately approximate and saturating: the bound that matters is
+  `Σ reservations ≤ budget`.
+* The reservation is acquired before any work begins and is released when the whole
+  operation — transformation *and* forwarding alike — completes, on success and on every
+  failure path.
+* When the budget is exhausted, the returned future does not complete yet; the proxy
+  pauses reading from the client (or the broker) via its deferred-stage machinery until
+  capacity is released. Over-subscription therefore manifests as client throttling,
+  never as a failed record and never as unbounded heap growth.
+* A message larger than the whole pool is admitted once the pool is genuinely idle — it
+  will be processed, but only when nothing else is using the budget (in effect,
+  serialized). It is never rejected for being too big.
+* If a reservation has not been granted within the proxy's deferred-stage timeout
+  (~20 s), the connection is closed. Persistent budget pressure is a capacity problem;
+  see <<sizing>>.
+
+== Layer B: decode-time caps
+
+Each batch decodes under a hard cap, enforced as the batch is read, before the
+offending bytes are materialized:
+
+* `decompressedBatchLimitBytes`: the maximum decompressed record bytes materialized
+  from one batch. A batch that exceeds the cap fails the transform immediately with a
+  `DecompressionLimitException`.
+* `maxRecordsPerBatch`: the maximum number of records a batch may declare or contain. A
+  batch over the cap fails the transform.
+
+Exceeding either cap is a fail-closed condition: the transform is aborted before the
+offending bytes are materialized, no partial output is produced, the failure is
+unattributable to any step and the message fails with `fail` semantics — even under
+`onError: passthrough`. This is the backstop against decompression bombs, including a
+single giant record with an attacker-controlled size declaration.

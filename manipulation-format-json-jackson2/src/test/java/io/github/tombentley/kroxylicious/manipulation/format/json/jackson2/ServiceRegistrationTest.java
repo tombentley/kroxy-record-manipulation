@@ -12,6 +12,8 @@ import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.applypatch.JsonApplyPatch;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.removeproperties.JsonRemoveProperties;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The jar's service registration must list the plugins shipped here: every listed class is loadable through
  * the SPI's ServiceLoader, so a typo in the services file cannot surface as a plugin that silently never
  * resolves at the proxy. Other jars on the test classpath may register their own providers; the assertion is
- * scoped to this module's package.
+ * scoped to this module's packages.
  */
 class ServiceRegistrationTest {
 

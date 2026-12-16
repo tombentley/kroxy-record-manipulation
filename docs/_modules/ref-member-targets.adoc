@@ -1,0 +1,28 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#member-targets]
+= Member targets
+
+[role="_abstract"]
+Some plugins select a record member to act on — the key, the value, or every header with
+an exact name. Member selection is spelled with one of two keys:
+
+* `recordMember` (singular) — exactly one member;
+* `recordMembers` (a list) — one or more members, for plugins that accept several.
+
+Values:
+
+include::../_snippets/snip-member-target-grammar.adoc[]
+
+Targets are validated at bind time: unknown spellings, a `recordMembers` list that is
+empty, and malformed header names all fail startup before any record is processed.
+
+The same grammar is used by the built-in plugins that accept member targets — `ApplyTo`
+(`recordMember`, singular) and `SchemaRegistryEnforce` (`recordMembers`, a list, restricted
+to `recordKey` and `recordValue`).

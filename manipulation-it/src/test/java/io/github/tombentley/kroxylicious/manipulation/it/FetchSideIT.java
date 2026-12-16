@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * JSON record beside it is masked — one fetch response, both policies exercised on the same data.</p>
  */
 @ExtendWith(KafkaClusterExtension.class)
+@Tag("integration")
 class FetchSideIT extends BaseIT {
 
     private static final String JSON_VALUE = """

@@ -13,6 +13,7 @@ import java.util.stream.IntStream;
 
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -32,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * what this proves is the whole path: snappy in → zstd out, end to end.
  */
 @ExtendWith(KafkaClusterExtension.class)
+@Tag("integration")
 class RecompressionIT extends BaseIT {
 
     private static final int RECORD_COUNT = 25;

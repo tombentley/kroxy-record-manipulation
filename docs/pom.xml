@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright Record Manipulation Contributors.
+
+    Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+        <artifactId>manipulation-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>manipulation-docs</artifactId>
+    <packaging>pom</packaging>
+
+    <name>Record Manipulation — Documentation</name>
+    <description>The reference documentation set: rendered to HTML during the build so broken includes, cross-references and admonitions fail fast.</description>
+
+    <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <javadoc.skip>true</javadoc.skip>
+    </properties>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.asciidoctor</groupId>
+                <artifactId>asciidoctor-maven-plugin</artifactId>
+                <version>3.2.0</version>
+                <configuration>
+                    <!-- Entry documents: the top-level *.adoc pages. Paths whose names start
+                         with an underscore (_modules/, _snippets/) are internal and skipped. -->
+                    <sourceDirectory>${project.basedir}</sourceDirectory>
+                    <outputDirectory>${project.build.directory}/docs/html</outputDirectory>
+                    <!-- Copy no resources: point the resource copy at an internal (_-prefixed)
+                         directory, from which resources are never copied. Without this, the
+                         plugin defaults to copying every non-AsciiDoc file under here —
+                         including its own output, which re-ingests target/ on every build. -->
+                    <resources>
+                        <resource>
+                            <directory>${project.basedir}/_snippets</directory>
+                        </resource>
+                    </resources>
+                    <preserveDirectories>false</preserveDirectories>
+                    <attributes>
+                        <source-highlighter>coderay</source-highlighter>
+                        <attribute-missing>warn</attribute-missing>
+                    </attributes>
+                    <logHandler>
+                        <failIf>
+                            <severity>INFO</severity>
+                        </failIf>
+                    </logHandler>
+                    <standalone>true</standalone>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>html-docs</id>
+                        <goals>
+                            <goal>process-asciidoc</goal>
+                        </goals>
+                        <phase>package</phase>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

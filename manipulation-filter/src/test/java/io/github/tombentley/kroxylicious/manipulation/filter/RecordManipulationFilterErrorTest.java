@@ -563,7 +563,7 @@ class RecordManipulationFilterErrorTest {
     @Test
     void passthroughTerminalPolicyEmitsTheRecordUntouchedEvenWithPriorSteps() {
         // an earlier step made an edit; the terminal passthrough still emits the raw record.
-        // the failing step only ever sees the folded bytes, so it fires on the edited value
+        // the failing step only ever sees the accumulated bytes, so it fires on the edited value
         var editor = new ConfiguredStep("editor", new RecordTransform() {
             @Override
             public CompletionStage<StepOutcome> transform(StageInput input) {
@@ -616,7 +616,7 @@ class RecordManipulationFilterErrorTest {
     }
 
     /**
-     * A step that throws (synchronously) a failure of the given kind when the record's value, as folded as of
+     * A step that throws (synchronously) a failure of the given kind when the record's value, as accumulated as of
      * this step (the only view a step has), equals {@code failingValue}; anything else it keeps.
      * Incoming failures are passed through unchanged.
      */

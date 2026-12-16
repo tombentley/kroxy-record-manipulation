@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
+package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.removeproperties;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.jayway.jsonpath.spi.json.JacksonJsonNodeJsonProvider;

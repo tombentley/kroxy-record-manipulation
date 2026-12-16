@@ -29,7 +29,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * <p>Payloads must be UTF-8 (a single leading UTF-8 BOM is tolerated and stripped). Parsing is strict: trailing
  * content after the root value, duplicate object keys, and non-numeric deviations from RFC 8259 are rejected,
  * and floating-point numbers are read as {@link java.math.BigDecimal} so re-encoding an edited tree does not
- * alter the decimal form of unrelated numbers. Operators can relax or adjust the mapper with the feature
+ * alter the decimal form of unrelated numbers. Proxy Users can relax or adjust the mapper with the feature
  * override maps — see {@link #JsonCodec(Map, Map)} and {@code FeatureConfigurations}.</p>
  *
  * <p>Instances created with no-argument constructor are stateless apart from the shared strict

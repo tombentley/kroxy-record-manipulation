@@ -11,7 +11,7 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * Operator-facing resource-control configuration for the manipulation filter: a hard, observable bound on the
+ * Proxy User-facing resource-control configuration for the manipulation filter: a hard, observable bound on the
  * memory attributable to record processing, enforced through the proxy's deferred-stage machinery (paused socket
  * reads), never by dropping records.
  *

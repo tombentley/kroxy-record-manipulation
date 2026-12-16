@@ -14,6 +14,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.InvalidRecordException;
 import org.apache.kafka.common.errors.UnknownServerException;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -35,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the filter's unit tests; here the client-visible surface is what matters.</p>
  */
 @ExtendWith(KafkaClusterExtension.class)
+@Tag("integration")
 class FailClosedIT extends BaseIT {
 
     private static final String BOOM = "injected failure";

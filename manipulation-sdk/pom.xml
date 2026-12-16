@@ -20,7 +20,7 @@
     <artifactId>manipulation-sdk</artifactId>
 
     <name>Record Manipulation — SDK helpers</name>
-    <description>SDK helpers for plugin authors (framing, schema fingerprints).</description>
+    <description>SDK helpers for plugin developers (framing, schema fingerprints).</description>
 
     <dependencies>
         <dependency>

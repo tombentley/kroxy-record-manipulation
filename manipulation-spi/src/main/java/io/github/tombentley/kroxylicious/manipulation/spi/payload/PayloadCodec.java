@@ -32,7 +32,7 @@ public interface PayloadCodec<T> {
      * @param bytes the payload bytes (never null)
      * @return the parsed tree (never null)
      * @throws RuntimeException on input this codec does not accept; the exception type and message are for the
-     *         codec to choose, and are expected to be legible to the operator (e.g. "payload is not JSON"); the
+     *         codec to choose, and are expected to be legible to the Proxy User (e.g. "payload is not JSON"); the
      *         calling framework makes no promise about the type that surfaces
      */
     T read(ByteBuffer bytes);

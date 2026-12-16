@@ -1,0 +1,40 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#startup-validation]
+= What is validated at startup
+
+[role="_abstract"]
+The filter fails fast at startup rather than at first record. Startup (or configuration
+binding) is rejected for, among other things:
+
+* unknown keys anywhere in the filter's configuration (the proxy's parser rejects unknown
+  properties), malformed durations, malformed byte sizes, unknown enum values;
+* a manipulation whose `when` direction × effective `onError` policy is illegal (`drop`
+  with `INTO_CLUSTER`), or an unknown policy value;
+* `windowSize` < 1; `resourceControl` values below the floors in <<resource-control>>,
+  or non-finite ratios;
+* `shiftTimestampBy` with sub-millisecond precision;
+* duplicate service names; a service that fails to be created (services created so far
+  are closed before startup fails);
+* a step whose plugin is unknown, fails to configure, or returns a null transform;
+* an `ApplyTo` step whose `via` plugin is not a payload-scope step (record-scope plugins
+  cannot be nested) or whose `via.plugin` is unknown; a `Chain` step whose plugin is not
+  a payload-scope step, whose plugin is unknown, or that nests (transitively) a chain;
+* `headersWithKey(<name>)` targets that are empty, nested, or malformed;
+  `recordMember`/`recordMembers`/`onAbsentMember` spellings other than the documented
+  enums — see <<member-targets>>;
+* plugin-specific validation, e.g. `InjectHeader`'s missing `key`/`value` or unknown
+  `replace`/`whenAbsent`; `OnError`'s missing/empty `substitute`; `JsonRemoveProperties`'
+  empty `remove` list, paths not starting with `$`, or invalid JSONPath; `JsonApplyPatch`'s
+  operation list, unknown `op`, invalid pointers, or missing required members;
+* `when.inTopic` and `clientSubject.containsPrincipal` with not exactly one of
+  `withName`/`withNameIn`/`withNameMatching` — see <<configuration-when>>.
+
+A configuration that passes startup still fails deterministically per record if a plugin
+declines a record at run time — see <<error-handling>>.

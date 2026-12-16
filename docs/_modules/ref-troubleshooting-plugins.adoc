@@ -1,0 +1,32 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#troubleshooting-plugins]
+= Troubleshooting plugin discovery and startup
+
+[role="_abstract"]
+The most common plugin problems happen before the first record: discovery, binding and
+classpath. This table maps symptom to cause to fix.
+
+[cols="2,2,3",options="header"]
+|===
+| Symptom | Likely cause | Resolution
+
+| Plugin is not discovered at all; startup fails with an unknown-plugin error naming it | The `META-INF/services` entry is missing or malformed, the class is not public, or the jar is not on the proxy's classpath. | Check the entry matches the fully-qualified class name; check the jar is on the classpath; rebuild with `mvn verify` and replace stale artifacts.
+| Two jars contribute the same plugin name; the proxy refuses to start | Two flavours of one format (e.g. `-json-jackson2` and `-json-jackson3`), or a duplicate build on the classpath. | Pick one flavour per proxy instance — see <<format-naming>>.
+| `NoClassDefFoundError` / `NoSuchMethodError` at startup or first record | The Kroxylicious running the proxy does not match the one the filter was built against (the engine consumes internal record-model classes). | Align the deployment with the pinned `kroxylicious.version` — see the packaging notes above.
+| `PluginConfigurationException` at startup naming a key | Unknown key, an unknown enum value, a malformed duration or an out-of-range value — the binder is strict. | Fix the named key; for your own plugin, reject cheap and legibly in `configure` — see <<configuring-the-plugin>>.
+| `via:` plugin rejected at startup as not payload-scope | The nested plugin is record-scope (or unknown), or a `Chain` nests a chain. | Nest only payload-scope plugins; flatten chain nesting — see <<configuring-the-plugin>>.
+| The `ApplyTo` step fails with a failure attributed to the nested plugin and member | Expected: a nested step failed permanently or temporarily; attribution names the nested plugin and member. | Handle per the failure's category — see <<errors>>.
+| A chain link works standalone but not inside `Chain` | The link resolves plugins at record time, or nests plugins. | Resolve in `configure` only; a link cannot smuggle a sequence in — see <<chain-links>>.
+| `OnError` with `on: permanent` does not absorb a failure | The failure is temporary (registry down, I/O), by design. | Retry-aware consumers should leave it to the error policy; or use `on: any` knowingly — see <<errors>>.
+|===
+
+If the proxy comes up but the record-time behaviour is wrong, the failure text names the
+step (`stepIndex`, `plugin`) and the category (`permanent`/`temporary`) on the WARN log
+line — start there, then see the Proxy User reference's troubleshooting section.

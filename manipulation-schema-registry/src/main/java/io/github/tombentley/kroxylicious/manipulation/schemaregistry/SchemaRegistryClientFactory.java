@@ -71,11 +71,11 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
      *        (unparseable/uncompilable) responses as known-bad ids (default 30s; 0s disables); both count
      *        toward {@code maxCacheEntries}
      */
-    public record Config(@JsonProperty String url,
-                         @JsonProperty String basicAuthUserInfo,
-                         @JsonProperty Duration requestTimeout,
-                         @JsonProperty Integer maxCacheEntries,
-                         @JsonProperty Duration negativeCacheTtl) {}
+    public record Config(@JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String url,
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String basicAuthUserInfo,
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Duration requestTimeout,
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Integer maxCacheEntries,
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Duration negativeCacheTtl) {}
 
     @Override
     public SchemaRegistryClient create(Config config) {

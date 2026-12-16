@@ -1,0 +1,47 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#fail-closed]
+= What the filter refuses to do
+
+[role="_abstract"]
+The filter fails closed: when it cannot apply an edit safely, atomically and audibly, it
+aborts the work and reports a failure — it never emits a partial record, never silently
+drops an edit, and never passes a failed record through unless you opted in.
+
+The refusals, in one place:
+
+* *Nothing partial is ever emitted.* A failure anywhere in a record's pipeline fails the
+  whole partition atomically, or the record is absorbed by an explicit policy — see
+  <<error-handling>>.
+* *Batch edits are never silently dropped.* A batch that cannot be encoded with its edits
+  applied (for example a legacy-format batch, magic < 2, carrying any non-keep edit) fails
+  the transform; the engine does not understand the legacy format. Legacy batches whose
+  edits are all no-ops are copied verbatim. Kafka 4 no longer produces v0/v1 batches; this
+  can only arise for older data read from the broker.
+* *Decode-time caps are fail-closed.* Exceeding `decompressedBatchLimitBytes` or
+  `maxRecordsPerBatch` aborts the transform before the offending bytes are materialized —
+  even under `onError: passthrough`. See <<resource-control>>.
+* *Confluent header-carried schema id framing is not supported.* Only the magic-byte
+  payload framing (one `0x00` byte, a big-endian 32-bit id, then the payload) is read.
+  Header framing is tracked in the project's issue tracker — the filter can see the record
+  context it needs, but the header-framing classes have not landed. For the same reason,
+  `recordMembers: [headersWithKey(<name>)]` is rejected at startup by
+  `SchemaRegistryEnforce`.
+* *`PROTOBUF` schema types are unsupported* and fail the step permanently, by design.
+* *Topic-id resolution failure leaves the topic untouched.* If the proxy cannot resolve
+  the name for a topic id, the topic matches no manipulation; the failure is counted
+  (`manipulation.name_mapping_failures`) and logged — see <<metrics>>.
+* *`passthrough` is never the default.* No path silently passes a failed record through;
+  it is explicit opt-in — see <<error-handling>>.
+* *Unknown configuration fails startup*, before any record is processed — see
+  <<startup-validation>>.
+
+.Additional resources
+* <<error-handling>>
+* <<startup-validation>>

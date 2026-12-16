@@ -1,0 +1,20 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#placement]
+= Writing a plugin vs operating one
+
+[role="_abstract"]
+You do not need to run a proxy to develop a plugin. Everything in this guide is local
+Java: the SPI modules are ordinary libraries, and each module's contract is checkable in
+unit tests.
+
+Deployment — the proxy classpath, the filter definition, the `steps:` — is the Proxy
+User's business, covered by the Proxy User reference. You do need to know how the plugin
+is wired into configuration, because the configuration is the plugin's public surface:
+see <<configuring-the-plugin>> below, and the Proxy User reference for the full schema.

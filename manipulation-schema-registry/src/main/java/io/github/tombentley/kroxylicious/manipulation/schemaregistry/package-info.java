@@ -1,0 +1,47 @@
+/*
+ * Copyright Record Manipulation Contributors.
+ *
+ * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+/**
+ * The Confluent Schema Registry enforcement plugin and its named service factory.
+ *
+ * <p>What this package contains:</p>
+ * <ul>
+ *   <li>{@link io.github.tombentley.kroxylicious.manipulation.schemaregistry.SchemaRegistryEnforce} —
+ *       a record-scope plugin that fails records whose targeted members are not Confluent-framed payloads
+ *       conforming to the schema registered under the framed id. It never edits a record; its only outcome is
+ *       {@code keep} or a failure, and it is typically configured with an {@code onError} policy that rejects
+ *       the record rather than propagating it.</li>
+ *   <li>{@link io.github.tombentley.kroxylicious.manipulation.schemaregistry.SchemaRegistryClientFactory} —
+ *       the named service that creates the {@code SchemaRegistryClient} the plugin consumes: URL handling,
+ *       HTTP Basic credentials and cache tuning, all validated at startup.</li>
+ * </ul>
+ *
+ * <p>Contract notes for Proxy Users and plugin developers:</p>
+ * <ul>
+ *   <li>Enforcement is by schema <em>id</em> only; the plugin does not look up subjects or topics and does not
+ *       check that an id is registered for a particular subject.</li>
+ *   <li>Only {@code recordKey} and {@code recordValue} targets are accepted by the plugin today; a
+ *       {@code headersWithKey(...)} entry is rejected at configuration time.</li>
+ *   <li>Failure categorisation: framing absence, non-conformance, unknown (404) or unusable registry content,
+ *       unsupported schema types and non-404 4xx are permanent; an unreachable registry, timeouts and 5xx are
+ *       temporary. Absent members follow {@code onAbsentMember} ({@code skip} by default, {@code fail} for
+ *       strictness).</li>
+ *   <li>The schema-registry client is a named service shared per filter definition: one HTTP cache, one
+ *       compile path, one set of failure types, shared by every step that resolves the service.</li>
+ * </ul>
+ *
+ * <p>This module is internal to the project: it may change in any release. It is not covered by the
+ * SPI-compatibility policy and nothing here should be linked against from outside this repository.</p>
+ */
+@ReturnValuesAreNonnullByDefault
+@DefaultAnnotationForParameters(NonNull.class)
+@DefaultAnnotation(NonNull.class)
+package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
+
+import edu.umd.cs.findbugs.annotations.DefaultAnnotation;
+import edu.umd.cs.findbugs.annotations.DefaultAnnotationForParameters;
+import edu.umd.cs.findbugs.annotations.NonNull;
+import edu.umd.cs.findbugs.annotations.ReturnValuesAreNonnullByDefault;

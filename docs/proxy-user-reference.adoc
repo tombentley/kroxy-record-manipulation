@@ -1,0 +1,66 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+= Configuring and operating the Record Manipulation filter
+:_doc_copyright: Record Manipulation Contributors
+:_mod-docs-content-type: ASSEMBLY
+:toc: left
+:toclevels: 2
+:idprefix:
+
+// Assembly for Proxy Users of the Record Manipulation filter for Kroxylicious. It assumes
+// the filter is deployed as an external jar on the proxy's classpath. It assembles the
+// concept, procedure and reference modules in docs/_modules/ (shared content via
+// docs/_snippets/) with the IBM Style Guide and the modular docs method.
+//
+// Anchor policy: the pages' anchors are link targets (from READMEs, other docs and code
+// comments). Anchors keep their historical spellings; do not rename them. One deliberate
+// correction: `#steps` used to resolve to the "Member targets" heading (that section
+// stacked `[#steps]` above `[#member-targets]`); it now resolves to the steps
+// configuration reference, which is what existing link targets mean. `#member-targets`
+// keeps its anchor on the member-targets module.
+
+[role="_abstract"]
+Configure and operate the Record Manipulation filter for Kroxylicious: install it, select
+the records it rewrites, choose the manipulations it applies, and understand its failure
+and resource behaviour.
+
+include::_modules/con-what-the-filter-does.adoc[leveloffset=+1]
+include::_modules/con-pipeline-composition.adoc[leveloffset=+1]
+include::_modules/con-fail-closed.adoc[leveloffset=+1]
+include::_modules/proc-installing.adoc[leveloffset=+1]
+include::_modules/ref-configuration.adoc[leveloffset=+1]
+include::_modules/ref-when.adoc[leveloffset=+1]
+include::_modules/ref-then.adoc[leveloffset=+1]
+include::_modules/ref-steps.adoc[leveloffset=+1]
+include::_modules/ref-member-targets.adoc[leveloffset=+1]
+include::_modules/con-named-services.adoc[leveloffset=+1]
+
+== Built-in plugins
+
+include::_modules/ref-plugin-inject-header.adoc[leveloffset=+2]
+include::_modules/ref-plugin-on-error.adoc[leveloffset=+2]
+include::_modules/ref-plugin-apply-to.adoc[leveloffset=+2]
+include::_modules/ref-plugin-chain.adoc[leveloffset=+2]
+include::_modules/ref-plugin-json-remove-properties.adoc[leveloffset=+2]
+include::_modules/ref-plugin-json-apply-patch.adoc[leveloffset=+2]
+include::_modules/ref-plugin-schema-registry-enforce.adoc[leveloffset=+2]
+
+include::_modules/ref-error-handling.adoc[leveloffset=+1]
+include::_modules/con-resource-control.adoc[leveloffset=+1]
+include::_modules/ref-resource-control.adoc[leveloffset=+1]
+include::_modules/proc-sizing-the-budget.adoc[leveloffset=+1]
+include::_modules/ref-metrics.adoc[leveloffset=+1]
+include::_modules/ref-startup-validation.adoc[leveloffset=+1]
+include::_modules/ref-complete-examples.adoc[leveloffset=+1]
+include::_modules/ref-troubleshooting.adoc[leveloffset=+1]
+
+== Additional resources
+
+* link:plugin-developer-guide.adoc[Plugin developer guide] — how to build the plugins
+  this filter runs
+* link:upgrading-kroxylicious.adoc[Upgrading Kroxylicious] — moving the `kroxylicious.version` pin
+* link:spi-compatibility.adoc[SPI compatibility policy] — the frozen SPI surface

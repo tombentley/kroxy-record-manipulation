@@ -110,12 +110,12 @@ public interface PayloadContext {
     }
 
     /**
-     * The record's headers, as folded as of this step — the same view {@code StageInput.resolved()} presents at
+     * The record's headers, as accumulated as of this step — the same view {@code StageInput.resolved()} presents at
      * record scope: edits from steps before this one are visible, edits from steps after it are not. A
      * null-valued header appears with a null {@link HeaderView#value()}. The list and the views' buffers are
      * valid only until the enclosing record's processing completes.
      *
-     * @return the folded headers (never null; empty out-of-band, in tests or through {@link #simple()})
+     * @return the accumulated headers (never null; empty out-of-band, in tests or through {@link #simple()})
      */
     default List<HeaderView> headers() {
         return List.of();

@@ -1,0 +1,119 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: PROCEDURE
+
+[#first-record-scope]
+= Writing your first record-scope plugin
+
+[role="_abstract"]
+Create a minimal record-scope plugin — a simplified cousin of the built-in `InjectHeader`
+that stamps a static header — and wire it into the filter. The example is complete:
+annotation, configuration, registration.
+
+.Prerequisites
+
+* A build environment for the proxy plugin you are writing (Java 17 or later,
+  matching the rest of the project toolchain).
+* The `manipulation-spi` and `manipulation-records` artifacts on your compile classpath.
+
+.Procedure
+
+. Create the plugin class. It implements `RecordTransformService`, carries a
+  `@Plugin(configType = ...)` annotation naming the configuration type the proxy's
+  binder binds your `config:` block against, and exposes a public no-argument
+  constructor:
++
+[source,java]
+----
+package com.example.manipulation;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import io.kroxylicious.proxy.plugin.Plugin;
+import io.kroxylicious.proxy.plugin.PluginConfigurationException;
+
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
+import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
+
+@Plugin(configType = StaticHeader.Config.class)
+public final class StaticHeader implements RecordTransformService<StaticHeader.Config> {
+
+    public record Config(@JsonProperty("key") String key, @JsonProperty("value") String value) {}
+
+    public StaticHeader() {
+        // created by the plugin framework
+    }
+
+    @Override
+    public RecordTransform configure(Config config, TransformInitializationContext context) {
+        Objects.requireNonNull(config, "config must not be null");
+        if (config.key() == null || config.key().isEmpty()) {
+            throw new PluginConfigurationException("key must be configured and non-empty");
+        }
+        byte[] value = (config.value() == null ? "" : config.value()).getBytes(StandardCharsets.UTF_8);
+        // Everything expensive — compiling expressions, fetching schemas, opening connections —
+        // belongs here, on the startup thread. Failure here fails startup.
+        return input -> {
+            if (input.pending() instanceof StepFailure f) {
+                return CompletableFuture.completedFuture(f);  // pass upstream failures through
+            }
+            RecordEdit edit = RecordEdit.builder()
+                    .headers(HeaderEdits.builder().addLast(config.key(), value).build())
+                    .build();
+            return CompletableFuture.completedFuture(new StepEdit(edit));
+        };
+    }
+}
+----
++
+The shape matters more than the content — see <<record-scope-contract-in-brief>> for
+the contract this implementation satisfies.
+. Register the plugin by putting its fully-qualified class name in your jar's
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService`:
++
+[source]
+----
+com.example.manipulation.StaticHeader
+----
++
+A missing or wrong entry is why plugins are not discovered — a silent failure; see
+<<troubleshooting-plugins>>.
+. Build and package the jar, and add it to the proxy's classpath. The plugin is
+  referenced from the filter's configuration by its name — by default the class's
+  simple name (`StaticHeader`), or its fully-qualified name:
++
+[source,yaml]
+----
+steps:
+  - plugin: StaticHeader
+    config:
+      key: x-received-by
+      value: edge-proxy
+----
++
+The configuration binder is strict: unknown keys fail startup, as do malformed values.
+An absent `config:` block binds null — decide whether that is meaningful for your
+plugin and make the failure message legible if it is not.
+
+.Verification
+
+* Start the proxy. Binding happens at startup, so a misconfigured plugin name or
+  configuration fails the proxy at boot, before any record is processed.
+* Produce a matching test record and confirm the header arrives at the broker. Unit
+  tests for the transform itself are faster feedback — see <<testing>>.

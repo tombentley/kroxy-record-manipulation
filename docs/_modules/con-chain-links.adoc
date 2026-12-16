@@ -1,0 +1,48 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#chain-links]
+= Writing a link of a Chain
+
+[role="_abstract"]
+A `Chain` (see the Proxy User reference) applies an ordered sequence of payload-scope
+steps to one member; to the steps before and after the chain, the chain is one step.
+Chain links are ordinary payload-scope plugins — no special interface, no registration
+beyond the `PayloadTransformService` your plugin already is — but they are composed more
+densely than any other deployment, so the following rules are load-bearing.
+
+* **Return tree-carried payloads; let siblings reuse them.** A link whose output is a
+  tree-carried payload lets the next link read the tree without a re-encode or
+  re-parse, provided their codecs are tag-compatible (same codec class — `==`, never a
+  string — and same `schemaKey`). An incompatible link silently deopts to
+  re-encode+parse: correct, just slower. Reuse is an optimisation, never a correctness
+  assumption — do not write links whose behaviour depends on it.
+* **Reference-identity still means "no change".** If your link changed nothing, return
+  the payload it was passed, reference-identical. If every link does this, the chain
+  hands the original payload back to `ApplyTo` untouched and no bytes are spliced.
+* **Do not resolve plugins or clients at record time.** Resolution happens once, at
+  startup, in `configure`. A chain link that calls `pluginInstance` from `apply`
+  defeats the startup-only composition model (and fails: the per-invocation seam has
+  no registry).
+* **Never build "half a chain" yourself.** A link cannot nest — a chain cannot nest a
+  chain, so a link cannot smuggle a sequence in. If your plugin needs a fixed sequence
+  of sibling transformations, ship the sequence itself as a plugin whose `configure`
+  creates the children (an inline `Chain`, or your own composite — mind your own cycle
+  story and close children in reverse dependency order, as `Chain` does).
+* **Failure case travels, attribution has your name and index.** Signal permanent vs
+  temporary with `PermanentTransformException` / `TemporaryTransformException` (or a
+  subclass) like everywhere else; the chain wraps your failure as
+  `chain step <k> ('<your plugin>') failed: …` preserving the case. Steps after you do
+  not run, and edits from steps before you are discarded. Links that may reject the
+  payload belong first in any configured sequence; links that mutate belong last.
+
+The zero-marshalling rule — tag comparison, encoded-at-most-once, reuse vs honest
+re-encode — is summarised in the package-info javadoc of the payload-scope package,
+which is the normative statement of how `read`/`write` behave on both paths. The
+essential consequence: a well-formed codec-using plugin never pays for a re-encode it
+does not need, and never produces an incorrect payload either way.

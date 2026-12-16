@@ -20,7 +20,7 @@
     <artifactId>manipulation-filter</artifactId>
 
     <name>Record Manipulation — Filter</name>
-    <description>The Kroxylicious filter plugin: config, compiled manipulations, the stage fold, the ApplyTo bridge, batch axis, onError plumbing and metrics.</description>
+    <description>The Kroxylicious filter plugin: config, compiled manipulations, the record pipeline, the ApplyTo bridge, batch axis, onError plumbing and metrics.</description>
 
     <dependencies>
         <dependency>
@@ -91,13 +91,13 @@
             <artifactId>kroxylicious-runtime</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The shipped InjectHeader plugin, under test in the fold -->
+        <!-- The shipped InjectHeader plugin, under test in the pipeline -->
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-plugins</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Scripted/recording plugins for the fold and bridge tests; never on the proxy classpath -->
+        <!-- Scripted/recording plugins for the pipeline and bridge tests; never on the proxy classpath -->
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-test-plugins</artifactId>

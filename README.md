@@ -18,7 +18,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 |---|---|
 | `manipulation-records` | Core engine: batch/record views, edit model, byte-splicing encoder, async bounded-window driver (ported from Kroxylicious) |
 | `manipulation-spi` | Plugin SPIs: record scope (a plugin transforms whole records), payload scope (one record member's bytes; self-contained payload package) and the named-service contract (`ServiceFactory`) |
-| `manipulation-sdk` | SDK helpers for plugin authors |
+| `manipulation-sdk` | SDK helpers for plugin developers |
 | `manipulation-budget` | Inflight byte-permit budget bounding record-processing memory |
 | `manipulation-filter` | The Kroxylicious filter plugin itself |
 | `manipulation-plugins` | Built-in plugins (e.g. `InjectHeader`, `OnError`) |
@@ -27,6 +27,10 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-schema-registry` | Confluent Schema Registry enforcement: rejects records whose key or value is not framed and conforming (Avro and JSON Schema) |
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
+
+Each module — and the `demo/` and `docs/` directories — carries its own `README.md` covering
+its public API surface, the requirements it owns, and its threat model. Read the module's
+README first.
 
 ## Requirements
 
@@ -40,11 +44,20 @@ an external jar on the proxy's classpath — no changes to `kroxylicious-runtime
 (`io.kroxylicious.kafka.common.record.internal.*` and generated message classes), the pinned
 version must match (or be compatible with) the Kroxylicious deployment you run.
 
+## SPI stability
+
+A future release will freeze the SPIs — the public API of `manipulation-records` and
+`manipulation-spi`, covered by the SPI-compatibility policy. They are currently in flux;
+nothing is frozen and APIs will change. The release that freezes them will be designated
+by the project owner when it is ready — it is not tied to any version number in this
+repository. The policy that applies from then on is in
+[SPI compatibility policy](docs/spi-compatibility.adoc).
+
 ## Documentation
 
-- [Operator reference](docs/operator-reference.adoc) — configuration schema, error-handling
+- [Proxy User reference](docs/proxy-user-reference.adoc) — configuration schema, error-handling
   semantics, the memory budget and decode-time caps, metrics, and sizing guidance.
-- [Plugin-author guide](docs/plugin-author-guide.adoc) — how to build record-scope and
+- [Plugin developer guide](docs/plugin-developer-guide.adoc) — how to build record-scope and
   payload-scope plugins: lifecycle, threading, error semantics, the zero-marshalling
   rule, packaging and testing.
 - [SPI compatibility policy](docs/spi-compatibility.adoc) — the semver policy for the
@@ -67,6 +80,9 @@ Kroxylicious proxy; no docker needed). To skip them during inner-loop builds:
 ```shell
 mvn verify -DskipITs
 ```
+
+Test selection uses JUnit 5 tags, via the `test.groups` / `test.excludedGroups` properties
+in the parent pom — see [CONTRIBUTING.md](CONTRIBUTING.md#testing).
 
 ## License
 

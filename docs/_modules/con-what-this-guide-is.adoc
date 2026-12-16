@@ -1,0 +1,38 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#what-this-guide-is]
+= What this guide is, and is not
+
+[role="_abstract"]
+This guide walks you through building a plugin for the Record Manipulation filter: which
+plugin kind to write, how to package and register it, and the handful of rules that
+every plugin must obey. It is orientation, not a contract.
+
+The normative contract — the precise, binding statement of what a plugin must do, may do
+and must not assume — is the package-info javadoc of the SPI packages, all published in
+`manipulation-spi`:
+
+* `io.github.tombentley.kroxylicious.manipulation.spi.record` — the record-scope
+  contract;
+* `io.github.tombentley.kroxylicious.manipulation.spi.payload` — the payload-scope
+  contract;
+* `io.github.tombentley.kroxylicious.manipulation.spi.error` — the failure model both
+  scopes share (`TransformException` and its two sealed cases);
+* `io.github.tombentley.kroxylicious.manipulation.spi.service` — the named-service
+  contract (`ServiceFactory`) for services shared between plugins.
+
+Where this guide and the javadoc differ, the javadoc wins, and that is a documentation
+bug worth reporting. Where the javadoc is silent, the behaviour is unspecified on
+purpose; do not build on it.
+
+Terminology used throughout (and in the code): a *record member* is one of a record's
+key, its value, or one of its headers — the unit a payload-scope step is applied to. The
+bare word "field" is deliberately never used for a record member, because payload
+formats have fields of their own. Inside a format, use the format's vocabulary: a
+*schema field* (Avro, Protobuf), a *property* (JSON).

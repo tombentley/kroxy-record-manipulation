@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
+package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.removeproperties;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -20,8 +20,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ReadTrackingContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
@@ -394,38 +395,5 @@ class JsonRemovePropertiesTest {
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("a")).isEmpty();
-    }
-}
-
-/**
- * A payload context that counts how often {@code read} re-used the carried tree versus re-parsed it. Used to
- * prove the no-change path performs zero marshalling. Not thread-safe; test use only.
- */
-final class ReadTrackingContext implements PayloadContext {
-
-    private final PayloadContext delegate = PayloadContext.simple();
-    private final Object carriedTree;
-    int reused;
-    int parsed;
-
-    ReadTrackingContext(Object carriedTree) {
-        this.carriedTree = carriedTree;
-    }
-
-    @Override
-    public <T> T read(Payload payload, PayloadCodec<T> codec) {
-        T tree = delegate.read(payload, codec);
-        if (tree == carriedTree) {
-            reused++;
-        }
-        else {
-            parsed++;
-        }
-        return tree;
-    }
-
-    @Override
-    public <T> Payload write(PayloadCodec<T> codec, T tree) {
-        return delegate.write(codec, tree);
     }
 }

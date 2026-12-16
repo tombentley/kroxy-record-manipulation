@@ -1,0 +1,34 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#overview]
+= What the Record Manipulation filter does
+
+[role="_abstract"]
+The Record Manipulation filter rewrites Kafka records in flight as they pass through the
+proxy — masking, header injection, recompression, timestamp shifting, and JSON property
+removal and patching — as an ordered pipeline of single-purpose plugins.
+
+A record matched by a manipulation's `when` clause has that manipulation's `then` clause
+applied to it. A record matched by no manipulation is passed through untouched, byte for
+byte.
+
+Manipulations are configured as a list. When several manipulations match the same record,
+all of them apply, in configured order; see <<pipeline-composition>>.
+
+The filter never processes a record partially: a failure anywhere in a record's pipeline
+fails the whole partition atomically, or the record is absorbed by an explicit policy
+(see <<error-handling>>). Nothing partial is ever emitted.
+
+The filter is a normal Kroxylicious plugin loaded from jars on the proxy's classpath;
+no changes to Kroxylicious itself are required. See <<installing>>.
+
+.Additional resources
+* <<pipeline-composition>>
+* <<fail-closed>>
+* <<error-handling>>

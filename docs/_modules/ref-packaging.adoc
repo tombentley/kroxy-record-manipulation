@@ -1,0 +1,75 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#packaging]
+= Packaging and deployment
+
+[role="_abstract"]
+How to package your plugin so the proxy discovers it and the classpath is consistent.
+
+* Your jar must carry the `META-INF/services` entry (or entries) naming your plugin
+  implementation class (record-scope:
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService`;
+  payload-scope:
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`;
+  named services:
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`).
+  Its absence is why plugins are not discovered — a silent failure; see
+  <<troubleshooting-plugins>>.
+* The plugin jar goes on the proxy's classpath alongside the filter's jars; see the
+  Proxy User reference for the exact jar set and the `kroxylicious.version` pin the
+  build uses. That pin must match (or be compatible with) the Kroxylicious deployment
+  you run — the engine consumes Kroxylicious's internal record-model classes, which
+  carry no stability promise.
+* The plugin's compile-time dependencies on the SPI modules are compile/provided scope
+  in your jar — the proxy supplies them once. Do not shade them.
+* Java 17 or later, matching the rest of the project.
+
+include::../_snippets/snip-kroxylicious-pin.adoc[]
+
+[#format-naming]
+== Format plugins: module and package naming
+
+If your plugin speaks a concrete format — JSON, XML, CSV, Avro, Protobuf — strong
+recommendation (the convention this project uses for its own format plugins, and the
+one to copy): name your module `manipulation-format-<format>-<library|flavour>`, and
+mirror the segments in the package. The format comes first because that is the unit
+Proxy Users and plugin developers think in; the library or tree flavour comes last
+because it is the implementation that disambiguates. So, for example:
+`manipulation-format-json-jackson2` packaged as
+`io.github.tombentley.kroxylicious.manipulation.format.json.jackson2`,
+`manipulation-format-json-jackson3` as `…format.json.jackson3`, and
+`manipulation-format-avro-generic` as `…format.avro.generic`.
+
+This is deliberate, not decorative:
+
+* The tree type is the real identity of a "format" implementation. Jackson 2 `JsonNode`
+  and Jackson 3 are different types with different packages; a module name
+  `manipulation-format-json3` would wrongly imply a "JSON version 3", which does not
+  exist. The spec has no version; the implementation does — so say the implementation.
+* The same scheme scales to formats with no dominant library — `-xml-jackson2` vs
+  `-xml-jaxp` — and to flavours of a format that are really the tree family —
+  `-avro-generic` vs `-avro-specific`. One rule covers all of it.
+* Module, package and tree type line up one-to-one, which keeps `ServiceLoader`
+  discovery unambiguous and makes the deployment decision visible at a glance.
+
+Two hard rules follow:
+
+* **One flavour of a format per deployment.** The proxy refuses to start when two jars
+  contribute the same plugin name (fail-closed by design), and the flavours of one
+  format naturally ship the same plugin names. Pick one flavour per proxy instance,
+  document it, and do not try to run both.
+* **Trees are not portable across flavours.** Do not try to share tree-manipulation
+  code between `-jackson2` and `-jackson3` behind conditionals; if you support both,
+  maintain them as separate implementations over the shared parsing pipeline (see the
+  in-repo format modules for the shape).
+
+Codecs and format plugins that need to move bytes for a format belong in the flavour
+module alongside their codecs' tests — see `manipulation-format-json-jackson2` for a
+worked example: the codec and the shared mapper machinery live in the module's root
+package, and each transformation lives in its own package within the module.

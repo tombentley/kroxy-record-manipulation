@@ -1,0 +1,64 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#configuration]
+= Filter configuration reference
+
+[role="_abstract"]
+The filter's configuration is bound from the proxy configuration file's `config:` key of
+the filter definition. The proxy's configuration parser is strict: unknown keys are
+rejected at startup, as are malformed values, and so are the plugin configurations nested
+inside the filter's own configuration.
+
+[#configuration-top-level]
+== Top-level keys
+
+[cols="1,3",options="header"]
+|===
+| Key | Meaning
+
+| `manipulations` | _Required._ The list of manipulations, in application order. May be empty (every record passes through unchanged).
+| `onError` | The default <<error-handling,error policy>> for manipulations that do not set one of their own. Always a map: `onError: { policy: fail }`. Defaults to `fail`.
+| `windowSize` | _Optional._ The maximum number of records whose transform is in flight at once, per partition, across the whole pipeline (all steps of all matching manipulations). Integer, must be at least 1. Defaults to `50`.
+| `services` | _Optional._ Named service instances shared by the plugins of this filter definition, created once at startup and closed at shutdown. See <<named-services>>.
+| `resourceControl` | _Optional._ The memory-budget and decode-time cap block; see <<resource-control>>. The documented defaults apply when absent.
+|===
+
+[source,yaml]
+----
+config:
+  windowSize: 50
+  onError: { policy: fail }
+  resourceControl:
+    inflightBudgetBytes: 128Mi
+    decompressedBatchLimitBytes: 64Mi
+    maxRecordsPerBatch: 10000
+    compressionRatio: 4.0
+    outputToInputSizeRatio: 2.0
+  services:
+    - name: registry
+      type: SchemaRegistryClientFactory
+      config:
+        url: https://registry.example.internal
+  manipulations:
+    - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+      then:
+        steps:
+          - plugin: InjectHeader
+            config: { key: x-trace-id, value: "00-abc-01" }
+----
+
+The rest of the configuration surface is documented per area:
+
+* <<configuration-when>> — which records a manipulation applies to
+* <<configuration-then>> — what the manipulation does
+* <<steps>> — the record-axis pipeline
+* <<member-targets>> — how plugins select a record member
+* <<resource-control>> — the memory budget and decode-time caps
+* <<error-handling>> — the failure policies
+* <<startup-validation>> — what is rejected at startup

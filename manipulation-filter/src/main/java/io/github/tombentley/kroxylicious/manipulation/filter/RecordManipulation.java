@@ -225,7 +225,7 @@ public class RecordManipulation implements FilterFactory<RecordManipulationConfi
         }
     }
 
-    @SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null at runtime; fail with a legible message, not an NPE in the fold
+    @SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null at runtime; fail with a legible message, not an NPE in the pipeline
     private static RecordTransform configureStep(RecordTransformService<Object> service,
                                                  StepConfig step,
                                                  int index,

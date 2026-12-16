@@ -1,0 +1,22 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#stability]
+= Stability and compatibility
+
+[role="_abstract"]
+What your plugin may rely on: the covered SPI packages evolve additively within an SPI
+major version, and nothing else in the project is covered at all.
+
+The SPI packages (`spi.record`, `spi.payload` and `spi.error`, all in
+`manipulation-spi`) are the public surface of this project. Within an SPI major version,
+evolution is additive: existing types, methods and contracts do not change
+incompatibly, and sealed outcome types do not gain or lose subtypes. Nothing is stable
+until the first release; after that, the release notes and the API-compat gate say what
+changed. What the javadoc does not specify is unspecified on purpose — that is a
+feature, not an omission, and it is the list of things your plugin must not depend on.

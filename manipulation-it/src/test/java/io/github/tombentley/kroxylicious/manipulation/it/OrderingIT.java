@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -29,12 +30,13 @@ import static io.kroxylicious.testing.integration.tester.KroxyliciousTesters.kro
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Records produced to several partitions traverse the proxy's asynchronous fold (each record is an independent
+ * Records produced to several partitions traverse the proxy's asynchronous pipeline (each record is an independent
  * unit of work); the partition's record order — a Kafka invariant — must survive. Each record's value is
  * uppercased by a payload-scope step behind the {@code ApplyTo} bridge, which also proves every record made it
  * through the pipeline rather than being passed around it.
  */
 @ExtendWith(KafkaClusterExtension.class)
+@Tag("integration")
 class OrderingIT extends BaseIT {
 
     private static final int PARTITIONS = 3;

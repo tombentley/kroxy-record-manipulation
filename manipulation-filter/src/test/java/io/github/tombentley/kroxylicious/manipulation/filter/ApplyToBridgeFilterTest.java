@@ -47,7 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * End-to-end bridge tests: a step configured as {@code plugin: ApplyTo} nests a payload-scope plugin, and the
- * configured pipeline runs through the record fold on the produce path — including composing with the batch axis
+ * configured pipeline runs through the record pipeline on the produce path — including composing with the batch axis
  * (recompression + record pipeline in one pass), failing the partition when the nested step fails, and answering
  * {@code UNKNOWN_SERVER_ERROR} with the {@code temporary} metric category when the nested step fails temporarily.
  */

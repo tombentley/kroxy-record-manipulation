@@ -27,7 +27,7 @@
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure} — why the record could not be
  *       processed, with where the failure originated. Returning {@code null} fails the record. A step with
  *       nothing to do returns {@code StepEdit(RecordEdit.keep())}.</li>
- *   <li><b>Folding.</b> Steps before this one are visible via {@code StageInput.pending()}; their edits are
+ *   <li><b>Step ordering.</b> Steps before this one are visible via {@code StageInput.pending()}; their edits are
  *       composed onto this step's edit, or a failure is carried through. Unless this step absorbs failures,
  *       return an incoming {@code StepFailure} unchanged. A step may not assume it runs in any particular
  *       flow (produce, fetch) and must not infer one; whether a drop edit is permitted is decided by the
@@ -54,9 +54,13 @@
  *
  * <p>What a caller must <em>not</em> assume:</p>
  * <ul>
- *   <li>Exception types and wrapping are unspecified. A step may throw anything; whether and how that is
- *       wrapped into a {@code StepFailure} — and what the cause chain looks like — is unspecified, and may
- *       change. Never catch or rely on exception types that flow across a step boundary.</li>
+ *   <li>Exception types are a categorisation channel, not free-form. A step signals permanent versus
+ *       temporary failure by throwing {@link io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException}
+ *       or {@link io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException} (or a
+ *       subclass of either); the calling machinery preserves the categorisation, and any other exception type
+ *       is treated as permanent. The specific stack and attribution wrapping applied across the boundary —
+ *       which wrapper carries which message, how deep the stack is — is unspecified beyond the
+ *       categorisation. Never catch across the boundary for control flow and never rely on message text.</li>
  *   <li>{@code pending()} is not necessarily a {@code StepEdit}; test the concrete type before using it.</li>
  *   <li>{@code resolved()} throws {@code IllegalStateException} when the pending outcome is a failure or an
  *       edit that drops the record; it is not a total function over pending outcomes.</li>

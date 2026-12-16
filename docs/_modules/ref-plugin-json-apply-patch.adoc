@@ -1,0 +1,46 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#json-apply-patch]
+= JsonApplyPatch
+
+[role="_abstract"]
+The built-in payload-scope `JsonApplyPatch` step applies an RFC 6902 JSON Patch document
+to each JSON payload. Used as the `via:` of an `ApplyTo` step.
+
+include::../_snippets/snip-json-mapper-rails.adoc[]
+
+[source,yaml]
+----
+via:
+  plugin: JsonApplyPatch
+  config:
+    patch:
+      - { op: replace, path: /card/cvv, value: "***" }
+      - { op: remove, path: /card/verificationToken }
+----
+
+The patch is the RFC 6902 document itself, written as a YAML list of operation objects —
+there is no JSON-in-a-string wrapping. `op` must be one of `add`, `remove`, `replace`,
+`move`, `copy`, `test`; `path` (and `from` for `move`/`copy`) must be an RFC 6901 JSON
+Pointer (`""` addresses the whole document); `value` is required — but may be JSON `null`
+— for `add`, `replace` and `test`. Additional operation members are ignored, as RFC 6902
+specifies. `readFeatures` / `deserializationFeatures` (optional) override the strict
+default mapper — see the rails above.
+
+* The patch is validated once at startup (operation array, known `op`, pointer syntax,
+  required members); any violation fails startup with a message naming the operation's
+  index.
+* The patch is applied strictly, as RFC 6902 defines it. A `test` operation whose value
+  does not match, a pointer that does not resolve, or any other application failure
+  fails the step with a message naming the operation and the pointer; the record then
+  fails under the configured error policy. Note that removing a member that does not
+  exist is a no-op, and RFC 6902 `replace` is strict: the target member must exist.
+* A payload that is not JSON fails the step with a message beginning `payload is not JSON`.
+* A net-zero patch (e.g. replacing a value with itself) changes nothing and preserves
+  the no-re-encode fast path.

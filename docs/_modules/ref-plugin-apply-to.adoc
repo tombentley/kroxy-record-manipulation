@@ -1,0 +1,52 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#apply-to]
+= ApplyTo
+
+[role="_abstract"]
+The built-in record-scope `ApplyTo` step applies a payload-scope step to one record
+member inside an otherwise record-scope pipeline.
+
+Payload-scope plugins (the JSON plugins, `Chain`) are never addressed directly from
+`steps:`; they are nested in `ApplyTo`, one level deep. To compose several payload-scope
+steps on the member, nest a `Chain` (see <<chain>>).
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue  # recordKey | recordValue | headersWithKey(<name>) — the name is exact, case-sensitive
+    onAbsentMember: skip       # skip (the default) | fail | clear
+    via:                     # required: the payload-scope step to apply
+      plugin: JsonRemoveProperties
+      config: { remove: ["$.card.cvv"] }
+----
+
+* `recordMember`: the key, the value, or every header with the configured exact name
+  (`headersWithKey(x-trace-id)`; see <<member-targets>>). Every occurrence of a duplicated
+  header is transformed.
+* `onAbsentMember`: what to do when the targeted member is absent — `skip` (keep the
+  record unchanged, the default), `fail` (fail the record, attributed to this step), or
+  `clear` (an absent key or value is left alone; for `headersWithKey(<name>)` all headers
+  with the name are removed, including null-valued ones).
+* A header with a null value carries no bytes, so it is treated as absent by this step.
+* `via`: the nested plugin must be a payload-scope step; anything else is rejected at
+  startup. `via.config` is bound against the nested plugin's config type at startup;
+  absent means the plugin is configured with a null configuration.
+* Nesting is one level deep: a `via:` plugin cannot itself carry a `via:` (and a chain
+  cannot nest a chain either).
+* A nested step that returns its argument unchanged leaves the record untouched.
+* A nested step that fails permanently fails the record with a message naming the nested
+  plugin and the member; under the `respond` policy the partition is answered with
+  `INVALID_RECORD` as usual. A nested step that fails *temporarily* — by throwing or
+  completing its stage exceptionally with a `TemporaryTransformException` or a subclass —
+  keeps that categorisation across the seam: under `respond` the partition is answered
+  with the retriable `UNKNOWN_SERVER_ERROR`, an `OnError` step with `on: permanent` does
+  **not** absorb the failure, and the `manipulation.errors\{category\}` metric counts it as
+  `temporary`. Any other exception type from the nested step is permanent.

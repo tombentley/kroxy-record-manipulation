@@ -1,0 +1,39 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#configuration-steps]
+[#steps]
+= `steps`: the record-axis pipeline
+
+[role="_abstract"]
+Each entry in a manipulation's `steps` list is a record-scope step: a plugin plus its own
+configuration. Steps run in configured order on every matched record.
+
+[cols="1,3",options="header"]
+|===
+| Key | Meaning
+
+| `plugin` | _Required._ The name of the record-scope plugin (its implementation name, by default the class's simple name). Resolved when the filter starts; an unknown name fails startup.
+| `config` | _Optional._ The plugin's own configuration, bound at startup against the plugin's config type. Understood only by that plugin. Absent means the plugin is configured with a null configuration, which a plugin that takes no configuration accepts.
+|===
+
+* Steps run in configured order on every matched record.
+* Every step always runs, even after an earlier step fails; a step that does not absorb
+  failures returns an incoming failure unchanged.
+* Edits compose last-writer-wins for the key, the value and the timestamp, and in call
+  order for headers.
+* A step that returns an edit instead of an incoming failure absorbs it; the first
+  absorber in step order wins and the record proceeds down the pipeline with the
+  substitution applied. See <<error-handling>>.
+* Payload-scope plugins are never addressed from `steps:`; they are nested in an
+  `ApplyTo` step's `via:`. See <<apply-to>>.
+
+// Anchor note: `#steps` historically resolved to the "Member targets" heading (the page
+// stacked `[#steps]` above `[#member-targets]` by mistake). It now resolves to this module,
+// the steps configuration reference, which is what link targets mean. `#member-targets`
+// keeps its anchor.

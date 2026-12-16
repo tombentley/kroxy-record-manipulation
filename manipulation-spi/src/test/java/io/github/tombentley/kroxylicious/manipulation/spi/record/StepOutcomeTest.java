@@ -93,7 +93,7 @@ class StepOutcomeTest {
 
     @Test
     void stepOutcomesCarryStepIndexAndPluginNameAcrossProducers() {
-        // The fold attributes; a step passing a failure through must keep the original attribution.
+        // The pipeline attributes; a step passing a failure through must keep the original attribution.
         TransformException cause = new PermanentTransformException("boom");
         StepFailure original = new StepFailure(cause, 3, "registry");
         StepFailure passedOn = new StepFailure(original.cause(), original.stepIndex(), original.pluginName());

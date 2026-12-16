@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The strict default parsing contract, and the operator override maps on top of it.
+ * The strict default parsing contract, and the Proxy User override maps on top of it.
  */
 class JsonCodecStrictnessTest {
 
@@ -96,7 +96,7 @@ class JsonCodecStrictnessTest {
     @Test
     void deserializationFeaturesOverrideRelaxesDatabindStrictness() {
         JsonCodec lax = new JsonCodec(null, Map.of("FAIL_ON_READING_DUP_TREE_KEY", false));
-        // downstream checks may do their own duplicate handling; this is the operator opting out
+        // downstream checks may do their own duplicate handling; this is the Proxy User opting out
         assertThat(lax.read(utf8("{\"role\":\"admin\",\"role\":\"user\"}")).get("role").asText()).isEqualTo("user");
     }
 

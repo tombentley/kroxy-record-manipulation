@@ -4,7 +4,7 @@
 
 **Status:** proposed; nothing implemented. Supersedes `plan.md` §3 (Phase 2) and §5 (Phase 4 replies). Valid **only after** `plan-spis.md` phases S1–S7 are landed on `main` — the phases there are its direct dependencies. `plan-post.md` carries everything deliberately *not* done here.
 
-**Governing constraint:** 0.1.0 not yet cut (S-phases land pre-freeze); this plan makes zero further SPI/library changes beyond what `plan-spis.md` authorises. The framing module (`manipulation-framing-confluent`) is unfrozen; everything in it may still be reshuffled while this PR is open.
+**Governing constraint:** the freezing release has not been designated (S-phases land pre-freeze); this plan makes zero further SPI/library changes beyond what `plan-spis.md` authorises. The framing module (`manipulation-framing-confluent`) is unfrozen; everything in it may still be reshuffled while this PR is open.
 
 **PR state (verified 2026-12-14):** #13 open; `schema-registry-enforcer` at `6f5edd5` (detached in `/tmp/pr13` and `/tmp/shared/kroxy-pr13`); base `main` now at `b9310df` **after S-phases land** (at writing: still `b9310df` — this plan assumes the rebased world). 36 tests green at `6f5edd5` per review1.
 
@@ -41,7 +41,7 @@
 
 ### V1 — `chore(schema-registry): rebase onto post-SPI-redesign main`
 
-`git rebase main` — expect conflicts in: `pom.xml`/`manipulation-it/pom.xml` (module list), `manipulation-schema-registry/pom.xml` (framing module dependency — trivial), `docs/operator-reference.adoc` (module list + renamed pages), `docs/spi-compatibility.adoc` (module→package bullets), any stale `manipulation-payload-spi` references. Resolution rule: keep `main`'s rewritten text re-applied with the PR's content edits; commit must contain *only* conflict resolution. `mvn -q verify` green before anything else.
+`git rebase main` — expect conflicts in: `pom.xml`/`manipulation-it/pom.xml` (module list), `manipulation-schema-registry/pom.xml` (framing module dependency — trivial), `docs/proxy-user-reference.adoc` (module list + renamed pages), `docs/spi-compatibility.adoc` (module→package bullets), any stale `manipulation-payload-spi` references. Resolution rule: keep `main`'s rewritten text re-applied with the PR's content edits; commit must contain *only* conflict resolution. `mvn -q verify` green before anything else.
 
 ### V2 — `refactor(schema-registry)!: consume framing module; Duration config keys; onAbsentMember; recordMembers` (was 2.1)
 
@@ -49,7 +49,7 @@
 - Registry client + cache: moved into `manipulation-framing-confluent` (`…confluent.registry`) **unchanged in behaviour**, keeping `ServiceLoader` wiring from the PR's `META-INF/services` (`SchemaRegistryClientFactory` service stays discoverable from the same artifact users configure); the plugin consumes it via `serviceClient(SchemaRegistryClient.class, …)` exactly as today. (Move = git-friendly file move commit, then no other changes in the same commit.)
 - `SchemaRegistryClientFactory.Config`: `requestTimeoutMs` → **`requestTimeout`** (`Duration`, `2s`), `negativeCacheTtlMs` → **`negativeCacheTtl`** (`Duration`, `30s`, `0s` disables); `maxCacheEntries` stays; validation (`PluginConfigurationException`): positive timeout, non-negative TTL, `maxCacheEntries ≥ 1`; query/fragment/userinfo **rejected** in `url`; connect timeout derived from `requestTimeout`; base-path prefixes (`url: …/apis/ccompat/v7`) supported + documented + tested (was 2.8 ride-along — lands here now, not deferred).
 - Plugin config keys: `absent` → **`onAbsentMember`**; **`members` → `recordMembers: List<RecordMemberTarget>`** (default `[recordValue]`), parsed via the shared `RecordMemberTarget` (H2); the hand-rolled `Member` enum / `parseMembers` switch is deleted; `HEADERS_WITH_KEY` rejected at configure time ("not yet supported — see issue D / SPI context gate", V-D4); `recordMembers: []` fails bind.
-- Demo docs, javadoc config blocks, operator-reference service + step examples — all spellings updated.
+- Demo docs, javadoc config blocks, proxy-user-reference service + step examples — all spellings updated.
 
 ### V3 — `fix(schema-registry): registry content failures are permanent; transport failures stay temporary` (was 2.2)
 
@@ -61,11 +61,11 @@ Implemented **once** in `manipulation-framing-confluent`'s built-in JSON schema 
 
 ### V5 — `fix(framing-confluent): remote $ref is not resolved when compiling JSON schemas` (was 2.4)
 
-Per D2: disallow-remote loader in the built-in JSON schema compiler (framing module); registry-served schemas with remote refs fail closed as **content** failures (permanent / `INVALID_RECORD`) — resolution is deferred to validation time by networknt and throws `InvalidSchemaException`, which the validate helpers report as one problem; zero outbound requests, pinned by test. Docs: operator-reference states the behaviour (not "default is allow"); behaviour change in release notes (D2 documented as deliberate). Allow-list path stays issue G.
+Per D2: disallow-remote loader in the built-in JSON schema compiler (framing module); registry-served schemas with remote refs fail closed as **content** failures (permanent / `INVALID_RECORD`) — resolution is deferred to validation time by networknt and throws `InvalidSchemaException`, which the validate helpers report as one problem; zero outbound requests, pinned by test. Docs: proxy-user-reference states the behaviour (not "default is allow"); behaviour change in release notes (D2 documented as deliberate). Allow-list path stays issue G.
 
 ### V6 — `perf(framing-confluent): schema fetch and compile on an internal executor; coalesced` (was 2.5)
 
-Per D4/R6, inside the client (framing module now): fetch+compile on the client's internal executor; per-id `CompletableFuture<SchemaEntry>` in the LRU map (negative/poison entries unchanged); N concurrent records on one uncached id ⇒ exactly one HTTP fetch + one compile; failures complete exceptionally and evict (subject to negative/poison caching); the step never blocks the assembly thread (plugin-author-guide contract); `synchronized` stopgap only as documented fallback if the async version is cut. Concurrency smoke test (was 2.7-7) lands in the module's test suite.
+Per D4/R6, inside the client (framing module now): fetch+compile on the client's internal executor; per-id `CompletableFuture<SchemaEntry>` in the LRU map (negative/poison entries unchanged); N concurrent records on one uncached id ⇒ exactly one HTTP fetch + one compile; failures complete exceptionally and evict (subject to negative/poison caching); the step never blocks the assembly thread (plugin-developer-guide contract); `synchronized` stopgap only as documented fallback if the async version is cut. Concurrency smoke test (was 2.7-7) lands in the module's test suite.
 
 ### V7 — `docs(schema-registry): caching clarity; Apicurio ccompat; header-framing limitation; auth note; README; base-path` (was 2.6)
 
@@ -114,9 +114,9 @@ Unchanged substance; re-homed: module-level tests in `manipulation-framing-confl
 
 - S-phases all green on `main`; this branch rebased onto it; every V-commit green.
 - 36 → green baseline + new module/plugin tests green per V-commit.
-- Operator-reference, plugin-author-guide, SPI javadoc consistent with code and with each other; docs render.
+- proxy-user-reference, plugin-developer-guide, SPI javadoc consistent with code and with each other; docs render.
 - PR description updated: scope statement (record-scope retained, framing module consumed, shared exceptions), breaking changes listed for #12 (config keys, metric label `temporary`, SPI merge artifacts, `CodecTag`), reviewers' table dispositioned (V9).
-- Release notes (#12) draft updated by this PR's author; #14 update filed post-merge (`plan-post.md`).
+- Release notes (#12) draft updated by this PR's developer; #14 update filed post-merge (`plan-post.md`).
 - Nothing pushed by the agent; push is the user's (sandbox). No force-push without explicit confirmation.
 
 ## 5. Risks

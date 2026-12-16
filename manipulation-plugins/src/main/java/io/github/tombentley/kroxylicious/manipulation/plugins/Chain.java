@@ -186,7 +186,7 @@ public final class Chain implements PayloadTransformService<Chain.Config> {
         List<Child> children = new ArrayList<>(steps.size());
         for (int i = 0; i < steps.size(); i++) {
             Step step = steps.get(i);
-            int index = i + 1; // 1-based: matches how operators count steps in a YAML list
+            int index = i + 1; // 1-based: matches how Proxy Users count steps in a YAML list
             PayloadTransformService<Object> service = resolveChild(step.plugin(), context, index);
             PayloadTransform transform = configureChild(step, service, context, index);
             children.add(new Child(index, step.plugin(), service, transform));

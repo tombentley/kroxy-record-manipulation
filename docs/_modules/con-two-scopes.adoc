@@ -1,0 +1,53 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#scopes]
+= The two scopes, and how they compose
+
+[role="_abstract"]
+The filter has two plugin scopes, deliberately asymmetric: record-scope steps see the
+whole record; payload-scope steps see one member's bytes. Choose the smaller scope that
+suffices.
+
+[cols="1,2,2",options="header"]
+|===
+| | Record-scope step | Payload-scope step
+
+| What it sees | The whole record: its batch, its bytes as read from the wire, and the accumulated outcome of the steps before it | One record member of one record: its bytes (or a parsed tree of them), and the record context — topic, partition, subject, accumulated headers (see <<record-context>>) — no batch, no direction, and no other members' bytes
+| What it returns | A `StepOutcome`: the edit to apply (`StepEdit`) or a failure with attribution (`StepFailure`) | The member's payload: possibly unchanged, possibly rewritten
+| Typical uses | Header injection, signing, per-record authorization, framing, record encryption, failing or (on fetch) dropping records | Masking, redaction, member-level encryption, format conversion
+| In configuration | Directly in `steps:` | Never directly; nested in an `ApplyTo` step's `via:` (directly, or as its `via:`'s plugin `Chain` to compose several)
+|===
+
+Rules of composition, short version (the normative version is the javadoc):
+
+* Record-scope steps for a record run in configured order, each seeing the outcome of
+  the steps before it. Edits compose: key, value and timestamp are last-writer-wins;
+  header edits concatenate in call order; a later wholesale header replacement
+  supersedes earlier header state.
+* Every step always runs, even after an earlier step failed. A step that does not
+  absorb failures returns an incoming `StepFailure` unchanged; the first step that
+  returns an edit instead absorbs the failure. Failure attribution (step index and
+  plugin name) travels on the `StepFailure` and is never rewritten by later steps
+  that pass it through.
+* Payload-scope steps are never addressed from `steps:`. They are nested one level
+  deep in the framework's own `ApplyTo` record-scope step, which extracts one member
+  (key, value, or every header with an exact name), hands it to the payload-scope
+  step, and splices the result back. To apply several payload-scope steps to one
+  member, nest one plugin: a `Chain` (see <<chain-links>>), which runs its configured
+  sequence on the member. Payload-scope steps are extensible; record-scope and
+  payload-scope steps are not interchangeable.
+
+== Which should you write?
+
+If your plugin needs to know anything about the record other than the bytes of one
+member — its batch, its other members, whether an earlier step added a header, whether
+the record should be dropped — you need a record-scope step. If your plugin only cares
+about the bytes of one member, a payload-scope step is simpler and reusable across key,
+value and headers. When in doubt, write the payload-scope step and let `ApplyTo` target
+it; that is what most format-shaped work should do.

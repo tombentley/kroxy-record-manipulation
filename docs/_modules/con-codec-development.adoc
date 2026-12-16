@@ -1,0 +1,64 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#zero-marshalling]
+= Codec development and the conformance kit
+
+[role="_abstract"]
+If your plugin introduces a new payload format, you write a `PayloadCodec<T>`. This
+module explains the rules that keep the zero-marshalling fast path working — tag
+identity, encoded-at-most-once, reuse vs honest re-encode.
+
+* `tag()` — a `CodecTag(codec, schemaKey)` identifying your codec and, where the
+  payloads carry a schema, the schema's identity. `codec` is the codec's own `Class`
+  object — the class *is* the identity, compared with `==`, never parsed. Identity is
+  globally unique by class and package: there is no name to choose and no convention
+  to get wrong, and two codecs from different vendors can never collide by accident.
+  Return `new CodecTag(getClass(), schemaKey)` from `tag()`. A registry-backed codec
+  creates one codec instance per schema id, caches them (ids are immutable), and tags
+  each instance with its id —
+  `new CodecTag(ConfluentAvroCodec.class, Long.valueOf(schemaId))` — which is what
+  makes per-schema reuse work across steps. `schemaKey` is null for schemaless formats
+  (JSON is the usual example); otherwise it must be an immutable, value-semantic key
+  stable across JVMs — a registry content id (a `Long`) where one is carried, else an
+  SDK-canonical fingerprint. Note registry ids are unique only within their registry; a
+  codec serving more than one registry in one JVM must widen its key (a fingerprint,
+  not the raw id). If your schema keys are not value-semantic, the reuse check
+  silently never reuses; correctness is unaffected, performance is.
+* Codecs and SPI-visible modules must not be shaded, relocated or repackaged. The
+  `Class` object in the tag is the identity; a shaded duplicate of your codec is a
+  different class, and every tag check silently deopts to re-encode+parse — never
+  corruption, but the zero-marshalling rule stops working for any pipeline whose steps
+  load the shaded copy. Shade your private implementation dependencies if you must;
+  never shade the codec class or the SPI packages.
+* `read(ByteBuffer)` / `write(T)` — parse and encode. Throw any unchecked exception
+  with a legible message (for example, `payload is not JSON: ...`); the exception type
+  your codec throws is your choice and unspecified at the seam.
+* `treeType()` — the Java type of your trees; the zero-marshalling reuse check uses it
+  to keep same-tagged codecs apart (for example, Jackson 2 `JsonNode` vs another
+  Jackson line's tree type).
+* The codec instance is shared across threads; implementations must be thread-safe.
+  Trees they hand out are per-invocation and never shared between threads.
+
+== The conformance kit
+
+Every codec must pass the conformance kit: `PayloadCodecConformanceTest<T>`, shipped in
+the `manipulation-spi` test-jar and consumed as a `test`-scoped
+`<type>test-jar</type>` dependency. It checks tag stability and well-formedness,
+read/write round trip under the tree's equality, tree-carry identity through
+`PayloadContext`, and (optionally, with golden wire bytes) exact encoding. Extend it
+with `codec()` and `sampleTree()` hooks; override `goldenWire()`/`invalidWire()` to pin
+the wire format. `manipulation-format-json-jackson2` shows the shape.
+
+Two guarantees worth restating because they surprise people: `codec.tag()` must be
+equal across calls — the codec class is compared with `==` and the schema key with
+`Objects.equals`, nothing else about tag values is defined — and a codec that does not
+support a payload simply fails; that failure is the record's failure, not the
+pipeline's. The payload-scope seam does not translate between formats. A codec handed
+bytes of an unexpected family fails with its own parse error; translation belongs in a
+plugin written for it.

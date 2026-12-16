@@ -1,0 +1,25 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#member-targets]
+= Member targets in your configuration
+
+[role="_abstract"]
+If your plugin acts on a record member, reuse the shared `RecordMemberTarget` type from
+`manipulation-sdk` instead of inventing your own spelling — it parses the same grammar
+Proxy Users already know.
+
+Values:
+
+include::../_snippets/snip-member-target-grammar.adoc[]
+
+Bind a `RecordMemberTarget` component directly in your configuration record, exactly as
+`ApplyTo` does for its `recordMember` key; malformed spellings then fail startup with
+the same legible message everywhere in the product. The list form,
+`List<RecordMemberTarget>` on a `recordMembers` key, is the same grammar with empty
+lists rejected.

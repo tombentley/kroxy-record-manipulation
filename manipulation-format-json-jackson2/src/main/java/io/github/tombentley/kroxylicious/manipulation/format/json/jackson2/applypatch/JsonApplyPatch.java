@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
+package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.applypatch;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -23,6 +23,7 @@ import com.flipkart.zjsonpatch.JsonPatch;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;

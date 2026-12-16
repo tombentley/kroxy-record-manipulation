@@ -1,0 +1,68 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+= Writing plugins for the Record Manipulation filter
+:_doc_copyright: Record Manipulation Contributors
+:_mod-docs-content-type: ASSEMBLY
+:toc: left
+:toclevels: 2
+:idprefix:
+
+// Assembly for plugin developers of the Record Manipulation filter for Kroxylicious. It
+// assembles the concept, procedure and reference modules in docs/_modules/ (shared content
+// via docs/_snippets/) with the IBM Style Guide and the modular docs method.
+//
+// Anchor policy: the pages' anchors are link targets (from READMEs, other docs and code
+// comments). Anchors keep their historical spellings; do not rename them.
+
+[role="_abstract"]
+Build plugins for the Record Manipulation filter for Kroxylicious: which plugin kind to
+write, how to package and register it, and the rules every plugin must obey.
+
+The normative contract is the package-info javadoc of the SPI packages, not this guide;
+where the two differ, the javadoc wins.
+
+include::_modules/con-what-this-guide-is.adoc[leveloffset=+1]
+include::_modules/con-writing-vs-operating.adoc[leveloffset=+1]
+include::_modules/con-two-scopes.adoc[leveloffset=+1]
+include::_modules/proc-first-record-scope-plugin.adoc[leveloffset=+1]
+include::_modules/con-record-scope-contract.adoc[leveloffset=+1]
+include::_modules/ref-record-context.adoc[leveloffset=+1]
+include::_modules/con-errors-and-failure-semantics.adoc[leveloffset=+1]
+
+== The payload-scope plugins
+
+include::_modules/con-payload-scope-shapes.adoc[leveloffset=+2]
+include::_modules/proc-byte-oriented-plugin.adoc[leveloffset=+2]
+include::_modules/proc-codec-using-plugin.adoc[leveloffset=+2]
+include::_modules/con-chain-links.adoc[leveloffset=+2]
+include::_modules/con-numbers-in-trees.adoc[leveloffset=+2]
+include::_modules/con-codec-development.adoc[leveloffset=+2]
+
+include::_modules/ref-configuration-surface.adoc[leveloffset=+1]
+include::_modules/ref-member-targets-config.adoc[leveloffset=+1]
+include::_modules/con-testing-your-plugin.adoc[leveloffset=+1]
+include::_modules/proc-writing-a-named-service.adoc[leveloffset=+1]
+include::_modules/ref-packaging.adoc[leveloffset=+1]
+include::_modules/ref-troubleshooting-plugins.adoc[leveloffset=+1]
+include::_modules/con-stability.adoc[leveloffset=+1]
+
+[#where-to-look]
+== Additional resources
+
+* The normative contracts: package-info javadoc of
+  `io.github.tombentley.kroxylicious.manipulation.spi.record` and
+  `io.github.tombentley.kroxylicious.manipulation.spi.payload` (and the shared failure
+  model in `io.github.tombentley.kroxylicious.manipulation.spi.error`)
+* link:proxy-user-reference.adoc[Proxy User reference] — configuration schema,
+  error-handling matrix, memory budget, deployment: everything on the operating side
+  of the line
+* link:spi-compatibility.adoc[SPI compatibility policy] — the freeze policy for
+  `manipulation-records` and the SPI packages
+* Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
+  (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
+  (`manipulation-format-json-jackson2`, payload scope), `ApplyTo`
+  (`manipulation-filter`, the framework's own cross-scope bridge)

@@ -1,2 +1,2 @@
-io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonApplyPatch
-io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonRemoveProperties
+io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.applypatch.JsonApplyPatch
+io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.removeproperties.JsonRemoveProperties

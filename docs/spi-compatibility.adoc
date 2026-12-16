@@ -9,9 +9,17 @@
 
 // This page defines the compatibility policy for the published API of the Record Manipulation
 // filter project: which modules are covered, what may change in a release, and how the build
-// enforces it. It is for plugin authors who want to know how much they may rely on, for
+// enforces it. It is for plugin developers who want to know how much they may rely on, for
 // maintainers cutting a release, and for reviewers of API-affecting changes. It is not a
-// tutorial; see the plugin-author guide for how to build a plugin.
+// tutorial; see the plugin-developer guide for how to build a plugin.
+
+[#freezing-release]
+== The freezing release
+
+The *freezing release* is the first release designated to freeze the covered API. It has
+not been designated yet: the covered API is currently in flux, and nothing in this page is
+a promise in force today. This page describes the policy that will take effect from the
+freezing release onward. Designating that release is the project owner's decision.
 
 [#what-this-page-is]
 == What this page is, and is not
@@ -47,7 +55,7 @@ in a release.
 [#policy-at-a-glance]
 == The policy at a glance
 
-* From the first release (`0.1.0`), the public API of the covered modules is *frozen
+* From the freezing release (see <<freezing-release>>), the public API of the covered modules is *frozen
   except for additive changes*. No member may be removed, renamed or have its signature
   changed in a backward-incompatible way.
 * Additive-only evolution applies within any major line, release to release. Breaking changes
@@ -59,29 +67,29 @@ in a release.
   the two cases `PermanentTransformException` and `TemporaryTransformException`: the root's
   permitted set is fixed for the SPI major, subclassing a case is additive (MINOR), and
   adding a third case is MAJOR-only.
-* `CodecTag` is frozen from `0.1.0`: its `codec` attribute is a
+* `CodecTag` is frozen from the freezing release: its `codec` attribute is a
   `Class<? extends PayloadCodec<?>>`, compared by identity (`==`) — the class *is* the
   identity. Changing that attribute to a string or any other type, or introducing an
   equality-based codec comparison, is MAJOR-only. The `schemaKey` attribute stays an
   unspecified object compared with `Objects.equals`, value-semantic by contract.
- * `StageInput` carries `topic()`, `partition()` and `subject()` from `0.1.0`. They are
+ * `StageInput` carries `topic()`, `partition()` and `subject()` from the freezing release. They are
    abstract methods on an interface the framework implements, never plugins — plugin source
    and binaries are unaffected by their presence. The subject type,
    `io.kroxylicious.identity.Subject`, is frozen into the contract with them: it is the
    stable kroxylicious identity model, not the deprecated `io.kroxylicious.identity.Identity`
    bridge and not the deprecated `io.kroxylicious.proxy.authentication.Subject`.
    `StageInput` also carries the per-record metadata accessors `offset()`, `timestamp()`,
-   `sequence()` and `sizeInBytes()` from `0.1.0` — abstract methods the framework implements
+   `sequence()` and `sizeInBytes()` from the freezing release — abstract methods the framework implements
    from the wire record (the sequence number is -1 when the batch carries none); plugins
-   never implement them. The pre-release `original()` accessor was removed before `0.1.0`
+   never implement them. The pre-release `original()` accessor was removed before the first release
    and never shipped: `resolved()` plus the metadata accessors replace it, and its removal
    is not a break of this policy.
- * `ServiceFactory` is frozen from `0.1.0`: the named-service contract a plugin implements to back the
+ * `ServiceFactory` is frozen from the freezing release: the named-service contract a plugin implements to back the
    filter's `services` configuration. It moved from the internal `manipulation-filter` module to
    `spi.service` before the first release and never shipped from `manipulation-filter`: the move is
    not a break of this policy.
  * `PayloadContext` carries `topic()`, `partition()`, `subject()` and `headers()` as
-   *default* methods from `0.1.0` — the interface stays MINOR-additive in both directions
+   *default* methods from the freezing release — the interface stays MINOR-additive in both directions
    forever after (existing implementations keep theirs; `simple()` keeps reporting the
    record context as absent). `headers()` yields `HeaderView`, a frozen record.
 * Deprecated API is removed only in a major release. Deprecation is otherwise free in any
@@ -224,7 +232,7 @@ Pass the last released version explicitly:
 
 [source,shell]
 ----
-mvn -B -ntp verify -Dapi.compat.reference.version=0.1.0
+mvn -B -ntp verify -Dapi.compat.reference.version=<last-released>
 ----
 
 Two rules:
@@ -245,13 +253,13 @@ whatever the resolve job finds at build time: a release tag, or — when a publi
 release exists — the published metadata. In
 consequence:
 
-* Cutting `0.1.0` — tagging and publishing to Maven Central — activates the gate for every
+* Cutting a release — tagging and publishing to Maven Central — activates the gate for every
   subsequent build, with no further configuration. Merging the release does not retroactively
-  check already-merged changes, but the next CI run on `main` compares against `0.1.0`.
+  check already-merged changes, but the next CI run on `main` compares against the new baseline.
 * Each subsequent release moves the baseline forward automatically. There is nothing to bump
   and nothing to forget; the release checklist is the mechanism, and the gate needs no
   per-release edit.
-* Until `0.1.0` exists, no tag or published GitHub release exists either, and the gate stays
+* Until the first release exists, no tag or published GitHub release exists either, and the gate stays
   inert: the resolve job finds nothing (without consulting Maven Central), prints that it
   found nothing, and the build proceeds without the property. Once the first release exists,
   the gate can no longer be bypassed by accident; a failure to resolve the reference version
@@ -274,14 +282,14 @@ A major release may break the covered API. When it does:
 
 Anything less explicit is treated as an accident, not a decision.
 
-[#for-plugin-authors]
-== For plugin authors
+[#for-plugin-developers]
+== For plugin developers
 
 What you may rely on:
 
 * The javadoc client contract of the covered modules, exactly as published — nothing more.
-* Additive-only evolution within the covered modules; your plugin, compiled against `0.1.0`,
-  keeps working against any later `0.x` without recompilation (binary compatibility is
+* Additive-only evolution within the covered modules; your plugin, compiled against a release,
+  keeps working against any later release without recompilation (binary compatibility is
   veto-enforced in CI).
 * Sealed `StepOutcome` staying closed within an SPI major; your exhaustive `switch` keeps
   compiling and linking. The sealed `TransformException` hierarchy staying closed the same
@@ -291,7 +299,7 @@ What you may rely on:
   and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
 * The named-service contract — `io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
   the interface a service jar implements to back the filter's `services` configuration; frozen as to
-  type and meaning from `0.1.0`.
+  type and meaning from the freezing release.
 * The record context (`StageInput.topic()`/`partition()`/`subject()`, the per-record metadata
   accessors `offset()`/`timestamp()`/`sequence()`/`sizeInBytes()`, and the matching
   `PayloadContext` default methods plus `headers()` with `HeaderView`): the values are
@@ -306,7 +314,7 @@ What you may not rely on:
   and any behaviour marked unspecified.
 * Behaviour of deprecated APIs after they are eventually removed in a major.
 
-See the link:plugin-author-guide.adoc[plugin-author guide] for how to write a plugin and
+See the link:plugin-developer-guide.adoc[plugin-developer guide] for how to write a plugin and
 what the contract expects of it.
 
 [#reporting-a-break]

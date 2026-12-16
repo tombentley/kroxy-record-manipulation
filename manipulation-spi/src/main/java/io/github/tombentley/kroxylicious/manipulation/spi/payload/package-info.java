@@ -50,7 +50,7 @@
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#partition()},
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#subject()} and
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#headers()}. Headers are the
- *       headers as folded as of this step — the same view {@code StageInput.resolved()} presents at record scope —
+ *       headers as accumulated as of this step — the same view {@code StageInput.resolved()} presents at record scope —
  *       handed out as {@link io.github.tombentley.kroxylicious.manipulation.records.HeaderView} records (the name
  *       never null; a null buffer value is a null-valued header). Out-of-band — tests, or
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#simple()} — the accessors are

@@ -168,7 +168,7 @@ public final class HeaderEdits {
      * for every input {@code h}.
      *
      * <p>A {@link Mode#REPLACE_ALL replace-all} in {@code after} supersedes this edit's entire effect. A
-     * replace-all in this edit followed by a patch in {@code after} is folded eagerly: the patch is applied over
+     * replace-all in this edit followed by a patch in {@code after} is composed eagerly: the patch is applied over
      * the replacement at composition time (a patch alone cannot express "apply these operations to that fixed
      * list", since {@link #apply(List)} applies operations to its argument).</p>
      */
@@ -184,7 +184,7 @@ public final class HeaderEdits {
             return after;
         }
         if (mode == Mode.REPLACE_ALL) {
-            // Patch over this fixed replacement: fold eagerly so the result is a single replace-all.
+            // Patch over this fixed replacement: compose eagerly so the result is a single replace-all.
             return HeaderEdits.replaceWith(after.apply(replacement));
         }
         List<Op> concatenated = new ArrayList<>(ops.size() + after.ops.size());

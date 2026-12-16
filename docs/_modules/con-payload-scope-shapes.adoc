@@ -1,0 +1,28 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#first-payload-scope]
+= The two shapes of payload-scope plugin
+
+[role="_abstract"]
+Payload-scope plugins transform one record member — its bytes or its parsed tree —
+independent of everything else about the record. There are two shapes: byte-oriented
+steps for transformations defined on bytes, and codec-using steps for transformations
+defined on a parsed tree.
+
+*Byte-oriented steps* (compression, HMAC, base64, upper-casing) call `member.bytes()`,
+do the work, and return `Payload.ofBytes(...)` — see <<byte-oriented>>.
+
+*Codec-using steps* (JSON documents, Avro records) read the member with a
+`PayloadCodec` on the `PayloadContext` handed to every invocation, edit the tree, and
+write it back — see <<codec-using>>.
+
+Both shapes are payload-scope plugins: they are registered through
+`META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`,
+referenced from configuration only as the `via:` of an `ApplyTo` step — never directly
+in `steps:` — and they are the units a `Chain` composes.

@@ -38,7 +38,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A mixed conforming/non-conforming batch through the real filter fold, with the real plugin: the
+ * A mixed conforming/non-conforming batch through the real filter pipeline, with the real plugin: the
  * proxy's KIP-467 short-circuit names exactly the offending record's position within its batch
  * ({@code batchIndex}) in {@code recordErrors}. The client-visible surface of the same scenario is
  * covered by {@code SchemaRegistryEnforceIT}; the indices themselves are not observable through the

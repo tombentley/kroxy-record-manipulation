@@ -1,0 +1,35 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#configuring-the-plugin]
+= Configuration surface and plugin names
+
+[role="_abstract"]
+How the proxy binds your `config:` block and how your plugin's name resolves from
+configuration. The short version: names resolve from the class's simple name (or its
+fully-qualified name) and the binder is strict.
+
+Plugin names resolve from the class's simple name, or its fully-qualified name — the
+simple name is what Proxy Users will type, so keep it unambiguous. Payload-scope steps
+nested in an `ApplyTo`'s `via:` — including the links of a `Chain` and the chain itself
+— resolve the same way, and must be payload-scope plugins; anything else fails startup,
+as does a chain nested (transitively) in a chain.
+
+Configuration records are bound by the proxy's strict Jackson-YAML binder: unknown
+keys, unknown enum values and malformed durations fail startup. `@JsonProperty("name")`
+names the keys. An absent `config:` block binds a null configuration — a plugin that
+takes no configuration (`public record Config() {}`) accepts null, as the in-repo test
+plugins do. Anything you want to reject cheaply, reject in `configure` with a message
+that names the key and the expected shape; the Proxy User reference lists what the
+built-in plugins reject at startup, and yours should be at least as legible.
+
+Two configuration behaviours are worth designing for deliberately: unknown keys are
+rejected everywhere (do not rely on optional defaults to hide typos), and lists like
+`remove: [a, b]` bind as Jackson `List<String>` — the JSON plugins validate element by
+element at startup and report the index of a bad entry. Do the same for any list or
+map you bind.

@@ -16,6 +16,7 @@ import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -37,12 +38,13 @@ import static org.awaitility.Awaitility.await;
  * capacity and is detained — the producing client simply sees a slower produce, nothing is failed. Once the gate
  * is released, both records flow, and the proxy is unharmed.
  *
- * <p>The manipulation on topic A gates the record inside the fold via {@link LatencyPlugin}; the record value is
+ * <p>The manipulation on topic A gates the record inside the pipeline via {@link LatencyPlugin}; the record value is
  * large (2 KB) so its reservation exceeds the configured budget — an oversized reservation is admitted only when
  * the pool is idle, which is what throttles B behind it. The manipulation on topic B applies a fast payload step,
  * so B's only obstacle is the budget.</p>
  */
 @ExtendWith(KafkaClusterExtension.class)
+@Tag("integration")
 class BudgetThrottleIT extends BaseIT {
 
     private static final String GATE_ID_PREFIX = "budget-throttle-";
@@ -79,7 +81,7 @@ class BudgetThrottleIT extends BaseIT {
                 var producerB = tester.producer(Map.of(ProducerConfig.LINGER_MS_CONFIG, 0))) {
 
             var futureA = producerA.send(new ProducerRecord<>(topicA.name(), "key", BIG_VALUE));
-            // the fold for A is holding the record; the budget is reserved for the whole produce operation
+            // the pipeline for A is holding the record; the budget is reserved for the whole produce operation
             await().atMost(Duration.ofSeconds(10)).until(() -> LatencyPlugin.isArmed(gateId));
 
             var futureB = producerB.send(new ProducerRecord<>(topicB.name(), "key", "b"));

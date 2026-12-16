@@ -45,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The record context visible to a payload-scope step nested via {@code ApplyTo}: the topic, the partition
- * index and the client subject of the record being processed, and the headers as folded as of the step's
+ * index and the client subject of the record being processed, and the headers as accumulated as of the step's
  * position in the pipeline — never the raw wire headers. Produce path; the fetch path feeds the same
  * work-item plumbing ({@code partitionData.partitionIndex()}).
  */
