@@ -2,7 +2,7 @@
 
 **Status:** proposed; nothing implemented. PR #15 merged 2026-12-16 (`cad74c5`); this plan executes against `main`. It builds on ADR 0014 (format-module naming and packaging), ADR 0016 (framing-family modules) and ADR 0017 (client failures and caching), and supersedes parts of ADR 0016 (§5, step 8). The Avro **codecs** (`RawAvroCodec`, `RegistryAvroCodec`, `ConfluentAvroCodec`) are split out into the companion plan `2026-12-avro-codecs.md`, which starts once step 4 here has landed. This plan creates `manipulation-format-avro-generic` with the compiler and conformance checker only. That reverses the earlier decision of *"no format modules before a consumer exists"*.
 
-**Prerequisite:** #33, which gives `ServiceFactory.create` an initialisation context exposing the runtime's `pluginInstance` / `pluginImplementationNames`. Compiler discovery uses it (§3); this plan does not duplicate the runtime's plugin loading.
+**Prerequisite:** #33 (planned in `2026-12-service-factory-context.md`), which gives `ServiceFactory.create` an initialisation context exposing the runtime's `pluginInstance` / `pluginImplementationNames`. Compiler discovery uses it (§3); this plan does not duplicate the runtime's plugin loading.
 
 **Governing constraint:** the freezing release has not been designated (`docs/spi-compatibility.adoc`). This is unfrozen-module work: relocating now is free, later it is painful. Apart from the #33 prerequisite, nothing here edits the SPI-covered modules (`manipulation-records`, `manipulation-spi`).
 
