@@ -1,6 +1,6 @@
 # Plan — Format-module extraction from `manipulation-framing-confluent`
 
-**Status:** proposed; nothing implemented. PR #15 merged 2026-12-16 (`cad74c5`); this plan executes against `main`. It sits alongside, and does not edit, `2026-12-post-merge-mop-up.md` and `2026-12-spi-redesign.md` (whose F recipe governs codec packaging). The Avro **codecs** (`RawAvroCodec`, `RegistryAvroCodec`, `ConfluentAvroCodec`) are split out into the companion plan `2026-12-avro-codecs.md`, which starts once step 4 here has landed. This plan creates `manipulation-format-avro-generic` with the compiler and conformance checker only. That reverses the earlier decision of *"no format modules before a consumer exists"*.
+**Status:** proposed; nothing implemented. PR #15 merged 2026-12-16 (`cad74c5`); this plan executes against `main`. It builds on ADR 0014 (format-module naming and packaging), ADR 0016 (framing-family modules) and ADR 0017 (client failures and caching), and supersedes parts of ADR 0016 (§5, step 8). The Avro **codecs** (`RawAvroCodec`, `RegistryAvroCodec`, `ConfluentAvroCodec`) are split out into the companion plan `2026-12-avro-codecs.md`, which starts once step 4 here has landed. This plan creates `manipulation-format-avro-generic` with the compiler and conformance checker only. That reverses the earlier decision of *"no format modules before a consumer exists"*.
 
 **Governing constraint:** the freezing release has not been designated (`docs/spi-compatibility.adoc`). This is unfrozen-module work: relocating now is free, later it is painful. Nothing here edits the SPI-covered modules (`manipulation-records`, `manipulation-spi`).
 
@@ -62,7 +62,7 @@ New hardening:
 - **Strict, fixed `StreamReadConstraints`** on the payload-parsing `JsonFactory`: `maxNestingDepth`, `maxStringLength`, `maxNumberLength`, `maxNameLength`, `maxDocumentLength`. Values are chosen at implementation time, documented in the javadoc and pinned by tests. Proxy User configurability is deferred to #20.
 - **`failFast(true)` when `maxProblems == 1`**, which is the default (§1.7). This bounds peak memory on the common path. Combinators still evaluate branches as needed.
 
-New code goes in the module root package; transformations stay in their own packages (N1/G5). Do **not** redo the PR #15 rename (`7571916`).
+New code goes in the module root package; transformations stay in their own packages (ADR 0014). Do **not** redo the PR #15 rename (`7571916`).
 
 ### 1.5 `manipulation-format-avro-generic`, new (compiler and conformance only)
 
@@ -86,7 +86,7 @@ public interface SchemaId {
 |---|---|---|
 | Confluent (and ccompat / native v3 defaults) | `ContentId(int value)` | 4 bytes |
 | Apicurio ccompat, `globalId` mode | `GlobalId32(int value)` | 4 bytes |
-| Apicurio v2 legacy (only if ever committed; G6-rejected) | `GlobalId64(long value)` | 8 bytes |
+| Apicurio v2 legacy (only if ever committed; ADR 0016) | `GlobalId64(long value)` | 8 bytes |
 | AWS Glue | `GlueSchemaVersionId(UUID value)` | 16 bytes |
 
 Decisions:
@@ -227,6 +227,7 @@ Each step must be green:
 5. `refactor: delete SchemaValidation; enforcer to compiledAs(SchemaConformance.class)`. Covers configure-time `ConformanceOptions` and the key check, defensive truncation, `RuntimeException | StackOverflowError` mapping, and the tests in §7.
 6. `chore(docs)`: module lists, compatibility notes, #12 addenda (§6).
 7. File follow-ups: the framing⇄registry config-time check; the Avro path-tracking locator; metrics codes (feeds #21). Already filed: #33, #34, #35.
+8. Final PR: a new ADR superseding the parts of ADR 0016 this plan reverses. These are the schema model in `manipulation-registry`, validation in the format modules, `SchemaCompiler` duplicates failing startup, and format modules before a consumer. Add the `Status: Superseded by` line to ADR 0016, and delete this plan.
 
 Steps 1→2 come before 3/4. Steps 3 and 4 are independent. Step 5 needs both.
 
