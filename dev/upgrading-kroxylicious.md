@@ -137,7 +137,7 @@ Aligned with the Kroxylicious 0.25.x build (1.17.1, 2.22.3, 2.0.20 respectively)
 mvn -B -ntp verify
 ```
 
-This is the same command CI runs (CI additionally resolves the API-compatibility baseline first — see [japicmp](#japicmp)). It compiles, enforces the build checks (enforcer, formatter, impsort, checkstyle, spotbugs, license), runs the unit tests, and runs the integration tests in `manipulation-it`: a real in-VM KRaft Kafka cluster behind a real in-process Kroxylicious proxy, provisioned by the testing extension. No docker is involved. The ITs are what makes the gate meaningful for an upgrade — unit tests cannot see a wrong wire shape coming out of the proxy — and they add only on the order of a minute.
+This is the same command CI runs (once the API-compatibility gate is enabled at the freezing release, CI additionally resolves its baseline first — see [japicmp](#japicmp)). It compiles, enforces the build checks (enforcer, formatter, impsort, checkstyle, spotbugs, license), runs the unit tests, and runs the integration tests in `manipulation-it`: a real in-VM KRaft Kafka cluster behind a real in-process Kroxylicious proxy, provisioned by the testing extension. No docker is involved. The ITs are what makes the gate meaningful for an upgrade — unit tests cannot see a wrong wire shape coming out of the proxy — and they add only on the order of a minute.
 
 For inner-loop iteration `mvn verify -DskipITs` is fine, but a bump is never *merged* on that evidence; CI fails instead.
 
@@ -157,7 +157,7 @@ Note that this project's published API already exposes Kroxylicious types in pub
 2. if the repair changes a public signature of a covered module, this project's artifacts now differ from its last release, and the japicmp gate fails the build — by design. That outcome is a release decision with the options spelled out in the [SPI compatibility policy](../docs/spi-compatibility.adoc#breaking-the-policy-on-purpose), not something to silence with `-Djapicmp.skip`;
 3. if the repair does not change any public signature, the gate is silent and correct: nothing downstream of this project can tell the bump happened.
 
-Before the first release exists, the gate is inert, so none of this is enforced yet — but the compile-failure signal always works, and the discipline of not changing published signatures in an upgrade commit should hold regardless.
+The gate is disabled in CI until the freezing release is tagged and published (see [ADR 0008](adrs/0008-spi-compatibility-gate-and-freezing-release.md)), so none of this is enforced yet — but the compile-failure signal always works, and the discipline of not changing published signatures in an upgrade commit should hold regardless.
 
 <a id="deployment-reality"></a>
 ## The pin is the deployment contract

@@ -45,10 +45,14 @@ Requirements localised from the requirements document (IDs stable). Evidence cit
 | FR-PIPE-07 | At most `windowSize` transforms in flight per batch pass — the bound applies per transformation pass (one driver per partition per message, `windowSize` slots each), one slot per record; completions are marshalled back onto the assembly executor. | `AsyncTransformDriver`, `TransformOptions`; `oneWindowSlotIsOccupiedPerRecordAndStepsNeverOverlapForTheSameRecord` |
 | FR-RES-03 | Decode enforces `decompressedBatchLimitBytes` (64 MiB) and `maxRecordsPerBatch` (10 000) *before* materialising offending bytes; YAML keys live under `resourceControl` (the engine receives them via `TransformOptions`/`DecodeLimits`). | `RecordStreamDecoder`, `DecodeLimits`; `recordDeclaringGiganticBodyIsRefusedBeforeAnyAllocation` |
 | NFR-PERF-03 | Views are zero-copy and valid only during one invocation; unchanged members are not re-encoded. | `BatchView`, `RecordView`, `ResolvedRecord` |
-| NFR-COMPAT-01 | This module evolves additively within a major; the `api-compat` japicmp gate breaks the build on binary incompatibility or semver violation, 0.x included. | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
+| NFR-COMPAT-01 | From the freezing release, this module evolves additively within a major; the `api-compat` japicmp gate breaks the build on binary incompatibility or semver violation, 0.x included. The gate is disabled in CI until the freezing release is published.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
 
 Collaborates on: FR-PIPE-01…06 (the engine executes the pipeline; the record-axis pipeline lives in `manipulation-filter`),
 FR-ERR-05 (decode/engine failures surface as unattributable failures → `fail`), NFR-SAFE-01 (fail closed).
+
+[^gate]: Corrected wording: NFR-COMPAT-01 implied the gate runs in CI from the first release. The freeze is now
+    designated separately rather than tied to a version, so the CI job is disabled until the freezing release is
+    published (`dev/adrs/0008-spi-compatibility-gate-and-freezing-release.md`).
 
 ## Threat model
 

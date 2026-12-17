@@ -1,8 +1,8 @@
 # Contributing
 
-Thanks for your interest! This project is developed in the open, in phases (see the plan
-document referenced from the README). Please keep contributions small and reviewable, and
-align them with the phase plan where possible.
+Thanks for your interest! This project is developed in the open. Please keep contributions
+small and reviewable. How work is proposed and executed (plans, ADRs) is described in
+`dev/README.md`; settled architecture decisions are in `dev/adrs/`.
 
 ## Building
 
@@ -68,8 +68,9 @@ mechanism.
 - **Terminology.** The editable parts of a record are *record members* (key, value, headers); the unqualified
   word "field" is never used for them. Payload formats use their own vocabulary: *schema field*
   (Avro/Protobuf), *property* (JSON), *batch header field* / *message field* (Kafka wire formats),
-  *instance field* (Java), *config field* (filter configuration). The binding list lives in the
-  Terminology section of the plan.
+  *instance field* (Java), *config field* (filter configuration). This list is binding on docs,
+  code, config keys and log messages; normalize "field" to "record member" when importing text
+  that uses it for a record part.
 - **Commit messages.** Use conventional-commit-style prefixes where practical
   (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `build:`), matching Kroxylicious practice.
 - **Sign-off.** Every commit must carry a `Signed-off-by:` trailer (`git commit -s`),

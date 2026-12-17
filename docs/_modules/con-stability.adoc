@@ -10,13 +10,18 @@
 = Stability and compatibility
 
 [role="_abstract"]
-What your plugin may rely on: the covered SPI packages evolve additively within an SPI
-major version, and nothing else in the project is covered at all.
+What your plugin may rely on: from the freezing release, the covered SPI packages evolve
+additively within an SPI major version, and nothing else in the project is covered at all.
 
-The SPI packages (`spi.record`, `spi.payload` and `spi.error`, all in
-`manipulation-spi`) are the public surface of this project. Within an SPI major version,
-evolution is additive: existing types, methods and contracts do not change
-incompatibly, and sealed outcome types do not gain or lose subtypes. Nothing is stable
-until the first release; after that, the release notes and the API-compat gate say what
-changed. What the javadoc does not specify is unspecified on purpose — that is a
-feature, not an omission, and it is the list of things your plugin must not depend on.
+The SPI packages (`spi.record`, `spi.payload`, `spi.error` and `spi.service`, all in
+`manipulation-spi`), together with the engine types they expose from
+`manipulation-records`, are the public surface of this project. Nothing is frozen yet. The
+covered API is in flux until the *freezing release*, which the project owner designates
+separately; it is not tied to any version number. Until then, any release may change the
+covered API, and its release notes list what broke. From the freezing release onward,
+evolution within an SPI major version is additive: existing types, methods and contracts do
+not change incompatibly, and sealed outcome types do not gain or lose subtypes. The release
+notes and the API-compatibility gate say what changed. See
+link:spi-compatibility.adoc#freezing-release[SPI compatibility policy] for the full policy.
+What the javadoc does not specify is unspecified on purpose — that is a feature, not an
+omission, and it is the list of things your plugin must not depend on.

@@ -69,5 +69,5 @@ exist so settled decisions don't get relitigated.
 - **Fix the rule, not just the code.** When a frustrating mistake happens during a PR, add a one-line
   rule to `AGENTS.md` in the same PR.
 
-The plans currently in `dev/plans/` predate this process; they are kept as the record of how the
-initial work was sequenced and are not in the lifecycle above.
+`dev/plans/2026-12-post-merge-mop-up.md` predates this process and keeps its original shape; it is
+deleted when 0.1.0 (#12) is cut. The other pre-process plans were retired into ADRs 0001–0019.

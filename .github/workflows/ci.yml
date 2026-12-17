@@ -21,8 +21,15 @@ permissions:
   contents: read
 
 jobs:
+  # The API-compatibility (japicmp) gate is DISABLED until the freezing release is designated
+  # (dev/adrs/0008; docs/spi-compatibility.adoc#freezing-release). Releases cut before then are not
+  # freezes, so comparing against them would veto the SPI changes still intended pre-freeze.
+  # TO ENABLE: delete the `if: ${{ false }}` line below, in the first commit after the freezing
+  # release has been tagged and published (not before: the previous release is pre-freeze and the
+  # freezing release may break it on purpose). Nothing else needs to change.
   api-compat-reference:
     name: Resolve last released version
+    if: ${{ false }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.resolve.outputs.version }}
@@ -45,6 +52,8 @@ jobs:
   build:
     name: Build and verify
     needs: api-compat-reference
+    # Run even when api-compat-reference is skipped (the gate is disabled; see above)
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
@@ -71,6 +80,6 @@ jobs:
             echo "API-compat gate active: comparing against the last release (${API_COMPAT_REFERENCE_VERSION})"
             mvn -B -ntp verify -Dapi.compat.reference.version="${API_COMPAT_REFERENCE_VERSION}"
           else
-            echo "API-compat gate inactive: no released version yet"
+            echo "API-compat gate inactive: disabled until the freezing release, or no released version yet"
             mvn -B -ntp verify
           fi
