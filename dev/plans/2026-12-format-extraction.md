@@ -2,7 +2,9 @@
 
 **Status:** proposed; nothing implemented. PR #15 merged 2026-12-16 (`cad74c5`); this plan executes against `main`. It builds on ADR 0014 (format-module naming and packaging), ADR 0016 (framing-family modules) and ADR 0017 (client failures and caching), and supersedes parts of ADR 0016 (§5, step 8). The Avro **codecs** (`RawAvroCodec`, `RegistryAvroCodec`, `ConfluentAvroCodec`) are split out into the companion plan `2026-12-avro-codecs.md`, which starts once step 4 here has landed. This plan creates `manipulation-format-avro-generic` with the compiler and conformance checker only. That reverses the earlier decision of *"no format modules before a consumer exists"*.
 
-**Governing constraint:** the freezing release has not been designated (`docs/spi-compatibility.adoc`). This is unfrozen-module work: relocating now is free, later it is painful. Nothing here edits the SPI-covered modules (`manipulation-records`, `manipulation-spi`).
+**Prerequisite:** #33, which gives `ServiceFactory.create` an initialisation context exposing the runtime's `pluginInstance` / `pluginImplementationNames`. Compiler discovery uses it (§3); this plan does not duplicate the runtime's plugin loading.
+
+**Governing constraint:** the freezing release has not been designated (`docs/spi-compatibility.adoc`). This is unfrozen-module work: relocating now is free, later it is painful. Apart from the #33 prerequisite, nothing here edits the SPI-covered modules (`manipulation-records`, `manipulation-spi`).
 
 **Why now:** `manipulation-framing-confluent` has exactly one consumer, the schema-registry enforcer. Moving the format-specific parts out before #16 consumes them is the last cheap moment.
 
@@ -31,12 +33,12 @@ Unfrozen library, published with the project version, **not a plugin**. One purp
 | Type | Kind | Notes |
 |---|---|---|
 | `SchemaId` | interface (open) | One registry-id namespace. `String describe()`; implementations are immutable records with value equality. §1.6. |
-| `SchemaCompiler` | interface | SL-discoverable. `String rawSchemaType()` (case-insensitive), `Object compile(SchemaId key, String schemaText)` (key for attribution only), `Set<String> formatLimitKeys()` (the `formatLimits` keys its artifacts honour; default empty). The javadoc states the **obligations** (§3). |
+| `SchemaCompiler` | interface | A Kroxylicious plugin interface: implementations are `@Plugin(configType = Void.class)` and registered in `META-INF/services` (§3). `String rawSchemaType()` (case-insensitive), `Object compile(SchemaId key, String schemaText)` (key for attribution only), `Set<String> formatLimitKeys()` (the `formatLimits` keys its artifacts honour; default empty). The javadoc states the **obligations** (§3). |
 | `SchemaEntry` | final class | Open container: `SchemaId schemaId()`, `String rawSchemaType()` (verbatim), `isCompiled()`, `compiledAs(Class<T>)`, `unsupported`/`compiled` factories. `compiledAs` **never returns null**: it throws `RegistryContentException` (permanent) for an absent artifact (unknown raw type) or a wrong artifact type, exactly as built today. |
 | `SchemaConformance` | interface | Format-agnostic conformance predicate with a bounded result. §1.7. |
 | `ConformanceOptions` | record | The single options channel: `maxProblems` plus namespaced `formatLimits`. §1.7. |
 | `ValidationProblem` | record | `(code, locator, message)`; bounded and sanitised **in the type**. §1.7. |
-| `SchemaCompilers` | class | SL resolver + explicit registration; duplicate raw type ⇒ startup failure. §3. |
+| `SchemaCompilers` | class | Pure resolver over a **supplied** collection of compilers: builds the raw-type map; duplicate raw type ⇒ startup failure. It does no discovery of its own, so the module stays Kroxylicious-free. §3. |
 | exceptions | moved | `registry.exception`: `RegistryContentException`, `RegistryUnavailableException`, `SchemaResolvingException`, `SchemaNotFoundException` (the last two now carry `SchemaId`). **New:** `SchemaConformanceException extends PermanentTransformException`, a **sibling** of `RegistryContentException`, not a child (§1.7). |
 
 Explicitly **not** here: wire framing, HTTP, caches, codecs, validation rule bodies, any Jackson/Avro/networknt reference.
@@ -48,11 +50,11 @@ Keeps:
 - The Confluent registry client and cache.
 - The Confluent `ContentId(int)` record.
 
-Drops `org.apache.avro` and `com.networknt:json-schema-validator`. Keeps `jackson-databind` `provided`, because the client parses registry responses. The networknt exclusion (`me.fabriciorby:maven-surefire-junit5-tree-reporter`) travels to `manipulation-format-json-jackson2`. Gains: `SchemaCompilers.load()` at client startup, and a log of the resolved map (§3).
+Drops `org.apache.avro` and `com.networknt:json-schema-validator`. Keeps `jackson-databind` `provided`, because the client parses registry responses. The networknt exclusion (`me.fabriciorby:maven-surefire-junit5-tree-reporter`) travels to `manipulation-format-json-jackson2`. `SchemaRegistryClient` no longer loads compilers. Its constructor takes the resolved `SchemaCompilers`, built by the factory (§3), and it logs the resolved map at startup.
 
 ### 1.4 `manipulation-format-json-jackson2`, extended
 
-Gains `JsonSchemaCompiler` (moved; SL registrant) and `JsonSchemaConformance`, which wraps networknt's `JsonSchema` (§4.3). Today's JSON checks move into `problems()` unchanged:
+Gains `JsonSchemaCompiler` (moved; `@Plugin`, SL-registered) and `JsonSchemaConformance`, which wraps networknt's `JsonSchema` (§4.3). Today's JSON checks move into `problems()` unchanged:
 - strict mapper flags: `FAIL_ON_TRAILING_TOKENS`, `FAIL_ON_READING_DUP_TREE_KEY`, `USE_BIG_DECIMAL_FOR_FLOATS`;
 - strict UTF-8 with a single tolerated leading BOM;
 - 2020-12 dialect default via `SpecVersionDetector.detectOptionalVersion(node, true)`;
@@ -66,7 +68,7 @@ New code goes in the module root package; transformations stay in their own pack
 
 ### 1.5 `manipulation-format-avro-generic`, new (compiler and conformance only)
 
-- `AvroSchemaCompiler` (moved). SL registrant, `Schema.Parser` per call. Its artifact is `AvroSchemaConformance`, which also exposes the parsed `Schema` for the codec plan. `formatLimitKeys() = {"avro.maxDeclaredItems"}`.
+- `AvroSchemaCompiler` (moved). `@Plugin`, SL-registered, `Schema.Parser` per call. Its artifact is `AvroSchemaConformance`, which also exposes the parsed `Schema` for the codec plan. `formatLimitKeys() = {"avro.maxDeclaredItems"}`.
 - `AvroSchemaConformance` is the allocation-free `BinaryDecoder` walk as built in #15 (`f9254b1`). It never materialises a datum, so attacker-declared repetition counts cannot drive allocation. The trailing-garbage rule, the declared-element `ItemBudget` and `MAX_AVRO_DEPTH` (1024) move with it. Its locator is `/` (§4.4).
 - `META-INF/services/…registry.SchemaCompiler` names `AvroSchemaCompiler`.
 
@@ -155,22 +157,21 @@ Unknown raw types remain a permanent failure that names the type, now via `compi
 | `validate/SchemaValidation` | **deleted** | walk + `ItemBudget` + `MAX_AVRO_DEPTH` + `DEFAULT_MAX_AVRO_ITEMS` and the bomb fixtures move with the Avro half; the wrong-kind `IllegalArgumentException` path dies |
 | `framing/ConfluentFraming` | stays | `ContentId` minted at the fetch seam |
 | main SL file (built-ins) | split | re-created per format module; the framing module ships none |
-| test SL file (`BombCompiler`) | `manipulation-registry` | follows the resolution tests |
+| test SL file (`BombCompiler`) | dropped | resolution tests pass compilers explicitly to `SchemaCompilers`; factory tests use a fake initialisation context |
 | `package-info.java` files | move with their packages | re-anchored |
 
 ---
 
-## 3. Service discovery (`SchemaCompilers`)
+## 3. Compiler discovery, through the runtime's plugin registry
 
-- Format modules ship `META-INF/services/…registry.SchemaCompiler`, and nothing else registers itself.
-- **Reversal of as-built behaviour.** Today the built-ins win and SL duplicates are silently dropped. After this plan, at client startup `SchemaCompilers.load()` runs `ServiceLoader` over the **TCCL only**, as Kroxylicious' own `ServiceBasedPluginFactoryRegistry` does. There is no fallback loader. It then:
-  - de-duplicates by `Class` identity;
-  - builds an immutable case-insensitive `rawSchemaType → SchemaCompiler` map;
-  - fails at **configure time** on a duplicate raw type, naming both classes **and their code sources**.
+Discovery is the Kroxylicious runtime's job, and this plan does not duplicate it: there is no private `ServiceLoader` anywhere.
+
+- Format modules ship `@Plugin(configType = Void.class)` compilers listed in `META-INF/services/…registry.SchemaCompiler`. The runtime discovers them exactly like any other plugin: its class loader, its once-per-interface load, its ambiguous-name handling.
+- **`SchemaRegistryClientFactory.create(config, context)`** (#33) enumerates `context.pluginImplementationNames(SchemaCompiler.class)` and instantiates each through `context.pluginInstance(...)`. It de-duplicates by `Class`, because the runtime reports both the simple and the fully qualified name of each class. If two different classes share a simple name, the runtime drops that alias with a warning, but their fully qualified names remain, so both are still found.
+- It hands the compilers to `SchemaCompilers` (§1.2), which builds an immutable case-insensitive `rawSchemaType → SchemaCompiler` map. **A duplicate raw type fails configuration**, naming both classes **and their code sources**. This reverses today's behaviour, where the built-ins win and service-loaded duplicates are silently dropped.
 - **Startup log** of the resolved map: raw type → class → code source (jar).
-- `SchemaCompilers.register(...)` covers tests and embedded use; a clash with discovery is a duplicate.
 - No compiler for a raw type ⇒ `SchemaEntry.unsupported(...)`, as today.
-- **One compiler per raw type, in this plan.** Legitimate multi-compiler deployments (Jackson 2 and Jackson 3 side by side), canonical format naming across registries, and moving discovery onto the runtime's plugin registry are **#34**, which depends on **#33** (`ServiceFactory` context). Both are deliberately deferred.
+- **One compiler per raw type, in this plan.** Legitimate multi-compiler deployments (Jackson 2 and Jackson 3 side by side) and canonical format naming across registries are **#34**, deliberately deferred.
 - **Obligations in the `SchemaCompiler` / `SchemaConformance` javadoc:** no I/O and no external resolution (NFR-SEC-01), bounded compile, bounded result, never throw for non-conformance, thread-safe.
 - **Accepted risk:** a lone third-party compiler for a raw type, installed without the shipped module, replaces the shipped behaviour. It might, for example, resolve remote `$ref`s, or ignore `avro.maxDeclaredItems` (caught by §1.8's configure-time check only if it fails to declare the key). Plugins are semi-trusted and unsandboxed. The Proxy User mitigates by owning their classpath, assisted by the startup log. This is recorded in `manipulation-registry`'s threat model.
 - Shading: add "never shade `META-INF/services/…SchemaCompiler`" to #24.
@@ -202,7 +203,7 @@ A path-tracking locator is a future upgrade.
 - **Step 1:** new `manipulation-registry/README.md`. Its threat model covers semi-trusted `SchemaCompiler`/`SchemaConformance` implementations and their unenforced obligations (accepted; mitigations: startup log, duplicate failure, `ValidationProblem` bounds, defensive truncation). Also: the `AGENTS.md` module list and the root README table.
 - **Step 2:** `manipulation-framing-confluent/README.md` rewritten to the slimmed scope.
   - The **already-false** row "Avro: per-call `GenericDatumReader`" is corrected. Better, fix it ahead of this plan as a one-line fix PR.
-  - FR-SR-07 becomes "schema types plug in as `SchemaCompiler` via `ServiceLoader`; one compiler per raw type; duplicates fail startup", replacing "built-ins always win" (footnoted).
+  - FR-SR-07 becomes "schema types plug in as `SchemaCompiler` plugins, discovered by the proxy runtime; one compiler per raw type; duplicates fail startup", replacing "built-ins always win" (footnoted).
   - FR-SR-06 and NFR-SEC-01 evidence moves to `format-json-jackson2`. NFR-SEC-01 holds for shipped compilers; for third-party compilers it is a javadoc obligation, not enforced (footnoted).
 - **Step 3:** `manipulation-format-json-jackson2/README.md`. Registry-served schemas become a new **untrusted** input, run inline on the calling thread when cached. New threat rows:
   - regex backtracking via `pattern`/`patternProperties`: **no mitigation** yet (#35);
@@ -220,8 +221,8 @@ A path-tracking locator is a future upgrade.
 
 Each step must be green:
 
-1. `feat(registry): introduce manipulation-registry`. Covers `SchemaId`, `SchemaEntry`, exceptions, `SchemaConformance`, `ConformanceOptions`, `ValidationProblem`, `SchemaConformanceException`, `SchemaCompilers` (TCCL SL, explicit registration, code-source diagnostics, startup log), and tests.
-2. `refactor(framing-confluent)!: move registry model to manipulation-registry`. Relocations, `ContentId` at the seam, SL load at startup, drop avro/networknt. The `!` is because `SchemaEntry`'s key type changes (#12 note).
+1. `feat(registry): introduce manipulation-registry`. Covers `SchemaId`, `SchemaEntry`, exceptions, `SchemaConformance`, `ConformanceOptions`, `ValidationProblem`, `SchemaConformanceException`, `SchemaCompilers` (resolver over supplied compilers, code-source diagnostics), and tests.
+2. `refactor(framing-confluent)!: move registry model to manipulation-registry`. Relocations, `ContentId` at the seam, client takes `SchemaCompilers`; `SchemaRegistryClientFactory` discovers compilers through the #33 context and logs the map; drop avro/networknt. Requires #33. The `!` is because `SchemaEntry`'s key type changes (#12 note).
 3. `feat(format-json-jackson2): JSON schema compiler + conformance artifact`, including `StreamReadConstraints` and fail-fast.
 4. `feat(format-avro-generic): new module with compiler + conformance`. This unblocks `2026-12-avro-codecs.md`.
 5. `refactor: delete SchemaValidation; enforcer to compiledAs(SchemaConformance.class)`. Covers configure-time `ConformanceOptions` and the key check, defensive truncation, `RuntimeException | StackOverflowError` mapping, and the tests in §7.
@@ -237,7 +238,7 @@ Steps 1→2 come before 3/4. Steps 3 and 4 are independent. Step 5 needs both.
 
 - New unfrozen modules `manipulation-registry` and `manipulation-format-avro-generic`.
 - **Breaking (unfrozen):** `SchemaEntry`, `SchemaResolvingException`, `SchemaNotFoundException` and `SchemaCompiler` carry `SchemaId`.
-- Compiler discovery is TCCL `ServiceLoader`. A duplicate raw type now **fails startup** (it used to be dropped silently), and the resolved compilers are logged.
+- Compilers are Kroxylicious plugins (`@Plugin`), discovered by the proxy runtime. A duplicate raw type now **fails startup** (it used to be dropped silently), and the resolved compilers are logged.
 - `manipulation-framing-confluent` no longer provides `org.apache.avro` or `json-schema-validator`; co-install the format modules.
 - The enforcer's `avroMaxDecodedItems` keeps the same semantics and default. Setting it without an Avro compiler that honours it now fails configuration.
 - The enforcer enforces any raw type whose artifact implements `SchemaConformance`; strictness is the installed checker's.
@@ -249,6 +250,7 @@ Steps 1→2 come before 3/4. Steps 3 and 4 are independent. Step 5 needs both.
 ## 7. Acceptance criteria and explicitly not doing
 
 Acceptance (each a test):
+- the factory finds compilers only through the initialisation context (a fake context supplying a compiler is used; nothing else is); a compiler reported under both its simple and its fully qualified name is used once;
 - duplicate raw type ⇒ startup failure naming both classes and code sources;
 - unsupported raw type ⇒ permanent failure naming it (enforcer-level);
 - `avroMaxDecodedItems` reaches the walk (enforcer-level bomb payload with a low bound);
@@ -262,7 +264,6 @@ Not doing:
 - No codecs (`2026-12-avro-codecs.md`).
 - No `manipulation-framing-glue` / `-apicurio-v2`.
 - No multi-compiler resolution or canonical format names (#34).
-- No `ServiceFactory` context (#33).
 - No RE2J (#35).
 - No configurable `StreamReadConstraints` (#20).
 - No config-time framing⇄registry check.
@@ -292,7 +293,7 @@ Threat-model review (PR #31, 2026-12-17):
 11. `SchemaConformanceException` is a sibling of `RegistryContentException`, not a child.
 12. `formatLimits`: negative values are rejected; keys are checked at configure time against loaded compilers.
 13. `ValidationProblem` bounds and escapes its own fields; callers truncate defensively.
-14. Discovery is TCCL only, de-duplicated by class, with code-source diagnostics and a startup log. Replacing a compiler is accepted (the Proxy User owns the classpath). Multi-compiler resolution is #34; the runtime plugin registry is #33.
+14. Discovery goes through the runtime's plugin registry via the #33 `ServiceFactory` context (a prerequisite), never a private `ServiceLoader`. Compilers are de-duplicated by class, with code-source diagnostics and a startup log. Replacing a compiler is accepted (the Proxy User owns the classpath). Multi-compiler resolution is #34.
 15. The json-jackson2 untrusted-schema threats are recorded. RE2J is deferred to #35; `StreamReadConstraints` are pinned now.
 16. The enforcer scope widening is recorded in its threat model and in #12.
 17. The codecs are split out. Cross-registry tag confusion, the codec allocation bound, the codec cache bound and the `CodecTag` javadoc are handled in `2026-12-avro-codecs.md`.
