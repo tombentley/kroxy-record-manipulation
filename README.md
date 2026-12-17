@@ -7,11 +7,9 @@ flight — masking, header injection, recompression, and groundwork for record e
 and signing — as an ordered pipeline of single-purpose plugins.
 
 > **Status: early development.** This project is being built in phases; it is not ready
-> for production use yet. The design and phase plan live in
-> `dev/plans/2026-12-record-manipulation-filter.md` in
-> this repository (moved here from the Kroxylicious fork in which the explorative work
-> happened; file references in it still point back to `../kroxy-dm`). Nothing here is
-> stable; APIs will change.
+> for production use yet. Architecture decisions are recorded in `dev/adrs/`, and active
+> work is planned in `dev/plans/` (see `dev/README.md`). Nothing here is stable; APIs will
+> change.
 
 ## Modules
 

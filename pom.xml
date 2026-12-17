@@ -88,7 +88,7 @@
         <maven.compiler.parameters>true</maven.compiler.parameters>
 
         <!-- Single property pinning every kroxylicious artifact this project consumes.
-             Bump deliberately and re-test against your deployment version (see dev/plans/2026-12-record-manipulation-filter.md §2). -->
+             Bump deliberately and re-test against your deployment version (see dev/adrs/0001-out-of-tree-plugin-single-kroxylicious-pin.md and dev/upgrading-kroxylicious.md). -->
         <kroxylicious.version>0.25.1</kroxylicious.version>
         <!-- io.kroxylicious.testing:testing-junit5-extension is published separately and is not in the BOM -->
         <kroxylicious.testing.version>0.16.0</kroxylicious.testing.version>
@@ -714,10 +714,10 @@
     <profiles>
         <!--
             API-compatibility check for the published API modules (records, spi), against the last
-            released artifact. Activates only when -Dapi.compat.reference.version=<released-version> is passed;
-            CI passes it whenever a release exists (see the api-compat-reference job in
-            .github/workflows/ci.yml and docs/spi-compatibility.adoc). There is nothing to compare against
-            until the first release is published, so the check is inert until then. Once active, a binary-incompatible
+            released artifact. Activates only when -Dapi.compat.reference.version=<released-version> is passed.
+            CI does not pass it yet: the api-compat-reference job in .github/workflows/ci.yml is disabled until
+            the freezing release is designated, tagged and published (see docs/spi-compatibility.adoc and
+            dev/adrs/0008); once enabled, CI passes it whenever a release exists. Once active, a binary-incompatible
             change fails the build unconditionally, and the semantic-versioning analysis applies to the 0.x
             line as it would post-1.0 (breakBuildBasedOnSemanticVersioningForMajorVersionZero). The reference
             must be the last released version, never the project's own version — same-version references

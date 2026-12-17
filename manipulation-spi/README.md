@@ -44,13 +44,18 @@ kit third-party codec developers run to prove their codec.
 | FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`. | `spi.error` |
 | FR-SPI-06 | Initialization contexts offer `pluginInstance` and `serviceClient`. | `TransformInitializationContext`, `PayloadInitializationContext` |
 | FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-sdk` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` |
-| NFR-COMPAT-01 | Additive-only evolution within a major; japicmp gate breaks the build otherwise, 0.x included. | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
-| NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. | `.github/workflows/ci.yml` |
+| NFR-COMPAT-01 | Additive-only evolution within a major from the freezing release; japicmp gate breaks the build otherwise, 0.x included.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
+| NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. **Disabled in CI until the freezing release is tagged and published.**[^gate] | `.github/workflows/ci.yml` |
 | NFR-COMPAT-03 | Sealed `StepOutcome` and `TransformException` fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
 | NFR-DEP-02 | `kroxylicious-api` / `kroxylicious-identity-api` `provided`; `manipulation-records` keeps the internal-model coupling and re-exposes `kroxylicious-api` at normal scope. | `pom.xml`; `dev/upgrading-kroxylicious.md#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `spi.payload.package-info` ("Shading") |
 
 Collaborates on: FR-PIPE-04…06 (the pipeline calls into these types), NFR-BUILD-01, NFR-BUILD-02.
+
+[^gate]: Corrected wording: NFR-COMPAT-01/02 said the gate runs in CI from the first release. Because the freeze
+    is now designated separately rather than tied to a version, the `api-compat-reference` CI job is disabled until
+    the freezing release is published (`dev/adrs/0008-spi-compatibility-gate-and-freezing-release.md`). The gate
+    can still be run locally with `-Dapi.compat.reference.version`.
 
 ## Threat model
 
