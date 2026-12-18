@@ -17,8 +17,9 @@ set -euo pipefail
 # dev/adrs and dev/plans are append-only records of past decisions and work; the retired names
 # appear there legitimately and are not searched. Tracked files under target/ and docs/target/
 # do not exist (build output is gitignored); git grep searches tracked files only.
+# This script is excluded from the search: it necessarily names the retired tokens.
 
-if git grep -n -i -E 'stageinput|transforminitializationcontext' -- ':!dev/adrs' ':!dev/plans'; then
+if git grep -n -i -E 'stageinput|transforminitializationcontext' -- ':!dev/adrs' ':!dev/plans' ':!etc/check-renamed-tokens.sh'; then
     cat >&2 <<'EOF'
 error: retired SPI name(s) found (see matches above).
 The names are StepInput and RecordInitializationContext (dev/plans/2026-12-skip-on-failure.md).

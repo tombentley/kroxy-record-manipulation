@@ -1,6 +1,6 @@
 # 0004. Pipeline semantics: ordered steps, every step runs, first absorber wins
 
-Status: Accepted
+Status: Superseded in part by 0020
 Date: 2026-12-17 (decided 2026-12-10; attribution refined 2026-12-16)
 Origin: `dev/plans/2026-12-record-manipulation-filter.md` §3.2, §4, P2, P7, P15 (deleted; see git
 history); `f9254b1`, `0716516`

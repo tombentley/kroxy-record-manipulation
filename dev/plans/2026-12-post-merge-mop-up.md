@@ -80,14 +80,46 @@ SPI and engine (breaking, pre-freeze):
   `CodecTag(Class<? extends PayloadCodec<?>>, Object schemaKey)`. The shading rule is load-bearing.
 - **Record context (ADR 0012).**
   - `PayloadContext` gains `topic()`, `partition()`, `subject()` and `headers()`.
-  - `StageInput` gains `topic()`, `partition()` and `subject()` (`io.kroxylicious.identity.Subject`),
-    plus `offset()`, `timestamp()`, `sequence()` and `sizeInBytes()`.
-  - **`StageInput.original()` is removed** (`b0089ce`).
+  - `StepInput` (`StageInput` before the ADR 0020 rename) gains `topic()`, `partition()` and
+    `subject()` (`io.kroxylicious.identity.Subject`), plus `offset()`, `timestamp()`, `sequence()`
+    and `sizeInBytes()`.
+  - **`StepInput.original()` is removed** (`b0089ce`).
 - **`ServiceFactory` moves** from the filter to `spi.service` (`415a674`).
   `manipulation-schema-registry` no longer depends on the filter at runtime.
 - **Buffer views are independent and read-only** (`ba2adb6`). A plugin that relied on a shared
   position or on writing through a view breaks.
 - **Payload trees have one owner at a time** (`60606a3`). This is a contract clarification.
+
+The pipeline failure model (ADR 0020, breaking) — added 2026-12-18, lead with this:
+
+- **`onError: passthrough` in a multi-manipulation pipeline is now scoped to the failing
+  manipulation.** A record that fails manipulation A no longer loses manipulation B's edits: A
+  contributes nothing (its edits are discarded, the record falls back to its state at the start of
+  A's block) and the pipeline proceeds to B on the raw record. Single-manipulation pipelines are
+  unchanged. (#25)
+- **Steps no longer run while a failure is standing.** `transform()` is invoked only with no
+  failure pending; while one is standing, `recover(failure, input)` is invoked instead. The default
+  `recover` leaves the failure standing with its origin attribution unchanged; override it to
+  absorb. `OnError` is now a `recover`-override absorber. (#29)
+- **`StepOutcome` is sealed over exactly `StepEdit`.** Failures are signalled only by throwing or
+  completing the stage exceptionally; `StepFailure` is never returnable. `StepInput.pending()` is
+  deleted — there is no query for a pending failure. (#28)
+- **An absorber's edit lands on top of the edits accumulated before the failure** (the degrade path
+  resolves the partially-built record). Exceptions out of `recover` never displace the standing
+  first-origin failure — they are logged and metered, attribution intact.
+- **A drop edit ends the pipeline:** later steps are not invoked (previously they ran, and their
+  edits were folded then discarded).
+- **Every absorption is logged and metered:** new counter
+  `manipulation.absorbed{virtual_cluster,direction,absorber,category}` — one increment per absorb,
+  tagged with the absorber's configured name. Mid-pipeline absorbers such as `OnError` are now
+  visible, not just the terminal policy; terminal-policy absorptions additionally remain in
+  `manipulation.errors`. (#6)
+- **Renames (ADR 0020):** `StageInput` → `StepInput`; `TransformInitializationContext` →
+  `RecordInitializationContext`.
+- **Migration:** delete any pass-through arm (`if (input.pending() …) return failure;`) — the
+  default `recover` does this, and `pending()` no longer exists. Move any "edit while a failure
+  stands" logic into `recover`. The degrade path is enumerative: no edit happens on a failed record
+  unless some step's `recover` completes with one.
 
 Config (breaking):
 

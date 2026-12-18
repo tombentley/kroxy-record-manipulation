@@ -86,7 +86,12 @@ in a release.
    from the wire record (the sequence number is -1 when the batch carries none); plugins
    never implement them. The pre-release `original()` accessor was removed before the first release
    and never shipped: `resolved()` plus the metadata accessors replace it, and its removal
-   is not a break of this policy.
+   is not a break of this policy. The pre-release `pending()` accessor was removed the same
+   way, before the first release: a step never sees a failure as a value — failure is signalled
+   by throwing or completing the stage exceptionally, and the standing failure is passed
+   explicitly to `recover(failure, input)`, the opt-in degrade path. `recover` itself is a
+   *default* method on `RecordTransform`, so a plugin that does not override it absorbs
+   nothing and stays fail-closed for free.
  * `ServiceFactory` is frozen from the freezing release: the named-service contract a plugin implements to back the
    filter's `services` configuration. It moved from the internal `manipulation-filter` module to
    `spi.service` before the first release and never shipped from `manipulation-filter`: the move is

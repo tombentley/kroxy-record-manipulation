@@ -1,6 +1,12 @@
 # Plan — Skip-on-failure: exceptional failure channel, per-block absorption (#28, #29, #25)
 
-**Status:** proposed; nothing implemented. Design decided in the 2026-12-18 session (see **Decisions**, §8). **Owner sign-off granted 2026-12-18** (both gates: the step-1 precondition and the step-4 behaviour change). Depends on nothing; **blocks `dev/plans/2026-12-payload-member-presence.md` step 3** (its `ApplyTo` rewrite lands on the same contract) and the SPI freeze (#12).
+**Status:** steps 1–5 implemented on `plan-format-modules` (contract `8798c53`; absorption
+reporting `f6dfc71`, #6; mechanical renames `d8c2b34`; manipulation-as-block `bb3613b`, #25; ADR 0020).
+Design decided in the 2026-12-18 session (see **Decisions**, §8). **Owner sign-off granted 2026-12-18**
+(both gates: the step-1 precondition and the step-4 behaviour change). Depends on nothing;
+**blocks `dev/plans/2026-12-payload-member-presence.md` step 3** (its `ApplyTo` rewrite lands on the
+same contract) and the SPI freeze (#12). Retired when the work lands on `main`. The
+implementation-time cross-reference note for the presence plan is still owed to that plan's step 3.
 
 **Why now:** ADR 0004's either/or `StepOutcome` fails open at the step boundary (#29), cannot carry an edit beside a pending failure (#28), and one terminal policy per flat multi-manipulation pipeline leaks other manipulations' redactions (#25). All three are needs-decision issues, decided here. Doing this before the presence plan's `ApplyTo` rewrite keeps that rewrite small.
 
