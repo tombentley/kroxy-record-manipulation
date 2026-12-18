@@ -1,12 +1,12 @@
 # manipulation-plugins
 
-The built-in plugins: `InjectHeader`, `OnError` (record scope) and `Chain` (payload scope) — small, genuinely
-useful steps a Proxy User can configure next to the framework's own, plus the composition mechanism payload-scope
-steps need.
+The built-in plugins: `InjectHeader`, `OnError` (record scope), `Chain` (payload scope) and the three presence
+gates `FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull` (payload scope) — small, genuinely useful steps a
+Proxy User can configure next to the framework's own, plus the composition mechanisms payload-scope steps need.
 
 ## What this module does
 
-Three single-purpose plugins and nothing else:
+Six single-purpose plugins and nothing else:
 
 - **InjectHeader** — stamp a statically configured header on every matched record (for example a compliance marker
   or a routing hint), against the record as it looks at this point in the pipeline.
@@ -16,6 +16,15 @@ Three single-purpose plugins and nothing else:
 - **Chain** — run payload-scope steps in configured order on one record member; aborts on the first failure with
   chain-step attribution (`chain step <k> ('<plugin>')`); short-circuits the remaining steps (without failing
   anything) when a step votes `Result.Clear`; refuses to contain another chain at configuration time.
+- **FailOnNull** — presence gate: fail (permanently) the member whose presence case matches its `match` set —
+  the absent member by default, zero-byte members opt-in (`match: [null, empty]`); everything else passes
+  through reference-identical.
+- **RemoveMemberOnNull** — presence gate: complete with `Result.Clear` (the member ends absent; kind-aware at
+  the enclosing `ApplyTo` — tombstone for key/value, every occurrence named removed for headers) when the
+  member's presence case matches its `match` set; everything else passes through reference-identical.
+- **SynthesizeIfNull** — presence gate: synthesize a configured value (`value`, UTF-8 by default; `encoding:
+  utf8 | base64 | hex`) for the absent member, as a `Present` member; every other member passes through
+  unchanged.
 
 ## Public API
 
@@ -37,6 +46,12 @@ contract including configuration blocks (see each class); this README points at 
 
 Collaborates on: FR-PLG-01 (these plugins are what `ApplyTo.via` typically points at), FR-PIPE-03 (absorb semantics).
 
+The presence gates (`FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`) carry no requirement IDs — none are
+minted for them; they are the composition mechanism for member-presence policy (fail-closed is opt-in,
+`Chain[FailOnNull, …]`) and are exercised by `FailOnNullTest`, `RemoveMemberOnNullTest`, `SynthesizeIfNullTest`
+and `GateCompositionTest`. The unconfigured default is pass-through: an absent member transits the pipeline and
+the record is unchanged.
+
 ## Threat model
 
 **Trusted:** the Proxy User's configuration (keys, values, policies) and nested payload-scope plugins — first- and
@@ -55,6 +70,12 @@ record bytes, so there is no input-handling attack surface beyond the pipeline's
 
 - **One plugin, one job.** Each class is deliberately small; policy (where to apply, what to do on absent member,
   absorb or fail) lives in the pipeline composition, not inside the plugin.
+- **The gates are the composition mechanism for presence policy** (option A of the member-presence design): one
+  axis (presence), three minimal spellings (fail, clear, synthesize), no configuration grammar. The absent
+  member is not special to any of them beyond being a case they may match; `Chain` gains exactly one rule
+  for them (`Clear` short-circuits the remaining steps, not an error, not attributed). `match: [null]` is the
+  default; `match: [null]` unquoted in YAML binds as the null token (YAML produces a Java null entry, which the
+  gates accept as `null`). `Present` never matches a gate.
 - **Absorption is explicit.** `OnError` is the *only* built-in that swallows failures, and only failures matching
   its `on` kind; everything else lets failures propagate to the terminal policy.
 - **Accumulated-record semantics.** `InjectHeader` and `OnError` both observe the record as accumulated so far — composing
@@ -76,10 +97,11 @@ record bytes, so there is no input-handling attack surface beyond the pipeline's
 ## Using it
 
 Configure by implementation name in the proxy YAML — see class javadocs for the exact `config` block of each
-plugin (`InjectHeader`, `OnError`, `Chain`), and
+plugin (`InjectHeader`, `OnError`, `Chain`, `FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`), and
 [docs/proxy-user-reference.adoc#steps](../docs/proxy-user-reference.adoc#steps) for the configuration reference and
 [docs/proxy-user-reference.adoc#chain](../docs/proxy-user-reference.adoc#chain) for composition. Typical wiring:
-`ApplyTo` (record scope) → `Chain` (payload scope) → JSON steps (`manipulation-format-json-jackson2`).
+`ApplyTo` (record scope) → `Chain` (payload scope) → JSON steps (`manipulation-format-json-jackson2`), with a
+presence gate prepended when the pipeline must not see an absent member.
 
 ## See also
 
