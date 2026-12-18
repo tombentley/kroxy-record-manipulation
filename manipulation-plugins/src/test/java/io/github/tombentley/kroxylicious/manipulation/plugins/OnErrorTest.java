@@ -36,6 +36,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The OnError decorator: configuration validation, and which failures are absorbed with which substitutions.
+ * The decorator is a {@code recover}-override absorber: {@code transform} keeps the record; while a failure is
+ * standing, {@code recover} returns the configured substitution (or fails the stage, leaving the failure
+ * standing, when the failure's kind is not absorbed).
  */
 class OnErrorTest {
 
@@ -163,7 +166,11 @@ class OnErrorTest {
         }
     };
 
-    private static StageInput input(StepOutcome pending) {
+    private static StageInput input() {
+        return input(RecordEdit.keep());
+    }
+
+    private static StageInput input(RecordEdit accumulated) {
         return new StageInput() {
             @Override
             public String topic() {
@@ -206,16 +213,8 @@ class OnErrorTest {
             }
 
             @Override
-            public StepOutcome pending() {
-                return pending;
-            }
-
-            @Override
             public ResolvedRecord resolved() {
-                if (!(pending instanceof StepEdit edit)) {
-                    throw new IllegalStateException("no resolved form for a failure");
-                }
-                return edit.edit().resolve(RECORD);
+                return accumulated.resolve(RECORD);
             }
         };
     }
@@ -253,16 +252,16 @@ class OnErrorTest {
     void defaultsToPermanentWhenOnIsAbsent() {
         RecordTransform transform = configure(null, new OnError.Substitute(null, true, null));
 
-        StepOutcome absorbed = join(transform.transform(input(permanent())));
+        StepOutcome absorbed = join(transform.recover(permanent(), input()));
 
         assertThat(absorbed).isInstanceOf(StepEdit.class);
     }
 
     @Test
     void parsesOnCaseInsensitively() {
-        assertThat(join(configure("PERMANENT", new OnError.Substitute(true, null, null)).transform(input(permanent()))))
+        assertThat(join(configure("PERMANENT", new OnError.Substitute(true, null, null)).recover(permanent(), input())))
                 .isInstanceOf(StepEdit.class);
-        assertThat(join(configure("Any", new OnError.Substitute(true, null, null)).transform(input(temporary()))))
+        assertThat(join(configure("Any", new OnError.Substitute(true, null, null)).recover(temporary(), input())))
                 .isInstanceOf(StepEdit.class);
     }
 
@@ -293,10 +292,8 @@ class OnErrorTest {
     // --- absorption semantics ---
 
     @Test
-    void pendingEditPassesThroughAsKeep() {
-        StepEdit pending = new StepEdit(RecordEdit.value(ByteBuffer.wrap("other".getBytes(StandardCharsets.UTF_8))));
-
-        StepOutcome out = join(configure(null, new OnError.Substitute(true, true, true)).transform(input(pending)));
+    void transformKeepsTheRecordWhenNoFailureIsStanding() {
+        StepOutcome out = join(configure(null, new OnError.Substitute(true, true, true)).transform(input()));
 
         assertThat(out).isInstanceOf(StepEdit.class);
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
@@ -304,7 +301,7 @@ class OnErrorTest {
 
     @Test
     void permanentFailureAbsorbedByDefault() {
-        StepOutcome out = join(configure(null, new OnError.Substitute(null, true, null)).transform(input(permanent())));
+        StepOutcome out = join(configure(null, new OnError.Substitute(null, true, null)).recover(permanent(), input()));
 
         assertThat(out).isInstanceOf(StepEdit.class);
         ResolvedRecord resolved = ((StepEdit) out).edit().resolve(RECORD);
@@ -314,40 +311,46 @@ class OnErrorTest {
     }
 
     @Test
-    void temporaryFailurePassesThroughWhenOnIsPermanent() {
-        StepFailure pending = temporary();
+    void temporaryFailureStandsWhenOnIsPermanent() {
+        StepFailure failure = temporary();
 
-        StepOutcome out = join(configure("permanent", new OnError.Substitute(null, true, null)).transform(input(pending)));
+        CompletionStage<StepOutcome> out = configure("permanent", new OnError.Substitute(null, true, null))
+                .recover(failure, input());
 
-        assertThat(out).isSameAs(pending);
+        assertThatThrownBy(out.toCompletableFuture()::join)
+                .isInstanceOf(java.util.concurrent.CompletionException.class)
+                .satisfies(e -> assertThat(e.getCause()).isSameAs(failure.cause()));
     }
 
     @Test
     void nestedPayloadTemporaryFailureIsNotAbsorbedByPermanent() {
-        StepFailure pending = nestedTemporaryPayloadFailure();
+        StepFailure failure = nestedTemporaryPayloadFailure();
 
-        StepOutcome out = join(configure("permanent", new OnError.Substitute(null, true, null)).transform(input(pending)));
+        CompletionStage<StepOutcome> out = configure("permanent", new OnError.Substitute(null, true, null))
+                .recover(failure, input());
 
-        assertThat(out).isSameAs(pending);
+        assertThatThrownBy(out.toCompletableFuture()::join)
+                .hasCauseInstanceOf(TemporaryTransformException.class);
     }
 
     @Test
     void nestedPayloadTemporaryFailureAbsorbedWhenOnIsAny() {
-        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).transform(input(nestedTemporaryPayloadFailure())));
+        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null))
+                .recover(nestedTemporaryPayloadFailure(), input()));
 
         assertThat(out).isInstanceOf(StepEdit.class);
     }
 
     @Test
     void temporaryFailureAbsorbedWhenOnIsAny() {
-        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).transform(input(temporary())));
+        StepOutcome out = join(configure("any", new OnError.Substitute(null, true, null)).recover(temporary(), input()));
 
         assertThat(out).isInstanceOf(StepEdit.class);
     }
 
     @Test
     void clearKeyClearsOnlyTheKey() {
-        StepOutcome out = join(configure(null, new OnError.Substitute(true, null, null)).transform(input(permanent())));
+        StepOutcome out = join(configure(null, new OnError.Substitute(true, null, null)).recover(permanent(), input()));
 
         ResolvedRecord resolved = ((StepEdit) out).edit().resolve(RECORD);
         assertThat(resolved.key()).isNull();
@@ -357,7 +360,7 @@ class OnErrorTest {
 
     @Test
     void clearHeadersClearsOnlyTheHeaders() {
-        StepOutcome out = join(configure(null, new OnError.Substitute(null, null, true)).transform(input(permanent())));
+        StepOutcome out = join(configure(null, new OnError.Substitute(null, null, true)).recover(permanent(), input()));
 
         ResolvedRecord resolved = ((StepEdit) out).edit().resolve(RECORD);
         assertThat(resolved.key()).isNotNull();
@@ -367,7 +370,7 @@ class OnErrorTest {
 
     @Test
     void multipleClearsCompose() {
-        StepOutcome out = join(configure(null, new OnError.Substitute(true, true, true)).transform(input(permanent())));
+        StepOutcome out = join(configure(null, new OnError.Substitute(true, true, true)).recover(permanent(), input()));
 
         ResolvedRecord resolved = ((StepEdit) out).edit().resolve(RECORD);
         assertThat(resolved.key()).isNull();

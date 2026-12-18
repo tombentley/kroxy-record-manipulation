@@ -11,34 +11,33 @@ import java.util.Objects;
 import io.kroxylicious.identity.Subject;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
  * The framework's {@link StageInput}: a per-step view of one record. A fresh instance is built for every step of
- * a record's pipeline, so the resolved view memoized here is always exactly the record as the pending steps left
- * it — rebuilt on each edit change, never stale by construction.
+ * a record's pipeline, so the resolved view memoized here is always exactly the record as the steps before it left
+ * it — rebuilt on each step, never stale by construction. The accumulated edits are all the view carries: a
+ * failure, when one is standing, is not visible here at all.
  */
 final class StageInputImpl implements StageInput {
 
     private final BatchView batch;
     private final RecordView original;
-    private final StepOutcome pending;
+    private final RecordEdit accumulated;
     private final String topic;
     private final int partition;
     private final Subject subject;
     private @Nullable ResolvedRecord resolved;
 
-    StageInputImpl(BatchView batch, RecordView original, StepOutcome pending, String topic, int partition, Subject subject) {
+    StageInputImpl(BatchView batch, RecordView original, RecordEdit accumulated, String topic, int partition, Subject subject) {
         this.batch = batch;
         this.original = original;
-        this.pending = pending;
+        this.accumulated = Objects.requireNonNull(accumulated, "accumulated must not be null");
         this.topic = Objects.requireNonNull(topic, "topic must not be null");
         this.partition = partition;
         this.subject = Objects.requireNonNull(subject, "subject must not be null");
@@ -85,24 +84,13 @@ final class StageInputImpl implements StageInput {
     }
 
     @Override
-    public StepOutcome pending() {
-        return pending;
-    }
-
-    @Override
     public ResolvedRecord resolved() {
-        StepOutcome outcome = pending;
-        if (!(outcome instanceof StepEdit edit)) {
-            StepFailure failure = (StepFailure) outcome;
-            throw new IllegalStateException(
-                    "the pending outcome is a failure from step " + failure.stepIndex() + " ('" + failure.pluginName() + "') and has no resolved form");
-        }
-        if (edit.edit().isDrop()) {
-            throw new IllegalStateException("the pending edit drops the record and has no resolved form");
+        if (accumulated.isDrop()) {
+            throw new IllegalStateException("the accumulated edit drops the record and has no resolved form");
         }
         ResolvedRecord view = resolved;
         if (view == null) {
-            view = edit.edit().resolve(original);
+            view = accumulated.resolve(original);
             resolved = view;
         }
         return view;

@@ -14,8 +14,7 @@ import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 
 /**
  * Everything a step may know about one record as it is processed: the batch it belongs to, the metadata of the
- * record as read from the wire, the outcome of the steps configured before it — and where the record is and
- * on whose behalf it is being processed.
+ * record as read from the wire, and where the record is and on whose behalf it is being processed.
  *
  * <p>The buffers returned by {@link #resolved()}, the views themselves, and the headers
  * array are valid only for the duration of the step's invocation: they share memory with the record batch and
@@ -95,24 +94,17 @@ public interface StageInput {
     int sizeInBytes();
 
     /**
-     * The outcome of the steps configured before this one, accumulated: for the first step, a {@link StepEdit}
-     * carrying an edit equivalent to {@code RecordEdit.keep()}. Never null. Check the concrete type before use;
-     * unless this step absorbs failures, return this value unchanged when it is a {@link StepFailure}.
+     * The record with the edits of the steps configured before this one applied — the bytes a masking step would
+     * see after earlier steps ran, identical to what is written to the wire if no later step changes anything.
      *
-     * @return the accumulated outcome of the steps before this one (never null)
-     */
-    StepOutcome pending();
-
-    /**
-     * The record with the pending outcome applied — the bytes a masking step would see after earlier steps ran,
-     * identical to what is written to the wire if no later step changes anything.
-     *
-     * <p>Defined only when the pending outcome is a {@link StepEdit} carrying an edit that does not drop the
-     * record; otherwise throws {@link IllegalStateException}. A step that cannot handle that case should test
-     * the pending outcome first.</p>
+     * <p>Always defined when the step has been invoked through either path. On the happy path (no failure
+     * pending) these are the accumulated edits of the steps before this one. On the degrade path — this method
+     * called from inside {@code RecordTransform#recover} — these are the edits accumulated before the failure;
+     * the degrade path sees the partially-built record. Throws {@link IllegalStateException} only when the
+     * accumulated edit drops the record, in which case there is no resolved form.</p>
      *
      * @return the resolved record (never null)
-     * @throws IllegalStateException if the pending outcome is a {@link StepFailure} or an edit that drops the record
+     * @throws IllegalStateException if the accumulated edit drops the record
      */
     ResolvedRecord resolved();
 }

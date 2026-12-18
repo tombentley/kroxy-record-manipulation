@@ -22,7 +22,7 @@ categorisation, validity windows, the zero-marshalling rule).
 
 | Package | Contents |
 |---|---|
-| `...spi.record` | `RecordTransformService` → `RecordTransform`; `StageInput`, `StepOutcome` (sealed: `StepEdit`/`StepFailure`), `TransformInitializationContext` |
+| `...spi.record` | `RecordTransformService` → `RecordTransform`; `StageInput`, `StepOutcome` (sealed: `StepEdit`), `StepFailure` (the fold-manufactured failure report, not an outcome), `TransformInitializationContext` |
 | `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload`, `PayloadContext`, `PayloadCodec`, `CodecTag`, `PayloadInitializationContext` |
 | `...spi.error` | `TransformException` (sealed) and its `PermanentTransformException` / `TemporaryTransformException` cases — the categorisation channel |
 | `...spi.service` | `ServiceFactory` — the named-service contract |
@@ -37,7 +37,7 @@ kit third-party codec developers run to prove their codec.
 
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
-| FR-SPI-01 | Record scope: `RecordTransformService` → `RecordTransform` returning `CompletionStage<StepOutcome>`, sealed over `StepEdit`/`StepFailure`. | `spi.record`; `StepOutcomeTest` |
+| FR-SPI-01 | Record scope: `RecordTransformService` → `RecordTransform` returning `CompletionStage<StepOutcome>`, sealed over `StepEdit`; failures travel exceptionally and are reported to later steps via `recover`. | `spi.record`; `StepOutcomeTest` |
 | FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a bytes- or tree-backed `Payload`, with `PayloadCodec` and `CodecTag`. | `spi.payload`; `PayloadTransformServiceTest` |
 | FR-SPI-03 | `Payload` reuses a carried tree iff codec class `==`, `schemaKey` equal, tree type matches; else encode once and re-parse; writes encode lazily, at most once. | `Payload#as`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | FR-SPI-04 | `PayloadContext` exposes topic, partition (boxed), subject and accumulated headers in a managed pipeline; null/empty out-of-band (`PayloadContext.simple()`). | `PayloadContext`; `nestedStepSeesHeadersAsFoldedAsOfItsPositionInThePipeline` |
@@ -46,7 +46,7 @@ kit third-party codec developers run to prove their codec.
 | FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-sdk` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` |
 | NFR-COMPAT-01 | Additive-only evolution within a major from the freezing release; japicmp gate breaks the build otherwise, 0.x included.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
 | NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. **Disabled in CI until the freezing release is tagged and published.**[^gate] | `.github/workflows/ci.yml` |
-| NFR-COMPAT-03 | Sealed `StepOutcome` and `TransformException` fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
+| NFR-COMPAT-03 | Sealed `StepOutcome` (`StepEdit` only) and `TransformException` fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
 | NFR-DEP-02 | `kroxylicious-api` / `kroxylicious-identity-api` `provided`; `manipulation-records` keeps the internal-model coupling and re-exposes `kroxylicious-api` at normal scope. | `pom.xml`; `dev/upgrading-kroxylicious.md#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `spi.payload.package-info` ("Shading") |
 
@@ -82,7 +82,8 @@ is to keep the *engine's* invariants (offsets, producer state) unrepresentable i
 - **Two scopes, deliberately asymmetric.** Payload steps are reusable across key/value/headers; only `ApplyTo`
   crosses the seam, one level deep, keeping configuration flat.
 - **Sealed outcomes.** `StepOutcome` and `TransformException` are `sealed`; the permitted sets are the frozen
-  contract. Subclassing a case is additive; a third case is a major.
+  contract (`StepOutcome` over `StepEdit` alone; `StepFailure` is a report, not an outcome — failures signal
+  exceptionally). Subclassing a case is additive; a third case is a major.
 - **`Payload` tree ownership.** `read` may return the carried tree (ownership passes to the caller, the payload
   is spent on `write`); reference-identical return = "no change". This is the zero-marshalling rule's teeth.
 - **Class-typed `CodecTag`.** `(Class<? extends PayloadCodec<?>>, @Nullable Object schemaKey)` — identity without

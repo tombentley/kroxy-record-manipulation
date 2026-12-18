@@ -38,7 +38,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
@@ -60,8 +59,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *       by this step.</li>
  *   <li><b>Nesting.</b> {@code via} names exactly one payload-scope step — {@code Chain} to compose an
  *       ordered sequence of several; resolved and configured at startup; anything that is not a
- *       payload-scope step is rejected at startup. An incoming {@link StepFailure} is returned
- *       unchanged; this step does not absorb failures. A nested step that fails signals permanent vs
+ *       payload-scope step is rejected at startup. While a failure is standing this step's {@code transform}
+ *       is not invoked at all — {@code recover} is, and its default leaves the failure standing, so this step
+ *       does not absorb failures. A nested step that fails signals permanent vs
  *       temporary by throwing {@link PermanentTransformException} / {@link TemporaryTransformException} (or any
  *       subclass): the categorisation is preserved, wrapped for attribution (plugin and member named, the
  *       original as cause). Any other exception type is permanent.</li>
@@ -193,14 +193,8 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
 
         @Override
         public CompletionStage<StepOutcome> transform(StageInput input) {
-            StepOutcome pending = input.pending();
-            if (pending instanceof StepFailure) {
-                return CompletableFuture.completedFuture(pending);
-            }
-            if (((StepEdit) pending).edit().isDrop()) {
-                // the record has been dropped by an earlier step; there is no member to apply to
-                return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
-            }
+            // while a failure is standing this step is not invoked (recover is, instead); and a drop edit
+            // ends the pipeline before any later step runs
             ResolvedRecord resolved = input.resolved();
             PayloadContext payloadContext = recordContext(input, resolved);
             return switch (target.kind()) {

@@ -24,7 +24,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
@@ -97,16 +96,8 @@ public final class InjectHeader implements RecordTransformService<InjectHeader.C
         return new RecordTransform() {
             @Override
             public CompletionStage<StepOutcome> transform(StageInput input) {
-                StepOutcome pending = input.pending();
-                if (pending instanceof StepFailure) {
-                    // nothing to add to a failed record; the failure passes through unchanged
-                    return CompletableFuture.completedFuture(pending);
-                }
-                StepEdit pendingEdit = (StepEdit) pending;
-                if (pendingEdit.edit().isDrop()) {
-                    // the record will be discarded; a header edit would have no observable effect
-                    return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
-                }
+                // while a failure is standing this step is not invoked (recover is, instead); and a drop edit
+                // ends the pipeline before any later step runs
                 List<HeaderView> headers = input.resolved().headers();
                 boolean present = false;
                 for (HeaderView header : headers) {

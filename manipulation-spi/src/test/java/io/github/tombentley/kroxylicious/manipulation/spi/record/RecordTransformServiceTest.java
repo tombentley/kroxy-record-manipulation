@@ -52,7 +52,7 @@ class RecordTransformServiceTest {
         };
 
         RecordTransform transform = service.configure("cfg", NO_CONTEXT);
-        StepOutcome outcome = transform.transform(stubInput(new StepEdit(RecordEdit.keep()))).toCompletableFuture()
+        StepOutcome outcome = transform.transform(stubInput()).toCompletableFuture()
                 .join();
         assertThat(outcome).isEqualTo(new StepEdit(RecordEdit.keep()));
     }
@@ -107,7 +107,7 @@ class RecordTransformServiceTest {
         assertThat(discovered).containsKey("TestKeepStep");
     }
 
-    private static StageInput stubInput(StepOutcome pending) {
+    private static StageInput stubInput() {
         return new StageInput() {
             @Override
             public String topic() {
@@ -150,13 +150,8 @@ class RecordTransformServiceTest {
             }
 
             @Override
-            public StepOutcome pending() {
-                return pending;
-            }
-
-            @Override
             public ResolvedRecord resolved() {
-                throw new IllegalStateException("pending is this record's first outcome; nothing to resolve");
+                throw new IllegalStateException("not needed by this test");
             }
         };
     }

@@ -511,7 +511,6 @@ class RecordManipulationFilterErrorTest {
         assertThat(stage).succeedsWithin(Duration.ZERO);
         var invocations = io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin.state(id).invocations();
         assertThat(invocations).hasSize(1);
-        assertThat(invocations.getFirst().pending()).isEqualTo("edit");
         assertThat(invocations.getFirst().resolvedValueSize()).isEqualTo(-1); // the value was cleared by the absorber
         io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin.clear(id);
     }
@@ -618,13 +617,10 @@ class RecordManipulationFilterErrorTest {
     /**
      * A step that throws (synchronously) a failure of the given kind when the record's value, as accumulated as of
      * this step (the only view a step has), equals {@code failingValue}; anything else it keeps.
-     * Incoming failures are passed through unchanged.
      */
     private static RecordTransform failingOnValue(String failingValue, boolean temporary) {
         return input -> {
-            if (input.pending() instanceof StepFailure failure) {
-                return CompletableFuture.completedFuture(failure);
-            }
+            // while a failure is standing this step is not invoked (recover is); the default recover leaves it standing
             String value = valueAsString(input.resolved());
             if (failingValue.equals(value)) {
                 throw temporary
@@ -644,17 +640,24 @@ class RecordManipulationFilterErrorTest {
 
     /**
      * A step that absorbs failures of {@code onlyCase} (or every failure when null) with the given
-     * substitute. Incoming edits are kept.
+     * substitute, as a {@code recover}-override absorber. Incoming edits are kept; while a failure is
+     * standing, the failure's kind decides whether it is absorbed or left standing.
      */
     private static RecordTransform absorberFor(Class<? extends TransformException> onlyCase, RecordEdit substitute) {
-        return input -> {
-            if (!(input.pending() instanceof StepFailure failure)) {
+        return new RecordTransform() {
+            @Override
+            public CompletionStage<StepOutcome> transform(StageInput input) {
                 return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
             }
-            if (onlyCase != null && !onlyCase.isInstance(failure.cause())) {
-                return CompletableFuture.completedFuture(failure);
+
+            @Override
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+                if (onlyCase != null && !onlyCase.isInstance(failure.cause())) {
+                    // not a failure this absorber handles: the failure stands, origin attribution unchanged
+                    return CompletableFuture.failedStage(failure.cause());
+                }
+                return CompletableFuture.completedFuture(new StepEdit(substitute));
             }
-            return CompletableFuture.completedFuture(new StepEdit(substitute));
         };
     }
 

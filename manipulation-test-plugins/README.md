@@ -9,8 +9,8 @@ real deployment.
 Implementations of the record- and payload-scope SPI used only from tests:
 
 - **ScriptedFailurePlugin** — always fails with the configured category (`permanent`/`temporary`), optionally on a
-  specific step; passes an incoming failure through. The workhorse for exercising the pipeline, the terminal policy
-  and the fetch-side arms.
+  specific step; while a failure is standing this step is not invoked (the default `recover` leaves the failure
+  standing). The workhorse for exercising the pipeline, the terminal policy and the fetch-side arms.
 - **LatencyPlugin** — completes after a configured delay. For window/ordering and coalescing tests.
 - **RecordingPlugin** — records which records/members it saw (name, order) for later assertions.
 - **EchoPayload / UpperCasePayload / FailingPayload** — minimal payload-scope steps for codec and `ApplyTo`/

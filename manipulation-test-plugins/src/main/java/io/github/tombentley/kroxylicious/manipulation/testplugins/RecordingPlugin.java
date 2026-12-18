@@ -24,19 +24,17 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
- * A step that records what it saw and changes nothing. Every invocation is journalled into the shared
- * {@link State} for the configured {@code id}: the record's offset, the batch ordinal, the shape of the pending
- * outcome and the resolved member sizes. The plugin is otherwise a pass-through: it passes an incoming
- * {@link StepFailure} through unchanged and returns an edit equivalent to {@code RecordEdit.keep()} otherwise.
+ * A step that records what it saw and changes nothing. {@code transform} is invoked only while no failure is
+ * standing, so one invocation is journalled per record that reached this step: the record's offset, the batch
+ * ordinal and the sizes of the resolved members. The journal lives in a static registry keyed by the configured
+ * id, so a test may hold no reference to the configured transform. The plugin never absorbs a failure: while a
+ * failure is standing this step is not invoked at all — the default {@code recover} leaves the failure standing.
  *
- * <p>The journal lives in a static registry keyed by the configured id, so a test may hold no reference to the
- * configured transform. Ids are expected to be unique per test; tests should {@link #clear(String)} in setup or
- * teardown.</p>
+ * <p>Ids are expected to be unique per test; tests should {@link #clear(String)} in setup or teardown.</p>
  */
 @Plugin(configType = RecordingPlugin.Config.class)
 public final class RecordingPlugin implements RecordTransformService<RecordingPlugin.Config> {
@@ -68,12 +66,11 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
      *
      * @param offset the record's offset
      * @param batchOrdinal the ordinal of the batch within the partition's batch iteration
-     * @param pending the shape of the pending outcome: {@code keep}, {@code edit}, {@code drop} or {@code failure}
-     * @param resolvedKeySize the size of the resolved key, or -1 when there is none or the pending outcome is not a plain edit
-     * @param resolvedValueSize the size of the resolved value, or -1 when there is none or the pending outcome is not a plain edit
-     * @param resolvedHeaderCount the number of resolved headers, or -1 when the pending outcome is not a plain edit
+     * @param resolvedKeySize the size of the resolved key, or -1 when there is none
+     * @param resolvedValueSize the size of the resolved value, or -1 when there is none
+     * @param resolvedHeaderCount the number of resolved headers
      */
-    public record Invocation(long offset, int batchOrdinal, String pending,
+    public record Invocation(long offset, int batchOrdinal,
                              long resolvedKeySize, long resolvedValueSize, int resolvedHeaderCount) {}
 
     /**
@@ -114,28 +111,11 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
             int concurrent = inFlight.incrementAndGet();
             maxInFlight.accumulateAndGet(concurrent, Math::max);
             try {
-                StepOutcome pending = input.pending();
-                String shape;
-                long keySize = -1;
-                long valueSize = -1;
-                int headerCount = -1;
-                if (pending instanceof StepFailure) {
-                    shape = "failure";
-                }
-                else {
-                    StepEdit edit = (StepEdit) pending;
-                    if (edit.edit().isDrop()) {
-                        shape = "drop";
-                    }
-                    else {
-                        shape = edit.edit().isKeep() ? "keep" : "edit";
-                        ResolvedRecord resolved = input.resolved();
-                        keySize = resolved.key() == null ? -1 : resolved.key().remaining();
-                        valueSize = resolved.value() == null ? -1 : resolved.value().remaining();
-                        headerCount = resolved.headers().size();
-                    }
-                }
-                invocations.add(new Invocation(input.offset(), input.batch().batchOrdinal(), shape,
+                ResolvedRecord resolved = input.resolved();
+                long keySize = resolved.key() == null ? -1 : resolved.key().remaining();
+                long valueSize = resolved.value() == null ? -1 : resolved.value().remaining();
+                int headerCount = resolved.headers().size();
+                invocations.add(new Invocation(input.offset(), input.batch().batchOrdinal(),
                         keySize, valueSize, headerCount));
             }
             finally {
@@ -191,10 +171,6 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
 
         @Override
         public CompletionStage<StepOutcome> transform(StageInput input) {
-            if (input.pending() instanceof StepFailure failure) {
-                state.journal(input);
-                return CompletableFuture.completedFuture(failure);
-            }
             state.journal(input);
             return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
         }

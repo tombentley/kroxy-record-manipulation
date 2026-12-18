@@ -34,7 +34,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.LatencyPlugin;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -199,9 +198,6 @@ class BudgetThrottleTest {
 
     private static RecordTransform explodingTransform() {
         return input -> {
-            if (input.pending() instanceof StepFailure failure) {
-                return CompletableFuture.completedFuture(failure);
-            }
             throw new PermanentTransformException("boom");
         };
     }

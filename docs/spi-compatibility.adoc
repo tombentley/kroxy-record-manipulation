@@ -62,8 +62,11 @@ in a release.
   are only ever made in a major release (`1.0.0` and later), and even then they are expected
   to be rare and loudly announced.
 * Sealed type hierarchies are fixed for the lifetime of an SPI major version. `StepOutcome`
-  is sealed; no new permitted implementations are added within an SPI major, so exhaustive
-  `switch` expressions in plugins remain valid. `TransformException` is sealed over exactly
+  is sealed over exactly `StepEdit` (the only outcome a step completes with): no new permitted
+  implementations are added within an SPI major, so exhaustive `switch` expressions in plugins
+  remain valid. `StepFailure` is deliberately *not* an outcome — it is the fold-manufactured failure
+  report passed to a step's `recover` method and to the terminal failure handling, and it is not
+  permitted by `StepOutcome`. `TransformException` is sealed over exactly
   the two cases `PermanentTransformException` and `TemporaryTransformException`: the root's
   permitted set is fixed for the SPI major, subclassing a case is additive (MINOR), and
   adding a third case is MAJOR-only.

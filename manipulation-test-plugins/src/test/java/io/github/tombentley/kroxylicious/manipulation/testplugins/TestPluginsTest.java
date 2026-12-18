@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.identity.Subject;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
@@ -23,7 +22,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -85,26 +83,27 @@ class TestPluginsTest {
         var temporary = new ScriptedFailurePlugin()
                 .configure(new ScriptedFailurePlugin.Config("boom", "temporary", null), null);
 
-        assertThatThrownBy(() -> temporary.transform(new FakeStageInput(new StepEdit(RecordEdit.keep()))))
+        assertThatThrownBy(() -> temporary.transform(new FakeStageInput()))
                 .isInstanceOf(TemporaryTransformException.class);
     }
 
     @Test
-    void scriptedFailurePassesAnIncomingFailureThroughUnchanged() {
+    void scriptedFailureDefaultRecoverLeavesTheFailureStanding() {
         var failure = new StepFailure(new PermanentTransformException("origin"), 3, "OtherPlugin");
         var plugin = new ScriptedFailurePlugin()
                 .configure(new ScriptedFailurePlugin.Config("boom", null, null), null);
+        StageInput input = new FakeStageInput();
 
-        var out = plugin.transform(new FakeStageInput(failure)).toCompletableFuture().join();
-
-        assertThat(out).isSameAs(failure);
+        assertThatThrownBy(() -> plugin.recover(failure, input).toCompletableFuture().join())
+                .isInstanceOf(java.util.concurrent.CompletionException.class)
+                .satisfies(e -> assertThat(e.getCause()).isSameAs(failure.cause()));
     }
 
     @Test
     void latencyPluginHoldsTheStageUntilReleased() {
         var plugin = new LatencyPlugin()
                 .configure(new LatencyPlugin.Config("test-gate"), null);
-        StageInput input = new FakeStageInput(new StepEdit(RecordEdit.keep()));
+        StageInput input = new FakeStageInput();
 
         var stage = plugin.transform(input);
 
@@ -119,7 +118,7 @@ class TestPluginsTest {
      * A minimal {@link StageInput} for tests that never touches the views: {@code batch()}, {@code offset()},
      * {@code timestamp()}, {@code sequence()}, {@code sizeInBytes()} and {@code resolved()} throw unsupported.
      */
-    private record FakeStageInput(StepOutcome pending) implements StageInput {
+    private record FakeStageInput() implements StageInput {
 
         @Override
         public String topic() {

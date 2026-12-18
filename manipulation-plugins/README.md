@@ -10,7 +10,7 @@ Three single-purpose plugins and nothing else:
 
 - **InjectHeader** — stamp a statically configured header on every matched record (for example a compliance marker
   or a routing hint), against the record as it looks at this point in the pipeline.
-- **OnError** — absorb a pending failure reported by an earlier step (permanent or any) by applying a substitution
+- **OnError** — absorb a failure reported by an earlier step (permanent or any) by applying a substitution
   edit (`clearKey` / `clearValue` / `clearHeaders`), so the pipeline continues with the member cleared instead of
   failing the record.
 - **Chain** — run payload-scope steps in configured order on one record member; aborts on the first failure with
@@ -28,7 +28,7 @@ contract including configuration blocks (see each class); this README points at 
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
 | FR-PLG-02 | `Chain` runs payload steps in order, aborts on first failure attributed `chain step <k> ('<plugin>')`, and rejects chain-in-chain at configuration time. | `Chain`; `ChainTest` |
-| FR-PLG-03 | `InjectHeader` sets a static UTF-8 header (`replace: first\|last\|none`, `whenAbsent: noop\|addFirst\|addLast`) against the accumulated record; `OnError` absorbs a pending failure (`on: permanent\|any`) by clearing key, value and/or headers. | `InjectHeader`, `OnError`; `InjectHeaderTest`, `OnErrorTest`, `InjectHeaderFoldTest` |
+| FR-PLG-03 | `InjectHeader` sets a static UTF-8 header (`replace: first\|last\|none`, `whenAbsent: noop\|addFirst\|addLast`) against the accumulated record; `OnError` absorbs a failure standing from an earlier step (`on: permanent\|any`) by clearing key, value and/or headers. | `InjectHeader`, `OnError`; `InjectHeaderTest`, `OnErrorTest`, `InjectHeaderFoldTest` |
 | UC-2 | Stamp a static header on ingress/egress. | `InjectHeaderIT` (`manipulation-it`) |
 | UC-5 | Clear a bad value instead of failing the partition. | `OnErrorTest#permanentFailureAbsorbedByDefault`; `firstAbsorberWins` (`manipulation-filter`) |
 | UC-7 | Compose several payload transformations on one member. | `ChainTest` |

@@ -164,12 +164,8 @@ class ApplyToTest {
         return new String(out, StandardCharsets.UTF_8);
     }
 
-    private static StageInputImpl input(RecordView record, StepOutcome pending) {
-        return new StageInputImpl(null, record, pending, TOPIC, PARTITION, SUBJECT);
-    }
-
-    private static StepEdit keep() {
-        return new StepEdit(RecordEdit.keep());
+    private static StageInputImpl input(RecordView record, RecordEdit accumulated) {
+        return new StageInputImpl(null, record, accumulated, TOPIC, PARTITION, SUBJECT);
     }
 
     /** Joins a stage, surfacing the failure itself rather than the wrapper. */
@@ -287,7 +283,7 @@ class ApplyToTest {
         RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
         RecordView record = record(bytes("k"), null, new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
@@ -298,7 +294,7 @@ class ApplyToTest {
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), null, new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TransformException.class)
                 .hasMessageContaining("value")
                 .hasMessageContaining("onAbsentMember: fail");
@@ -310,7 +306,7 @@ class ApplyToTest {
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), null, new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
@@ -321,7 +317,7 @@ class ApplyToTest {
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(null, bytes("v"), new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
@@ -333,7 +329,7 @@ class ApplyToTest {
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{ new RecordHeader("other", "x".getBytes(StandardCharsets.UTF_8)) });
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TransformException.class)
                 .hasMessageContaining("x-absent");
     }
@@ -349,7 +345,7 @@ class ApplyToTest {
                 new RecordHeader("x-auth", null),
         });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(headerValues(resolve(out, record), "x-auth")).isEqualTo("");
         assertThat(resolve(out, record).headers()).extracting(HeaderView::name).containsExactly("other");
@@ -366,7 +362,7 @@ class ApplyToTest {
                 new Via("UpperCasePayload", new UpperCasePayload.Config()));
         transform = configure(headerConfig, payloadPlugins());
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
@@ -378,7 +374,7 @@ class ApplyToTest {
         RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
         RecordView record = record(bytes("keepme"), bytes("abc"), new Header[]{ new RecordHeader("h", "x".getBytes(StandardCharsets.UTF_8)) });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
         ResolvedRecord resolved = resolve(out, record);
 
         assertThat(read(resolved.value().duplicate())).isEqualTo("ABC");
@@ -392,7 +388,7 @@ class ApplyToTest {
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("abc"), bytes("untouched"), new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(read(resolve(out, record).key().duplicate())).isEqualTo("ABC");
         assertThat(read(resolve(out, record).value().duplicate())).isEqualTo("untouched");
@@ -409,7 +405,7 @@ class ApplyToTest {
                 new RecordHeader("x-auth", "ccc".getBytes(StandardCharsets.UTF_8)),
         });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
         ResolvedRecord resolved = resolve(out, record);
 
         assertThat(headerValues(resolved, "x-auth")).isEqualTo("AAA,CCC,");
@@ -427,7 +423,7 @@ class ApplyToTest {
                 new RecordHeader("X-AUTH", "bbb".getBytes(StandardCharsets.UTF_8)),
         });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
@@ -438,7 +434,7 @@ class ApplyToTest {
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
@@ -449,22 +445,22 @@ class ApplyToTest {
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{ new RecordHeader("x-auth", "aaa".getBytes(StandardCharsets.UTF_8)) });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
-    // --- failure propagation ---
+    // --- the failure channel ---
 
     @Test
-    void incomingFailureIsReturnedUnchanged() {
+    void theDefaultRecoverLeavesTheFailureStanding() {
+        // while a failure is standing this step's transform is not invoked; the default recover re-throws the cause
         RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
         StepFailure failure = new StepFailure(new PermanentTransformException("origin"), 1, "other-step");
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, failure)));
-
-        assertThat(out).isSameAs(failure);
+        assertThatThrownBy(() -> joined(transform.recover(failure, input(record, RecordEdit.keep()))))
+                .isInstanceOf(PermanentTransformException.class);
     }
 
     @Test
@@ -474,7 +470,7 @@ class ApplyToTest {
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(PermanentTransformException.class)
                 .isNotInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("FailingPayload")
@@ -516,7 +512,7 @@ class ApplyToTest {
                 RecordMemberTarget.parse("recordValue"), payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("Plug")
                 .hasMessageContaining("'value'")
@@ -530,7 +526,7 @@ class ApplyToTest {
                 RecordMemberTarget.parse("recordValue"), payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("Plug")
                 .hasMessageContaining("'value'")
@@ -543,7 +539,7 @@ class ApplyToTest {
                 RecordMemberTarget.parse("recordValue"), payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TemporaryTransformException.class)
                 .hasCauseInstanceOf(RegistryUnavailableStub.class);
     }
@@ -554,7 +550,7 @@ class ApplyToTest {
                 RecordMemberTarget.parse("recordValue"), payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(PermanentTransformException.class)
                 .isNotInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("Plug")
@@ -569,7 +565,7 @@ class ApplyToTest {
         RecordView record = record(bytes("k"), bytes("abc"),
                 new Header[]{ new RecordHeader("x-auth", "aaaa".getBytes(StandardCharsets.UTF_8)) });
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("header 'x-auth'");
     }
@@ -594,19 +590,9 @@ class ApplyToTest {
         RecordTransform transform = configure(config, plugins);
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TransformException.class)
                 .hasMessageContaining("null");
-    }
-
-    @Test
-    void pendingDropLeavesTheRecordUntouched() {
-        RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
-        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
-
-        StepOutcome out = joined(transform.transform(input(record, new StepEdit(RecordEdit.drop()))));
-
-        assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
     private static final class TrackingPayloadTransformService implements PayloadTransformService<Object> {

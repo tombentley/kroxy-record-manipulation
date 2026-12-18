@@ -30,7 +30,6 @@ import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 final class TestSupport {
 
@@ -102,7 +101,7 @@ final class TestSupport {
                 0L);
     }
 
-    static StageInput stageInput(StepOutcome pending, ResolvedRecord resolved) {
+    static StageInput stageInput(StepEdit pending, ResolvedRecord resolved) {
         RecordView backing = recordView(resolved.key(), resolved.value());
         return new StageInput() {
             @Override
@@ -146,22 +145,18 @@ final class TestSupport {
             }
 
             @Override
-            public StepOutcome pending() {
-                return pending;
-            }
-
-            @Override
             public ResolvedRecord resolved() {
-                if (pending instanceof StepEdit edit && edit.edit().isDrop()) {
-                    throw new IllegalStateException("resolved() is not defined for a drop outcome");
-                }
                 return resolved;
             }
         };
     }
 
-    static StepOutcome keep() {
+    static StepEdit keep() {
         return new StepEdit(RecordEdit.keep());
+    }
+
+    static StepEdit edit(RecordEdit edit) {
+        return new StepEdit(edit);
     }
 
     static RecordView recordView(ByteBuffer key, ByteBuffer value) {

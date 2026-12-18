@@ -19,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
@@ -278,27 +277,14 @@ class SchemaRegistryEnforceTest {
     }
 
     @Test
-    void pendingFailurePassesThroughUntouched() {
+    void theDefaultRecoverLeavesTheFailureStanding() {
+        // while a failure is standing this step's transform is not invoked; the default recover re-throws the cause
         RecordTransform transform = configure(config("recordValue"));
-        StepFailure pending = new StepFailure(new PermanentTransformException("earlier step failed"), 0, "earlier");
+        StepFailure failure = new StepFailure(new PermanentTransformException("earlier step failed"), 0, "earlier");
         ResolvedRecord resolved = TestSupport.resolved(null, null);
-        StepOutcome outcome;
-        try {
-            outcome = transform.transform(TestSupport.stageInput(pending, resolved)).toCompletableFuture().get();
-        }
-        catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
-        Assertions.assertThat(outcome).isSameAs(pending);
-    }
-
-    @Test
-    void droppedRecordIsKept() throws Exception {
-        RecordTransform transform = configure(config("recordValue"));
-        StepEdit drop = new StepEdit(RecordEdit.drop());
-        ResolvedRecord resolved = TestSupport.resolved(null, null);
-        StepOutcome outcome = transform.transform(TestSupport.stageInput(drop, resolved)).toCompletableFuture().get();
-        Assertions.assertThat(((StepEdit) outcome).edit().isDrop()).isFalse();
+        Assertions.assertThatThrownBy(() -> transform.recover(failure, TestSupport.stageInput(TestSupport.keep(), resolved)).toCompletableFuture().get())
+                .isInstanceOf(java.util.concurrent.ExecutionException.class)
+                .satisfies(e -> Assertions.assertThat(e.getCause()).isSameAs(failure.cause()));
     }
 
     @Test

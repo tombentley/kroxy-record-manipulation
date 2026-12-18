@@ -14,6 +14,8 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 
+import org.slf4j.Logger;
+
 import io.micrometer.core.instrument.Counter;
 
 import io.kroxylicious.identity.Subject;
@@ -32,28 +34,32 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
+import static org.slf4j.LoggerFactory.getLogger;
+
 /**
  * Builds the record-axis transform for one partition: the ordered fold of the configured steps over each record.
  *
  * <p>The pipeline is the concatenation of the steps of every matching manipulation, in configured order —
  * configured manipulation order first, and within each manipulation its configured step order. A step's
  * <em>pipeline index</em> is its 0-based position in that sequence; it is also the position reported on a
- * {@link StepFailure} manufactured or raised at that step — including one returned by the step itself, whose
- * own index and plugin name are replaced with the step's real attribution (a pass-through that returns the
- * incoming failure instance unchanged keeps the original attribution). For a single matching manipulation
+ * {@link StepFailure} manufactured at that step. For a single matching manipulation
  * (the common case) the pipeline index is simply the configured step index.</p>
  *
  * <p>Fold semantics:</p>
  * <ul>
- *   <li>every step always executes, even after an earlier failure — a step that does not absorb failures returns
- *       an incoming {@link StepFailure} unchanged;</li>
+ *   <li>while no failure is pending, {@code transform} is invoked; while a failure is pending,
+ *       {@code transform} is <em>not</em> invoked — the step's {@code recover} is invoked instead (never both);</li>
  *   <li>a step throwing, completing exceptionally, or completing with {@code null} fails the record with a
  *       {@link StepFailure} attributed to that step (pipeline index + plugin name);</li>
- *   <li>edits fold last-writer-wins via {@link RecordEdit#andThen(RecordEdit)}; a step returning
- *       {@link StepEdit} after an earlier failure absorbs it;</li>
- *   <li>the first (earliest-origin) failure stands; later failures do not displace it;</li>
+ *   <li>an exception out of {@code recover} never displaces the standing failure: the first (earliest-origin)
+ *       failure stands, with its origin attribution unchanged, and the secondary exception is logged;</li>
+ *   <li>edits fold last-writer-wins via {@link RecordEdit#andThen(RecordEdit)}; an edit completing while a
+ *       failure is standing — from {@code recover} — absorbs the failure and folds on top of the edits
+ *       accumulated before it;</li>
  *   <li>a step emitting {@link RecordEdit#drop()} in an {@code INTO_CLUSTER} pipeline is rejected at the fold
  *       boundary and fails the record;</li>
+ *   <li>a drop edit ends the pipeline: later steps are not invoked and the drop is honoured
+ *       ({@code OUT_OF_CLUSTER}) or rejected ({@code INTO_CLUSTER});</li>
  *   <li>a failure that survives every step is handled per the terminal error policy in effect for the failing
  *       step (its own manipulation's, or the filter-wide default when the attribution does not index the
  *       pipeline): {@code fail} and {@code respond} fail the partition — nothing partial is emitted;
@@ -145,6 +151,8 @@ final class RecordFold {
 
     private static final class Fold {
 
+        private static final Logger LOGGER = getLogger(RecordFold.class);
+
         private final List<ConfiguredStep> steps;
         private final Direction direction;
         private final Executor executor;
@@ -180,77 +188,139 @@ final class RecordFold {
             return result;
         }
 
-        private StepOutcome pending() {
-            return failure != null ? failure : new StepEdit(editAcc);
-        }
-
+        @edu.umd.cs.findbugs.annotations.SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null stages at runtime; fail with a manufactured failure
         private void runStep(int index) {
             if (index >= steps.size()) {
                 finish();
                 return;
             }
             ConfiguredStep step = steps.get(index);
-            StageInputImpl input = new StageInputImpl(batch, record, pending(), topicName, partitionIndex, subject);
-            StepOutcome immediate = null;
+            StageInputImpl input = new StageInputImpl(batch, record, editAcc, topicName, partitionIndex, subject);
+            StepFailure standing = failure;
+            if (standing != null) {
+                runRecovery(index, step, standing, input);
+                return;
+            }
             CompletionStage<StepOutcome> stage;
             try {
                 stage = step.transform().transform(input);
             }
             catch (Throwable t) {
-                immediate = failureFor(t, index, step);
-                stage = null;
-            }
-            if (immediate != null) {
-                afterOutcome(immediate, index);
+                stand(failureFor(t, index, step));
+                runStep(index + 1);
                 return;
             }
             if (stage == null) {
-                afterOutcome(failureFor(new IllegalStateException("step returned a null stage"), index, step), index);
+                stand(failureFor(new IllegalStateException("step returned a null stage"), index, step));
+                runStep(index + 1);
                 return;
             }
             int pipelineIndex = index;
             marshal(stage).whenComplete((outcome, error) -> {
-                StepOutcome resolved;
                 if (error != null) {
-                    resolved = failureFor(error, pipelineIndex, step);
+                    stand(failureFor(error, pipelineIndex, step));
+                    runStep(pipelineIndex + 1);
+                    return;
                 }
-                else if (outcome == null) {
-                    resolved = failureFor(new IllegalStateException("step completed with a null outcome"), pipelineIndex, step);
+                if (outcome == null) {
+                    stand(failureFor(new IllegalStateException("step completed with a null outcome"), pipelineIndex, step));
+                    runStep(pipelineIndex + 1);
+                    return;
                 }
-                else {
-                    resolved = outcome;
-                }
-                afterOutcome(resolved, pipelineIndex);
+                afterOutcome(outcome, pipelineIndex);
             });
+        }
+
+        @edu.umd.cs.findbugs.annotations.SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null stages at runtime; the standing failure stands
+        private void runRecovery(int index, ConfiguredStep step, StepFailure standing, StageInputImpl input) {
+            final CompletionStage<StepOutcome> stage;
+            try {
+                stage = step.transform().recover(standing, input);
+            }
+            catch (Throwable t) {
+                secondary(t, index, step, standing);
+                runStep(index + 1);
+                return;
+            }
+            if (stage == null) {
+                secondary(new IllegalStateException("recover returned a null stage"), index, step, standing);
+                runStep(index + 1);
+                return;
+            }
+            int pipelineIndex = index;
+            marshal(stage).whenComplete((outcome, error) -> {
+                if (error != null) {
+                    // any exception out of recover — a TransformException or otherwise — never displaces the
+                    // standing first-origin failure; it is logged and the failure stands, never re-attributed
+                    secondary(unwrap(error), pipelineIndex, step, standing);
+                    runStep(pipelineIndex + 1);
+                    return;
+                }
+                if (outcome == null) {
+                    secondary(new IllegalStateException("recover completed with a null outcome"), pipelineIndex, step, standing);
+                    runStep(pipelineIndex + 1);
+                    return;
+                }
+                afterOutcome(outcome, pipelineIndex);
+            });
+        }
+
+        private void secondary(Throwable t, int index, ConfiguredStep step, StepFailure standing) {
+            LOGGER.atWarn()
+                    .addKeyValue("topic", topicName)
+                    .addKeyValue("partition", partitionIndex)
+                    .addKeyValue("recoverStepIndex", index)
+                    .addKeyValue("plugin", step.plugin())
+                    .addKeyValue("standingStepIndex", standing.stepIndex())
+                    .addKeyValue("standingPlugin", standing.pluginName())
+                    .setCause(t)
+                    .log("Step recover failed; the standing failure stands and is not attributed to this step");
+        }
+
+        /**
+         * Stands a manufactured failure: the first (earliest-origin) failure stands; later candidates are
+         * discarded. Failure candidates never travel as outcomes, so this is the only place a failure stands.
+         */
+        private void stand(StepFailure candidate) {
+            if (failure == null) {
+                failure = candidate;
+            }
+            else {
+                LOGGER.atWarn()
+                        .addKeyValue("topic", topicName)
+                        .addKeyValue("partition", partitionIndex)
+                        .addKeyValue("standingStepIndex", failure.stepIndex())
+                        .addKeyValue("standingPlugin", failure.pluginName())
+                        .addKeyValue("discardedStepIndex", candidate.stepIndex())
+                        .addKeyValue("discardedPlugin", candidate.pluginName())
+                        .log("A secondary failure was manufactured while one was standing; the standing failure stands");
+            }
         }
 
         private void afterOutcome(StepOutcome outcome, int index) {
             // the drop rule: dropping is a fetch-side operation; a produce-side drop is rejected here, at the
-            // fold boundary, and fails the record
+            // fold boundary, and fails the record (the first-origin failure stands when one is already standing)
             if (outcome instanceof StepEdit edit && edit.edit().isDrop() && direction == Direction.INTO_CLUSTER) {
                 ConfiguredStep step = steps.get(index);
-                outcome = new StepFailure(new PermanentTransformException(
+                stand(new StepFailure(new PermanentTransformException(
                         "step '" + step.plugin() + "' attempted to drop a record in an INTO_CLUSTER manipulation; dropping is only supported for OUT_OF_CLUSTER"),
-                        index, step.plugin());
+                        index, step.plugin()));
+                runStep(index + 1);
+                return;
             }
-            switch (outcome) {
-                case StepEdit edit -> {
-                    editAcc = editAcc.andThen(edit.edit());
-                    failure = null; // a step returning an edit absorbs an earlier failure
+            if (outcome instanceof StepEdit edit) {
+                editAcc = editAcc.andThen(edit.edit());
+                failure = null; // an edit completing while a failure is standing absorbs it
+                if (edit.edit().isDrop()) {
+                    // a drop ends the pipeline: the record is decided; no later step is invoked
+                    finish();
+                    return;
                 }
-                case StepFailure f -> {
-                    if (failure == null || f != failure) {
-                        // Self-reported, not passed through: the step supplied the attribution itself, but it cannot
-                        // know its position in this pipeline — trust it to neither index nor name the failure.
-                        // (A pass-through returns the incoming instance itself, and keeps the original attribution.)
-                        ConfiguredStep step = steps.get(index);
-                        f = new StepFailure(f.cause(), index, step.plugin());
-                    }
-                    if (failure == null) {
-                        failure = f; // the earliest-origin failure stands
-                    }
-                }
+                runStep(index + 1);
+                return;
             }
+            // StepOutcome is sealed over StepEdit; an outcome that is not one is unrecoverable machinery damage
+            stand(failureFor(new IllegalStateException("step completed with an unclassifiable outcome: " + outcome), index, steps.get(index)));
             runStep(index + 1);
         }
 

@@ -27,10 +27,12 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
 /**
  * A decorator that absorbs failures reported by earlier steps in a record's pipeline.
  *
- * <p>When the pending outcome for the record is a {@link StepFailure} and the failure kind matches {@code on}
+ * <p>While no failure is standing, this step keeps the record unchanged. While a failure is standing — the
+ * record could not be processed by an earlier step — and the failure kind matches {@code on}
  * ({@code permanent} — the default — or {@code any}), the configured {@code substitute} edit is returned in
- * its place: the record proceeds down the pipeline with the substitution applied, and the failure is absorbed.
- * Otherwise the failure — or the pending edit, if there is no failure — passes through unchanged.</p>
+ * its place: the record proceeds down the pipeline with the substitution folded on top of the edits accumulated
+ * before the failure, and the failure is absorbed. Otherwise the failure stands, with its origin attribution
+ * unchanged.</p>
  *
  * <p>Typical use: clear a member the flow cannot process rather than fail the record, e.g. clear the value of
  * a record whose contents could not be parsed, keeping the rest of the record's members intact.</p>
@@ -83,14 +85,15 @@ public final class OnError implements RecordTransformService<OnError.Config> {
         return new RecordTransform() {
             @Override
             public java.util.concurrent.CompletionStage<StepOutcome> transform(StageInput input) {
-                StepOutcome pending = input.pending();
-                if (!(pending instanceof StepFailure failure)) {
-                    // no failure to absorb; this step changes nothing
-                    return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
-                }
+                // no failure is standing; there is nothing to absorb, this step changes nothing
+                return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
+            }
+
+            @Override
+            public java.util.concurrent.CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
                 if (mode == Mode.PERMANENT && !(failure.cause() instanceof PermanentTransformException)) {
-                    // not a failure this decorator absorbs: pass it through unchanged
-                    return CompletableFuture.completedFuture(failure);
+                    // not a failure this decorator absorbs: the failure stands, with its origin attribution unchanged
+                    return CompletableFuture.failedStage(failure.cause());
                 }
                 return CompletableFuture.completedFuture(new StepEdit(substitution));
             }

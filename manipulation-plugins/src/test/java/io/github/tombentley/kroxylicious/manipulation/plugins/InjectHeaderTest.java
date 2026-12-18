@@ -171,7 +171,7 @@ class InjectHeaderTest {
         return new HeaderView(key, value == null ? null : ByteBuffer.wrap(bytes).asReadOnlyBuffer());
     }
 
-    private static StageInput input(StepOutcome pending, List<HeaderView> originalHeaders) {
+    private static StageInput input(StepEdit pending, List<HeaderView> originalHeaders) {
         RecordView original = record(originalHeaders);
         return new StageInput() {
             @Override
@@ -215,16 +215,8 @@ class InjectHeaderTest {
             }
 
             @Override
-            public StepOutcome pending() {
-                return pending;
-            }
-
-            @Override
             public ResolvedRecord resolved() {
-                if (!(pending instanceof StepEdit edit)) {
-                    throw new IllegalStateException("no resolved form for a failure");
-                }
-                return edit.edit().resolve(original);
+                return pending.edit().resolve(original);
             }
         };
     }
@@ -250,15 +242,15 @@ class InjectHeaderTest {
     }
 
     /**
-     * Apply the plugin to the given pending outcome and resolve what the real pipeline would write: the plugin's
-     * output edit composed after the pending edit, resolved over the original record.
+     * Apply the plugin to the given accumulated edit and resolve what the real pipeline would write: the plugin's
+     * output edit composed after the accumulated edit, resolved over the original record.
      */
-    private static ResolvedRecord fold(RecordTransform transform, StepOutcome pending, List<HeaderView> originalHeaders) {
+    private static ResolvedRecord fold(RecordTransform transform, StepEdit pending, List<HeaderView> originalHeaders) {
         StepOutcome out = join(transform.transform(input(pending, originalHeaders)));
-        if (!(out instanceof StepEdit outEdit) || !(pending instanceof StepEdit baseEdit)) {
+        if (!(out instanceof StepEdit outEdit)) {
             throw new AssertionError("expected an edit out of the plugin, got " + out);
         }
-        return baseEdit.edit().andThen(outEdit.edit()).resolve(record(originalHeaders));
+        return pending.edit().andThen(outEdit.edit()).resolve(record(originalHeaders));
     }
 
     private static List<String> headerLines(ResolvedRecord resolved) {
@@ -429,25 +421,18 @@ class InjectHeaderTest {
         assertThat(headerLines(resolved)).containsExactly("x-trace-id=abc");
     }
 
-    // --- failure pass-through ---
+    // --- the failure channel ---
 
     @Test
-    void aPendingFailurePassesThroughUnchanged() {
+    void theDefaultRecoverLeavesTheFailureStanding() {
+        // while a failure is standing this step is not invoked; the default recover re-throws the cause
         RecordTransform transform = configure(config("x-trace-id", "abc", null, null));
         StepFailure failure = new StepFailure(new PermanentTransformException("boom"), 0, "earlier-step");
 
-        StepOutcome out = join(transform.transform(input(failure, List.of())));
+        CompletionStage<StepOutcome> out = transform.recover(failure, input(keepEdit(), List.of()));
 
-        assertThat(out).isSameAs(failure);
-    }
-
-    @Test
-    void aPendingDropYieldsKeep() {
-        // resolved() is unavailable for a drop; the plugin must not throw, it just keeps
-        RecordTransform transform = configure(config("x-trace-id", "abc", null, null));
-
-        StepOutcome out = join(transform.transform(input(stepEdit(RecordEdit.drop()), List.of())));
-
-        assertThat(((StepEdit) out).edit().isKeep()).isTrue();
+        assertThatThrownBy(out.toCompletableFuture()::join)
+                .isInstanceOf(java.util.concurrent.CompletionException.class)
+                .hasCauseInstanceOf(PermanentTransformException.class);
     }
 }

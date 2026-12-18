@@ -32,7 +32,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
@@ -60,7 +59,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitia
  *
  * <p>The check never changes the record: on success the configured step keeps the record unchanged.
  * On failure the step completes with an exceptional stage, which the pipeline turns into a
- * step failure attributed to this plugin, and the filter's {@code onError} policy then applies. A payload
+ * step failure attributed to this plugin, and the filter's {@code onError} policy then applies. While a failure
+ * is standing this step's {@code transform} is not invoked at all — {@code recover} is, and its default leaves
+ * the failure standing with its origin attribution unchanged. A payload
  * problem (framing, conformance, an id the registry does not know, a schema the registry serves that
  * cannot be parsed or compiled, a non-404 4xx from the registry, an unsupported schema type) fails the
  * step with a {@linkplain PermanentTransformException permanent} failure — produce-side {@code respond}
@@ -191,13 +192,8 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     private static CompletionStage<StepOutcome> transform(StageInput input, SchemaRegistryClient client,
                                                           List<RecordMemberTarget> members, AbsentPolicy absent,
                                                           long avroMaxItems) {
-        StepOutcome pending = input.pending();
-        if (pending instanceof StepFailure) {
-            return CompletableFuture.completedFuture(pending);
-        }
-        if (((StepEdit) pending).edit().isDrop()) {
-            return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
-        }
+        // while a failure is standing this step is not invoked (recover is, instead); and a drop edit
+        // ends the pipeline before any later step runs
         var resolved = input.resolved();
         List<CompletableFuture<Void>> tasks = new ArrayList<>();
         for (RecordMemberTarget member : members) {
