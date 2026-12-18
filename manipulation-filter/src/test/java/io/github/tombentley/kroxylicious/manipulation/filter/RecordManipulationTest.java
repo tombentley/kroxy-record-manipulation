@@ -355,7 +355,7 @@ class RecordManipulationTest {
     }
 
     private static StepConfig applyTo(String viaPlugin, Object viaConfig) {
-        return new StepConfig("ApplyTo", new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new ApplyToConfig.Via(viaPlugin, viaConfig)));
+        return new StepConfig("ApplyTo", new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new ApplyToConfig.Via(viaPlugin, viaConfig)));
     }
 
     @Test

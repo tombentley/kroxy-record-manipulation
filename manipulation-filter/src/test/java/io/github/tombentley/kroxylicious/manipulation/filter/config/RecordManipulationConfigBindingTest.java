@@ -309,7 +309,6 @@ class RecordManipulationConfigBindingTest {
                         - plugin: ApplyTo
                           config:
                             recordMember: recordValue
-                            onAbsentMember: fail
                             via: { plugin: EchoPayload, config: {} }
                 """);
         var steps = config.manipulations().get(0).then().steps();
@@ -317,7 +316,6 @@ class RecordManipulationConfigBindingTest {
         assertThat(steps.get(0).config()).isInstanceOf(ApplyToConfig.class);
         var applyTo = (ApplyToConfig) steps.get(0).config();
         assertThat(applyTo.recordMember().kind()).isEqualTo(RecordMemberTarget.Kind.VALUE);
-        assertThat(applyTo.onAbsentMember()).isEqualTo(ApplyToConfig.Absent.FAIL);
         assertThat(applyTo.via().plugin()).isEqualTo("EchoPayload");
         assertThat(applyTo.via().config()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload.Config.class);
     }
@@ -351,8 +349,22 @@ class RecordManipulationConfigBindingTest {
         var applyTo = (ApplyToConfig) config.manipulations().get(0).then().steps().get(0).config();
         assertThat(applyTo.recordMember().kind()).isEqualTo(RecordMemberTarget.Kind.HEADERS_WITH_KEY);
         assertThat(applyTo.recordMember().headerName()).isEqualTo("x-auth-token");
-        assertThat(applyTo.onAbsentMember()).isEqualTo(ApplyToConfig.Absent.SKIP);
         assertThat(applyTo.via().config()).isNull();
+    }
+
+    @Test
+    void applyToRejectsTheStaleOnAbsentMemberKeyAtBinding() {
+        assertBindingFails("""
+                manipulations:
+                  - when: { direction: INTO_CLUSTER }
+                    then:
+                      steps:
+                        - plugin: ApplyTo
+                          config:
+                            recordMember: recordValue
+                            onAbsentMember: fail
+                            via: { plugin: EchoPayload }
+                """, "onAbsentMember");
     }
 
     @Test

@@ -14,7 +14,8 @@ Implementations of the record- and payload-scope SPI used only from tests:
 - **LatencyPlugin** — completes after a configured delay. For window/ordering and coalescing tests.
 - **RecordingPlugin** — records which records/members it saw (name, order) for later assertions.
 - **EchoPayload / UpperCasePayload / FailingPayload** — minimal payload-scope steps for codec and `ApplyTo`/
-  `Chain` tests (uppercase-encode, fail with a configured category, echo).
+  `Chain` tests (uppercase-encode, fail with a configured category, echo). All presence-aware: absent and
+  zero-byte members pass through unchanged.
 
 ## Public API
 

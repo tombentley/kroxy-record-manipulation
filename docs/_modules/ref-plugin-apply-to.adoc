@@ -13,17 +13,16 @@
 The built-in record-scope `ApplyTo` step applies a payload-scope step to one record
 member inside an otherwise record-scope pipeline.
 
-Payload-scope plugins (the JSON plugins, `Chain`) are never addressed directly from
-`steps:`; they are nested in `ApplyTo`, one level deep. To compose several payload-scope
-steps on the member, nest a `Chain` (see <<chain>>).
+Payload-scope plugins (the JSON plugins, `Chain`, the presence gates) are never addressed
+directly from `steps:`; they are nested in `ApplyTo`, one level deep. To compose several
+payload-scope steps on the member, nest a `Chain` (see <<chain>>).
 
 [source,yaml]
 ----
 - plugin: ApplyTo
   config:
     recordMember: recordValue  # recordKey | recordValue | headersWithKey(<name>) — the name is exact, case-sensitive
-    onAbsentMember: skip       # skip (the default) | fail | clear
-    via:                     # required: the payload-scope step to apply
+    via:                       # required: the payload-scope step to apply
       plugin: JsonRemoveProperties
       config: { remove: ["$.card.cvv"] }
 ----
@@ -31,11 +30,25 @@ steps on the member, nest a `Chain` (see <<chain>>).
 * `recordMember`: the key, the value, or every header with the configured exact name
   (`headersWithKey(x-trace-id)`; see <<member-targets>>). Every occurrence of a duplicated
   header is transformed.
-* `onAbsentMember`: what to do when the targeted member is absent — `skip` (keep the
-  record unchanged, the default), `fail` (fail the record, attributed to this step), or
-  `clear` (an absent key or value is left alone; for `headersWithKey(<name>)` all headers
-  with the name are removed, including null-valued ones).
-* A header with a null value carries no bytes, so it is treated as absent by this step.
+* Every targeted member transits the pipeline in all cases — including an absent one. The
+  member's presence case is visible to the nested step: an absent member (a tombstone, a
+  keyless record, a null-valued header occurrence) is a `Payload.Null`, a zero-byte member
+  is a `Payload.Empty`, otherwise a `Payload.Present`. What happens to the absent member is
+  the nested step's business, not this step's: a step that does not opt in to presence
+  handling passes the case through unchanged, so the record goes on byte- and
+  header-identical; to fail, clear or synthesize an absent member, compose a gate —
+  `FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull` — before the steps that must not
+  see it (see <<presence-gates>>).
+* A null-valued header occurrence is not skipped and not collapsed: it is targeted like
+  any other occurrence and reaches the nested step as a `Payload.Null`; kept as-is when
+  passed through, dropped when the step votes the occurrence ends absent.
+* The outcome is mapped kind-aware at the write-back, per targeted member (per occurrence,
+  for headers): `Value(Present)` sets the member's bytes, `Value(Empty)` sets a zero-byte
+  member, `Value(Null)` leaves the member absent (drops the occurrence), and `Clear`
+  ensures the targeted member is absent — `clearKey()` / `clearValue()` for the key and
+  value (a no-op when already absent), and for `headersWithKey(<name>)` every occurrence
+  with the name is removed, valued and null-valued. `Problems` fails the member
+  permanently.
 * `via`: the nested plugin must be a payload-scope step; anything else is rejected at
   startup. `via.config` is bound against the nested plugin's config type at startup;
   absent means the plugin is configured with a null configuration.

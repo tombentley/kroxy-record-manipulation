@@ -64,5 +64,7 @@ include::_modules/con-stability.adoc[leveloffset=+1]
   `manipulation-records` and the SPI packages
 * Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
   (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
-  (`manipulation-format-json-jackson2`, payload scope), `ApplyTo`
-  (`manipulation-filter`, the framework's own cross-scope bridge)
+  (`manipulation-format-json-jackson2`, payload scope), `FailOnNull`, `RemoveMemberOnNull`
+  and `SynthesizeIfNull` (`manipulation-plugins`, the presence gates — the minimal
+  presence-aware payload plugins), `ApplyTo` (`manipulation-filter`, the framework's own
+  cross-scope bridge)

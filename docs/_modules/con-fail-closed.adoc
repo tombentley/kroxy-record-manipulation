@@ -38,6 +38,11 @@ The refusals, in one place:
 * *Topic-id resolution failure leaves the topic untouched.* If the proxy cannot resolve
   the name for a topic id, the topic matches no manipulation; the failure is counted
   (`manipulation.name_mapping_failures`) and logged — see <<metrics>>.
+* *No invented policy for a member that is not there.* An absent targeted member
+  (a tombstone, a keyless record, a null-valued header occurrence) transits the pipeline
+  unchanged — not dropped, not defaulted, not failed. Failing closed on it is opt-in, by
+  composing the `FailOnNull` gate in the pipeline — see <<apply-to>> and
+  <<presence-gates>>.
 * *`passthrough` is never the default.* No path silently passes a failed record through;
   it is explicit opt-in — see <<error-handling>>.
 * *Unknown configuration fails startup*, before any record is processed — see

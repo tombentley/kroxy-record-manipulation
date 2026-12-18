@@ -19,7 +19,7 @@ import io.kroxylicious.identity.Subject;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
+import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Via;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
@@ -52,13 +52,20 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
  *   <li><b>Target.</b> {@code recordMember: recordKey | recordValue | headersWithKey(<name>)}. The header
  *       form matches the exact name, never a pattern; every occurrence (including duplicates) is
  *       transformed.</li>
- *   <li><b>Absence.</b> A member that is not there is handled here, never by the payload-scope step:
- *       {@code onAbsentMember: skip} (the default) keeps the record unchanged, {@code onAbsentMember: fail}
- *       fails the record with the failure attributed to this step, {@code onAbsentMember: clear} ensures an
- *       already-absent member stays absent —
- *       an absent key or value is left alone, and for {@code headersWithKey(<name>)} every header with the name (including
- *       any with null values) is removed. A header with a null value carries no bytes, so it is treated as absent
- *       by this step.</li>
+ *   <li><b>Presence.</b> Every targeted member — every occurrence, for headers — flows through the pipeline in
+ *       all cases; the nested step always sees one of the three presence cases. A member that is not there
+ *       (a tombstone, a keyless record, a null-valued header occurrence) is a {@link Payload.Null}; a member
+ *       that exists but carries no bytes is a {@link Payload.Empty}; otherwise it is a
+ *       {@link Payload.Present}. What happens to the absent member is the nested step's business: a step that
+ *       does not opt in to presence handling passes the case through unchanged — so the record goes on
+ *       byte- and header-identical — and failing an absent member is opt-in, by composing a gate (prepend
+ *       {@code FailOnNull} in a {@code Chain}) rather than by a configuration key on this step. The outcome is
+ *       mapped at the write-back, kind-aware: {@code Value(Present)} sets the member's bytes (or the
+ *       occurrence's), {@code Value(Empty)} sets a zero-byte member (or occurrence), {@code Value(Null)} leaves
+ *       the member absent (or drops the occurrence), and {@link Result.Clear} ensures the targeted member is
+ *       absent — {@code clearKey()} / {@code clearValue()} for the key and value (a no-op when already absent),
+ *       and, for a header target, every occurrence with the name is removed, valued and null-valued. See
+ *       {@link Result} for the three cases and {@code Chain} for the {@code Clear} short-circuit.</li>
  *   <li><b>Nesting.</b> {@code via} names exactly one payload-scope step — {@code Chain} to compose an
  *       ordered sequence of several; resolved and configured at startup; anything that is not a
  *       payload-scope step is rejected at startup. While a failure is standing this step's {@code transform}
@@ -75,7 +82,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
  *       it is working on, and the headers as accumulated as of this step — never the raw wire headers. They are
  *       built fresh for each invocation ({@code PayloadContext.topic()/partition()/subject()/headers()}).</li>
  *   <li><b>Identity.</b> A payload-scope step that returns its argument unchanged leaves the record untouched;
- *       if nothing changes, this step emits an edit equivalent to {@code RecordEdit.keep()}.</li>
+ *       if nothing changes, this step emits an edit equivalent to {@code RecordEdit.keep()}. Per occurrence, for
+ *       a header target: an occurrence whose stage returns the occurrence's argument reference-identical is left
+ *       unchanged; a whole step that clears nothing and sets nothing emits {@code RecordEdit.keep()}.</li>
  * </ul>
  */
 @Plugin(configType = ApplyToConfig.class)
@@ -105,7 +114,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         };
         PayloadTransformService<Object> viaService = resolveVia(config.via(), context);
         PayloadTransform viaTransform = configureVia(config.via(), viaService, payloadContext);
-        return new ApplyToTransform(config.recordMember(), config.onAbsentMember(), config.via().plugin(), viaService, viaTransform);
+        return new ApplyToTransform(config.recordMember(), config.via().plugin(), viaService, viaTransform);
     }
 
     @Override
@@ -116,7 +125,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
     }
 
     @SuppressWarnings("unchecked")
-    private static PayloadTransformService<Object> resolveVia(ApplyToConfig.Via via, RecordInitializationContext context) {
+    private static PayloadTransformService<Object> resolveVia(Via via, RecordInitializationContext context) {
         final PayloadTransformService<Object> viaService;
         try {
             viaService = (PayloadTransformService<Object>) context.pluginInstance(PayloadTransformService.class, via.plugin());
@@ -135,7 +144,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
     }
 
     @SuppressWarnings("unchecked")
-    private static PayloadTransform configureVia(ApplyToConfig.Via via,
+    private static PayloadTransform configureVia(Via via,
                                                  PayloadTransformService<Object> viaService,
                                                  PayloadInitializationContext payloadContext) {
         final PayloadTransform viaTransform;
@@ -170,28 +179,16 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         return out;
     }
 
-    /**
-     * Which record member a {@code CLEAR} absence policy targets. Key and value are no-ops (the member is
-     * already absent); headers are removed by name.
-     */
-    private enum MemberKind {
-        KEY,
-        VALUE,
-        HEADER
-    }
-
     private static final class ApplyToTransform implements RecordTransform {
 
         private final RecordMemberTarget target;
-        private final Absent onAbsentMember;
         private final String viaPlugin;
         private final PayloadTransformService<Object> viaService;
         private final PayloadTransform via;
 
-        private ApplyToTransform(RecordMemberTarget target, Absent onAbsentMember, String viaPlugin,
+        private ApplyToTransform(RecordMemberTarget target, String viaPlugin,
                                  PayloadTransformService<Object> viaService, PayloadTransform via) {
             this.target = target;
-            this.onAbsentMember = onAbsentMember;
             this.viaPlugin = viaPlugin;
             this.viaService = viaService;
             this.via = via;
@@ -226,17 +223,15 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
 
         private CompletionStage<StepOutcome> applyScalar(ResolvedRecord resolved, boolean key, PayloadContext payloadContext) {
             ByteBuffer member = key ? resolved.key() : resolved.value();
-            MemberKind kind = key ? MemberKind.KEY : MemberKind.VALUE;
             String what = key ? "key" : "value";
-            if (member == null) {
-                return onAbsentMemberOutcome(what, kind);
-            }
-            Payload in = Payload.ofBytes(member);
+            // the absent member flows through the pipeline as a Null member — visible to the stage, never skipped
+            Payload in = member == null ? Payload.Null.INSTANCE : Payload.ofBytes(member);
+            boolean absent = member == null;
             return viaCall(in, what, payloadContext).thenApply(result -> {
                 switch (result) {
                     case Result.Clear<Payload> clear -> {
-                        // "ensure the targeted member is absent": tombstone the member; not an error
-                        return clearEdit(key);
+                        // "ensure the targeted member is absent"; an already-absent key/value is a no-op
+                        return absent ? new StepEdit(RecordEdit.keep()) : clearEdit(key);
                     }
                     case Result.Value<Payload> value -> {
                         Payload out = value.root();
@@ -244,7 +239,9 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                             return new StepEdit(RecordEdit.keep());
                         }
                         if (out instanceof Payload.Null) {
-                            // the stage voted the member ends absent
+                            // the stage voted the member ends absent (an absent member's argument is the
+                            // singleton Null and an out of Null is reference-identical, so this arm is
+                            // reachable only when the member exists)
                             return clearEdit(key);
                         }
                         ByteBuffer bytes = ByteBuffer.wrap(toByteArray(out.bytes()));
@@ -262,35 +259,22 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             String name = Objects.requireNonNull(target.headerName());
             List<HeaderView> headers = resolved.headers();
             List<Integer> targets = new ArrayList<>();
-            boolean nullValued = false;
             for (int i = 0; i < headers.size(); i++) {
-                HeaderView header = headers.get(i);
-                if (!header.name().equals(name)) {
-                    continue;
-                }
-                if (header.value() == null) {
-                    nullValued = true;
-                }
-                else {
+                if (headers.get(i).name().equals(name)) {
                     targets.add(i);
                 }
             }
             String what = "header '" + name + "'";
             if (targets.isEmpty()) {
-                if (nullValued && onAbsentMember == Absent.CLEAR) {
-                    return CompletableFuture.completedFuture(removeHeadersEdit(name));
-                }
-                if (nullValued && onAbsentMember == Absent.FAIL) {
-                    return CompletableFuture.failedFuture(new PermanentTransformException(
-                            "record " + what + " has a null value and no bytes to transform (onAbsentMember: fail)"));
-                }
-                return onAbsentMemberOutcome(what, MemberKind.HEADER);
+                // no occurrence targets the pipeline; nothing to apply the step to
+                return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
             }
             List<Payload> inputs = new ArrayList<>(targets.size());
             List<CompletionStage<Result<Payload>>> calls = new ArrayList<>(targets.size());
             for (int index : targets) {
-                // header values are non-null here (null-valued occurrences were filtered out)
-                Payload payload = Payload.ofBytes(headers.get(index).value());
+                HeaderView header = headers.get(index);
+                // a null-valued occurrence is a Null member; a zero-byte valued occurrence is Empty; otherwise Present
+                Payload payload = header.value() == null ? Payload.Null.INSTANCE : Payload.ofBytes(header.value());
                 inputs.add(payload);
                 calls.add(viaCall(payload, what, payloadContext));
             }
@@ -307,9 +291,10 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                         case Result.Value<Payload> value -> {
                             Payload out = value.root();
                             if (out == inputs.get(t)) {
-                                continue;
+                                continue; // per-occurrence identity: unchanged
                             }
                             if (out instanceof Payload.Null) {
+                                // the stage voted this occurrence ends absent
                                 drop.add(t);
                                 changed = true;
                                 continue;
@@ -321,7 +306,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                     }
                 }
                 if (clearAll) {
-                    // "ensure the header target is absent": every occurrence with the name, valued and null-valued
+                    // "ensure the header target is absent": every occurrence with the name — valued and null-valued
                     return removeHeadersEdit(name);
                 }
                 if (!changed) {
@@ -334,18 +319,6 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                 }
                 return new StepEdit(RecordEdit.builder().headers(HeaderEdits.replaceWith(resultHeaders)).build());
             });
-        }
-
-        private CompletionStage<StepOutcome> onAbsentMemberOutcome(String what, MemberKind kind) {
-            return switch (onAbsentMember) {
-                case SKIP -> CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
-                case FAIL -> CompletableFuture.failedFuture(new PermanentTransformException(
-                        "record member " + what + " is absent and onAbsentMember: fail"));
-                case CLEAR -> CompletableFuture.completedFuture(switch (kind) {
-                    case KEY, VALUE -> new StepEdit(RecordEdit.keep());
-                    case HEADER -> removeHeadersEdit(Objects.requireNonNull(target.headerName()));
-                });
-            };
         }
 
         private static StepEdit clearEdit(boolean key) {

@@ -92,7 +92,7 @@ class ApplyToRecordContextTest {
 
     private static StepConfig viaProbe() {
         return new StepConfig("ApplyTo",
-                new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
+                new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
                         new ApplyToConfig.Via("ContextProbe", java.util.Map.of())));
     }
 
