@@ -10,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -20,7 +21,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.validate.AvroValidation;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
@@ -90,14 +90,16 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
  * latter as poison entries, so a hot topic referencing an immutable-but-broken id does not re-fetch and
  * re-compile per record.</p>
  *
- * <p>Avro payloads are walked in one pass per member with an allocation-free decoder — no datum graph is
- * materialized, so declared repetition counts cannot drive allocations. A payload may not declare more than
+ * <p>Avro payloads are walked in one allocation-free pass with a decoder riding the schema — values are
+ * walked and discarded, so declared repetition counts cannot drive allocations — and then materialised once,
+ * bounded by the walk. A payload may not declare more than
  * {@code avroMaxDecodedItems} array/map elements in total (default {@code 1000000}, {@code 0} disables the
  * bound); ordering of fields is all that matters. A payload whose decode leaves bytes unread fails the check
  * (conformance, not success). JSON payloads are parsed as strict UTF-8 with trailing tokens and duplicate keys
- * rejected and validated in memory. Both checks delegate to the shared validation helpers in
- * {@code manipulation-format-avro-generic} and {@code manipulation-format-json-jackson2}, so this plugin and every other framing consumer apply the same rules.
- * Tombstone records (absent member) pass through per the {@code onAbsentMember} policy; note that an absent
+ * rejected and validated in memory. Both checks delegate to the compilers' {@code PayloadParser} artifacts in
+ * {@code manipulation-format-avro-generic} and {@code manipulation-format-json-jackson2}, so this plugin and
+ * every other framing consumer apply the same rules. Tombstone records (absent member) pass through per the
+ * {@code onAbsentMember} policy; note that an absent
  * value is the only member absence the filter can deliver, and both key and value are checked independently.
  * Avro also offers its own JVM-global system properties ({@code org.apache.avro.limits.*}) for limiting string,
  * bytes and collection sizes — see the Proxy User reference for what they are and how they compose with this
@@ -162,6 +164,9 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         }
     }
 
+    /** Bound on declared array/map elements an Avro payload may carry (default {@code 1_000_000}; {@code 0} disables). */
+    private static final long DEFAULT_AVRO_MAX_ITEMS = 1_000_000;
+
     @Override
     public RecordTransform configure(Config config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
@@ -171,8 +176,8 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
         AbsentPolicy absent = parseOnAbsentMember(config.onAbsentMember());
 
         long avroMaxItems = config.avroMaxDecodedItems() != null
-                ? config.avroMaxDecodedItems()
-                : AvroValidation.DEFAULT_MAX_AVRO_ITEMS;
+                ? config.avroMaxDecodedItems().longValue()
+                : DEFAULT_AVRO_MAX_ITEMS;
 
         final SchemaRegistryClient client;
         try {
@@ -258,9 +263,17 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     }
 
     private static void checkAvro(String what, SchemaEntry entry, ByteBuffer payload, long avroMaxItems) {
-        List<String> problems = AvroValidation.validateAvro(entry, payload, avroMaxItems);
-        if (!problems.isEmpty()) {
-            throw new PermanentTransformException(what + " " + String.join("; ", problems));
+        // the Avro artifact carries synthesized problems (static descriptions; no decoder text reaches the
+        // message); the item bound rides ParseOptions.formatLimits — 0 disables, per the ParseOptions contract
+        PayloadParser<?> parser = entry.compiledAs(PayloadParser.class, TreeType.AvroGeneric.INSTANCE);
+        Result<?> result = parser.parse(payload,
+                new ParseOptions(1, Map.of("avro.maxDeclaredItems", avroMaxItems)));
+        if (result instanceof Result.Problems<?> problems) {
+            String detail = problems.problems().stream()
+                    .map(problem -> problem.code() + " at " + problem.locator() + ": " + problem.message())
+                    .collect(Collectors.joining("; "));
+            throw new PermanentTransformException(
+                    what + " does not conform to AVRO schema " + entry.schemaId().describe() + ": " + detail);
         }
     }
 

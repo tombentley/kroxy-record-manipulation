@@ -41,7 +41,7 @@ mvn verify
 | `manipulation-format-json-jackson2` | `JsonRemoveProperties` and `JsonApplyPatch` (only if used); additionally required by the enforcement step (its built-in JSON Schema compiler and parser artifact)
 | `manipulation-schema-registry` | `SchemaRegistryEnforce`, the Confluent Schema Registry enforcement step (only if used).
 | `manipulation-framing-confluent` | The Confluent wire framing and the shared registry client the enforcement step consumes.
-| `manipulation-format-avro-generic` | Additionally required by the enforcement step: the built-in Avro schema compiler and Avro validation helpers (only if used).
+| `manipulation-format-avro-generic` | Additionally required by the enforcement step: the built-in Avro schema compiler and parser artifact (only if used).
 |===
 +
 The JSON plugins additionally need `com.jayway.jsonpath:json-path`,

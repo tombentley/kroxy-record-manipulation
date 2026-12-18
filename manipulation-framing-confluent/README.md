@@ -60,7 +60,7 @@ parsed — and the payload bytes flowing through.
 | Registry "id looks valid but content is for a different type" (type confusion) | `SchemaEntry` is an open container: `compiledAs(Class<T>, TreeType)` throws `RegistryContentException` naming the flavor — wrong-kind and failed-flavor reads fail closed |
 | Cache growth (registry flooding with distinct ids) | LRU bound (`maxCacheEntries`, default 1024) covers positive, in-flight, negative and poison entries alike |
 | Registry impersonation (DNS/host spoofing of `url`) | http/https scheme + explicit host required; userinfo, query and fragment rejected at bind time; base path preserved (e.g. Apicurio ccompat) — the client trusts the JVM's TLS stack, nothing else |
-| Framed-but-huge payload carried into Avro decode | Payload must decode to exhaustion (see `AvroValidation`, `manipulation-format-avro-generic`); `AvroValidation` never allocates the payload's declared giant structures — the enforcer-side `avroMaxDecodedItems` bounds declared element counts |
+| Framed-but-huge payload carried into Avro decode | Payload must decode to exhaustion (see `AvroSchemaParser`, `manipulation-format-avro-generic`); the pre-flight walk allocates nothing proportional to declared giant structures — the enforcer-side `avroMaxDecodedItems` bounds declared element counts |
 
 **Not a boundary:** no integrity of the schema content beyond "this parses as this type" — a *valid* but
 attacker-chosen schema is still a valid schema. **Not a boundary:** the registry URL is Proxy User-chosen; pointing

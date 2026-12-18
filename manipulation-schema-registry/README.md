@@ -102,9 +102,9 @@ a strict `fail` is available for key checks.
   system properties apply in addition.
 - **Enforcement is by id.** No subject resolution, no topic awareness, no header ids — documented limitations, not
   oversights.
-- **Enforcer never parses a payload twice for its own purposes** — framing + conformance delegate to the shared
-  `AvroValidation` helper (in `manipulation-format-avro-generic`) and the JSON compiler's `JsonSchemaParser`
-  artifact (in `manipulation-format-json-jackson2`) — the same strict mapper as the codec, so plugins and codecs
+- **Enforcer never parses a payload twice for its own purposes** — framing + conformance delegate to the
+  `AvroSchemaParser` artifact (in `manipulation-format-avro-generic`) and the JSON compiler's `JsonSchemaParser`
+  artifact (in `manipulation-format-json-jackson2`) — the same parsers a payload-scope step uses, so plugins and codecs
   share one rulebook.
 
 ## Using it

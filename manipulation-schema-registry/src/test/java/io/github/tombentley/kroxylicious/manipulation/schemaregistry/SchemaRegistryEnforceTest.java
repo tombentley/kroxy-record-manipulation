@@ -170,7 +170,7 @@ class SchemaRegistryEnforceTest {
                 input0(null, TestSupport.framed(50, TestSupport.avroNullItems(2_000_000L))));
 
         Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
-        Assertions.assertThat(failure.getMessage()).contains("array/map elements");
+        Assertions.assertThat(failure.getMessage()).contains("decode").contains("payload failed to decode");
     }
 
     @Test

@@ -6,12 +6,13 @@
 
 package io.github.tombentley.kroxylicious.manipulation.format.avro.generic;
 
-import org.apache.avro.Schema;
 import org.apache.avro.SchemaParseException;
 import org.junit.jupiter.api.Test;
 
+import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.ContentId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -31,9 +32,16 @@ class AvroSchemaCompilerTest {
     }
 
     @Test
-    void parsesAndExposesTheSchema() {
+    void compilesToAPayloadParserArtifact() {
         Object artifact = new AvroSchemaCompiler().compile(new ContentId(11), AVRO_WIDGET);
-        assertThat(artifact).isInstanceOf(Schema.class);
+        assertThat(artifact).isInstanceOf(PayloadParser.class);
+        assertThat(artifact).isInstanceOf(AvroSchemaParser.class);
+    }
+
+    @Test
+    void declaresTheFormatLimitKeysItsArtifactHonours() {
+        assertThat(new AvroSchemaCompiler().formatLimitKeys())
+                .containsExactlyInAnyOrder("avro.maxDeclaredItems", "avro.preFlightWalk");
     }
 
     @Test
@@ -77,14 +85,46 @@ class AvroSchemaCompilerTest {
     }
 
     @Test
+    void preFlightWalkDefaultsOnWhenAbsentOrExplicitlyTrue() {
+        assertThat(new AvroSchemaCompilerConfig(null).effectivePreFlightWalk()).isTrue();
+        assertThat(new AvroSchemaCompilerConfig(Boolean.TRUE).effectivePreFlightWalk()).isTrue();
+        assertThat(new AvroSchemaCompilerConfig(Boolean.FALSE).effectivePreFlightWalk()).isFalse();
+    }
+
+    @Test
     void twoPhaseContractRoundTrips() {
         AvroSchemaCompiler compiler = new AvroSchemaCompiler();
-        io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization wiring = compiler.initialize(new AvroSchemaCompilerConfig());
+        CompilerInitialization wiring = compiler.initialize(new AvroSchemaCompilerConfig(null));
         assertThat(compiler.create(wiring)).isInstanceOf(AvroSchemaCompiler.class);
-        assertThat(compiler.initialize(new AvroSchemaCompilerConfig())).isEqualTo(wiring);
         assertThatThrownBy(() -> compiler.initialize("nope"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> compiler.create(null))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void wiringsAreValueEqualAndDistinguishTheWalkChoice() {
+        AvroSchemaCompiler compiler = new AvroSchemaCompiler();
+
+        CompilerInitialization absent = compiler.initialize(new AvroSchemaCompilerConfig(null));
+        CompilerInitialization defaulted = compiler.initialize(new AvroSchemaCompilerConfig(Boolean.TRUE));
+        CompilerInitialization explicit = compiler.initialize(new AvroSchemaCompilerConfig(Boolean.FALSE));
+
+        // absent and explicitly-true bind the same effective (default-on) wiring
+        assertThat(absent).isEqualTo(defaulted);
+        assertThat(absent.hashCode()).isEqualTo(defaulted.hashCode());
+        // an explicit off is a different wiring
+        assertThat(absent).isNotEqualTo(explicit);
+        // both round-trip through create without complaint
+        assertThat(compiler.create(absent)).isInstanceOf(AvroSchemaCompiler.class);
+        assertThat(compiler.create(explicit)).isInstanceOf(AvroSchemaCompiler.class);
+    }
+
+    @Test
+    void unboundWiringsProduceEqualTokensAcrossJVMs() {
+        // value equality is the contract a later wiring memoisation will key on (ADR 0021)
+        AvroSchemaCompiler compiler = new AvroSchemaCompiler();
+        assertThat(compiler.initialize(new AvroSchemaCompilerConfig(Boolean.FALSE)))
+                .isEqualTo(compiler.initialize(new AvroSchemaCompilerConfig(Boolean.FALSE)));
     }
 }

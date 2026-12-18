@@ -7,6 +7,7 @@
 package io.github.tombentley.kroxylicious.manipulation.format.avro.generic;
 
 import java.util.Objects;
+import java.util.Set;
 
 import org.apache.avro.AvroRuntimeException;
 import org.apache.avro.Schema;
@@ -21,14 +22,17 @@ import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.Reg
 
 /**
  * The built-in compiler for {@code AVRO}: parses the schema document with Avro's {@code Schema.Parser}
- * (a new parser per call — Avro schemas are not thread-safe to parse through a shared parser). The artifact
- * is an {@link Schema org.apache.avro.Schema}, effectively immutable once parsed and safe to share.
+ * (a new parser per call — Avro schemas are not thread-safe to parse through a shared parser) and produces a
+ * {@link AvroSchemaParser} — one object owning the strict pre-flight walk and the materialising read — which
+ * the pipeline consumes as a {@code PayloadParser<Object>} head of a payload-scope step. The raw type
+ * ({@code AVRO}) and the tree token ({@code avro-generic}) identify the flavor across releases.
  *
- * <p>Transitional: this is the legacy compiler, relocated when the framing module dropped Avro. The Avro
- * format plan recasts it — its artifact becomes a {@code PayloadParser<Object>} bound to the strict
- * allocation-free pre-flight walk (item budget, max nesting depth) rather than a raw {@code Schema}. The
- * compilation contract, the {@code AVRO} raw type and the {@code avro-generic} tree token are stable across
- * that recast; nothing else here is.</p>
+ * <p>The artifact is effectively immutable and safe to share across threads. Compilation happens at fetch
+ * time, never at record time; failure messages carry the schema's id description only, never the schema text.
+ * The artifact is wiring-neutral: one shared, compiled artifact honours whatever the parse call carries — no
+ * configuration reaches it except through {@code ParseOptions.formatLimits} (the format-extraction plan,
+ * §4.5/§4.7; the step consumes this wiring and translates {@code preFlightWalk} to
+ * {@code formatLimits["avro.preFlightWalk"]} at configure time).</p>
  */
 @Plugin(configType = AvroSchemaCompilerConfig.class)
 public final class AvroSchemaCompiler implements SchemaCompiler {
@@ -50,10 +54,15 @@ public final class AvroSchemaCompiler implements SchemaCompiler {
     }
 
     @Override
+    public Set<String> formatLimitKeys() {
+        return Set.of("avro.maxDeclaredItems", "avro.preFlightWalk");
+    }
+
+    @Override
     public Object compile(SchemaId key, String schemaText) {
         Objects.requireNonNull(schemaText, "schemaText must not be null");
         try {
-            return new Schema.Parser().parse(schemaText);
+            return new AvroSchemaParser(new Schema.Parser().parse(schemaText));
         }
         catch (AvroRuntimeException e) {
             // not just SchemaParseException: bad field defaults, dangling references (Confluent's normal
@@ -66,11 +75,11 @@ public final class AvroSchemaCompiler implements SchemaCompiler {
 
     @Override
     public CompilerInitialization initialize(Object boundConfig) {
-        if (!(boundConfig instanceof AvroSchemaCompilerConfig)) {
+        if (!(boundConfig instanceof AvroSchemaCompilerConfig config)) {
             throw new IllegalArgumentException(
                     "AvroSchemaCompiler expects an AvroSchemaCompilerConfig, got: " + boundConfig);
         }
-        return new AvroWiring();
+        return new AvroWiring(config.effectivePreFlightWalk());
     }
 
     @Override
@@ -78,8 +87,11 @@ public final class AvroSchemaCompiler implements SchemaCompiler {
         if (!(initialization instanceof AvroWiring)) {
             throw new IllegalArgumentException("foreign wiring token: " + initialization);
         }
+        // the wiring's value-equal identity distinguishes bound walk choices; the compiling instance itself
+        // is stateless — artifacts are wiring-neutral and the knob rides ParseOptions.formatLimits,
+        // translated by the consuming step at configure time, never read here at record time
         return new AvroSchemaCompiler();
     }
 
-    private record AvroWiring() implements CompilerInitialization {}
+    private record AvroWiring(boolean preFlightWalk) implements CompilerInitialization {}
 }
