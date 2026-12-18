@@ -79,11 +79,19 @@ class SchemaRegistryValidateBindingTest {
                 service: registry
                 avroMaxDecodedItems: 42
                 treeType: AVRO-Generic
+                compilerDefaults:
+                  - plugin: AvroSchemaCompiler
+                    config: { preFlightWalk: false }
                 """));
         assertThat(config.service()).isEqualTo("registry");
         assertThat(config.avroMaxDecodedItems()).isEqualTo(42);
         // the token is normalised at binding time
         assertThat(config.treeType()).isEqualTo("avro-generic");
+        assertThat(config.compilerDefaults()).hasSize(1);
+        SchemaRegistryClientFactory.CompilerDefault wiring = config.compilerDefaults().get(0);
+        assertThat(wiring.plugin()).isEqualTo("AvroSchemaCompiler");
+        // the proxy's parser bound the block against the plugin's typed configuration at parse time
+        assertThat(wiring.config()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompilerConfig.class);
     }
 
     @Test
@@ -124,6 +132,62 @@ class SchemaRegistryValidateBindingTest {
     @Test
     void theRetiredOnAbsentMemberKeyFailsAtStartup() {
         assertBindingFails(stepYaml("service: registry\nonAbsentMember: fail"), "onAbsentMember");
+    }
+
+    @Test
+    void bindsStepCompilerDefaults() throws IOException {
+        SchemaRegistryValidate.Config config = stepConfig(stepYaml("""
+                service: registry
+                compilerDefaults:
+                  - plugin: AvroSchemaCompiler
+                    config: {}
+                """));
+        assertThat(config.compilerDefaults()).hasSize(1);
+        assertThat(config.compilerDefaults().get(0).plugin()).isEqualTo("AvroSchemaCompiler");
+    }
+
+    @Test
+    void absentCompilerDefaultsBindsNull() throws IOException {
+        SchemaRegistryValidate.Config config = stepConfig(stepYaml("service: registry"));
+        assertThat(config.compilerDefaults()).isNull();
+    }
+
+    @Test
+    void anUnknownCompilerPluginInStepCompilerDefaultsFailsAtParseTime() {
+        assertBindingFails(stepYaml("""
+                service: registry
+                compilerDefaults:
+                  - plugin: NoSuchCompiler
+                    config: {}
+                """), "NoSuchCompiler");
+    }
+
+    @Test
+    void anUnknownKeyInsideAStepCompilerDefaultsBoundConfigFailsAtParseTime() {
+        assertBindingFails(stepYaml("""
+                service: registry
+                compilerDefaults:
+                  - plugin: AvroSchemaCompiler
+                    config: { bogus: 1 }
+                """), "bogus");
+    }
+
+    @Test
+    void aMissingConfigBlockInStepCompilerDefaultsFailsAtParseTime() {
+        assertBindingFails(stepYaml("""
+                service: registry
+                compilerDefaults:
+                  - plugin: AvroSchemaCompiler
+                """), "config");
+    }
+
+    @Test
+    void aMissingPluginNameInStepCompilerDefaultsFailsAtParseTime() {
+        assertBindingFails(stepYaml("""
+                service: registry
+                compilerDefaults:
+                  - config: {}
+                """), "plugin");
     }
 
     @Test

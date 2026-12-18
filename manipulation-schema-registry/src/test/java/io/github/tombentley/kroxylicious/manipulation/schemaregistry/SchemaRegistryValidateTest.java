@@ -56,11 +56,11 @@ class SchemaRegistryValidateTest {
     }
 
     private static SchemaRegistryValidate.Config configService(String service, Integer avroMaxDecodedItems) {
-        return new SchemaRegistryValidate.Config(service, avroMaxDecodedItems, null);
+        return new SchemaRegistryValidate.Config(service, avroMaxDecodedItems, null, null);
     }
 
     private static SchemaRegistryValidate.Config configService(String service, Integer avroMaxDecodedItems, String treeType) {
-        return new SchemaRegistryValidate.Config(service, avroMaxDecodedItems, treeType);
+        return new SchemaRegistryValidate.Config(service, avroMaxDecodedItems, treeType, null);
     }
 
     private PayloadTransform configure(SchemaRegistryValidate.Config config) {
@@ -272,14 +272,14 @@ class SchemaRegistryValidateTest {
 
     @Test
     void negativeAvroMaxDecodedItemsFailsAtConstruction() {
-        Assertions.assertThatThrownBy(() -> new SchemaRegistryValidate.Config("registry", -1, null))
+        Assertions.assertThatThrownBy(() -> new SchemaRegistryValidate.Config("registry", -1, null, null))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("avroMaxDecodedItems");
     }
 
     @Test
     void blankTreeTypeFailsAtConstruction() {
-        Assertions.assertThatThrownBy(() -> new SchemaRegistryValidate.Config("registry", null, "   "))
+        Assertions.assertThatThrownBy(() -> new SchemaRegistryValidate.Config("registry", null, "   ", null))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("treeType");
     }

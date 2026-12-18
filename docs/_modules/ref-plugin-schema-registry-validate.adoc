@@ -44,6 +44,9 @@ manipulations:
                 service: registry              # required; name of the named service above
                 avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
                 treeType: avro-generic         # optional; pin the flavor (see below)
+                # compilerDefaults:            # optional; per-step compiler wirings (see below)
+                #   - plugin: AvroSchemaCompiler
+                #     config: { preFlightWalk: false }
 ----
 
 == What is checked
@@ -120,10 +123,31 @@ permanently at record time. The pin is global — it does not fall back per raw 
 
 `avroMaxDecodedItems` becomes `formatLimits["avro.maxDeclaredItems"]` on the parse call.
 Set with no loaded `AVRO` schema compiler declaring the key, configuration fails naming
-the loaded compilers. Filter-wide compiler wirings bound on the registry service
-(`compilerDefaults`) are consumed by this step: a filter-wide `preFlightWalk: false` on
-`AvroSchemaCompiler` turns the pre-flight walk off for scopes that bind nothing
-themselves; an unconfigured compiler runs on its built-in default — the walk is on.
+the loaded compilers. Compiler wirings bound on the registry service (`compilerDefaults`,
+filter-wide) and on this step (a sibling of `service:`, same `{plugin, config}` shape,
+bound the same way at parse time) are consumed by this step: a step entry replaces the
+filter-wide entry for the same compiler _wholesale_ — unrestated fields take the
+built-in defaults, never the filter-wide values (no field merging) — and compilers the
+step does not name keep the filter-wide wiring. A step binding therefore turns the
+pre-flight walk on or off for this pipeline only:
+
+[source,yaml]
+----
+- plugin: SchemaRegistryValidate
+  config:
+    service: registry
+    compilerDefaults:
+      - plugin: AvroSchemaCompiler
+        config: { preFlightWalk: false }   # this step only; the filter-wide entry is replaced wholesale
+----
+
+Each bound wiring is initialised exactly once per scope before first use —
+`initialize(config)` produces the opaque, value-equal wiring token, `create(token)` the
+compiling instance (the enumerated factory instance is never used for work). An unknown
+entry name, two entries resolving to the same compiler, or an unbindable configuration
+fails startup naming the entry and the loaded names. The effective wiring rides the parse
+call as `formatLimits["avro.preFlightWalk"]`; an unconfigured compiler runs on its
+built-in default — the walk is on.
 
 == Caching
 

@@ -80,7 +80,7 @@ class SchemaRegistryValidateGateTest {
         };
         Chain.Step gate = new Chain.Step("FailOnNull", null);
         Chain.Step validator = new Chain.Step("SchemaRegistryValidate",
-                new SchemaRegistryValidate.Config("registry", null, null));
+                new SchemaRegistryValidate.Config("registry", null, null, null));
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
                 new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, validator))));

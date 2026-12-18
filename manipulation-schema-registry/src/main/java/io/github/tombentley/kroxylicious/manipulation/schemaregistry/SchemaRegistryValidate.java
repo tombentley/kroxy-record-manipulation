@@ -110,6 +110,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  *         service: registry             # required; name of the named service (SchemaRegistryClientFactory) to check against
  *         avroMaxDecodedItems: 1000000  # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
  *         treeType: avro-generic        # optional; the flavor to validate against (see below)
+ *         compilerDefaults:              # optional; per-step compiler wirings — replaces the filter-wide entry
+ *           - plugin: AvroSchemaCompiler  #   for the same compiler, wholesale; same shape as the service's
+ *             config: { preFlightWalk: false }
  * }</pre>
  *
  * <p>{@code treeType} selects the flavor the member is validated against, by tree-type token (matched
@@ -122,10 +125,21 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  *
  * <p>{@code avroMaxDecodedItems} becomes {@code formatLimits["avro.maxDeclaredItems"]} on the parse call. Set
  * explicitly with no loaded {@code AVRO} schema compiler declaring the key, configuration fails naming the loaded
- * compilers. The filter-wide compiler wirings bound on the registry service ({@code compilerDefaults}) are consumed
- * by this step: a filter-wide {@code preFlightWalk: false} on {@code AvroSchemaCompiler} turns the pre-flight walk
- * off for scopes that bind nothing themselves (it becomes {@code formatLimits["avro.preFlightWalk"]}); an
- * unconfigured compiler runs on its built-in default — the walk is on.</p>
+ * compilers. The compiler wirings bound on the registry service ({@code compilerDefaults}, filter-wide) and on
+ * this step ({@code compilerDefaults}, a sibling of {@code service:}, same {@code {plugin, config}} shape,
+ * bound the same way at parse time) are consumed by this step: the <em>effective</em> wiring for the built-in
+ * Avro compiler is the step's entry when the step binds one, else the filter-wide entry, else the built-in
+ * default — a step entry replaces the filter-wide entry for the same compiler <strong>wholesale</strong>:
+ * unrestated fields take the built-in defaults, never the filter-wide values (no field merging). Unnamed
+ * compilers keep the filter-wide wiring; other compilers' filter-wide wirings are untouched. Each step-bound
+ * wiring is initialised exactly once per step scope before first use — {@code initialize(config)} produces
+ * the opaque, value-equal wiring token, {@code create(token)} the compiling instance (the enumerated factory
+ * instance is never used for work); two scopes binding identical configs produce equal wiring tokens. An
+ * unknown entry name, two entries resolving to the same compiler, or an entry whose configuration cannot be
+ * bound fails startup naming the entry and the loaded names. The filter-wide {@code preFlightWalk: false} on
+ * {@code AvroSchemaCompiler} turns the pre-flight walk off for scopes that bind nothing themselves (it becomes
+ * {@code formatLimits["avro.preFlightWalk"]}); an unconfigured compiler runs on its built-in default — the
+ * walk is on.</p>
  *
  * <p>The configured transform is thread-safe.</p>
  */
@@ -142,10 +156,22 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
      * @param treeType optional tree-type token pinning the flavor members are validated against (matched
      *        case-insensitively, e.g. {@code avro-generic}, {@code jackson2}); see the class javadoc for the
      *        selection rules and failure modes
+     * @param compilerDefaults optional per-step compiler wirings — a sibling of {@code service:}, the same
+     *        {@code {plugin, config}} shape as the service's filter-wide {@code compilerDefaults} (the
+     *        {@code plugin} member names the {@code SchemaCompiler} implementation; {@code config} is bound
+     *        strictly against that plugin's {@code @Plugin(configType = …)} at configuration-parse time, so an
+     *        unknown implementation name, an unknown key in the block or a missing {@code config} fails the
+     *        configuration parse before this step is created). A step entry replaces the filter-wide entry for
+     *        the same compiler <em>wholesale</em> — unrestated fields take the built-in defaults, never the
+     *        filter-wide values (no field merging). Compilers the step does not name keep the filter-wide
+     *        wiring (or the built-in default). Each bound wiring is initialised exactly once per step scope
+     *        before first use — {@code initialize(config)} then {@code create(token)}; see the class
+     *        javadoc for the resolution rules
      */
     public record Config(@JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String service,
                          @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Integer avroMaxDecodedItems,
-                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String treeType) {
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String treeType,
+                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable List<SchemaRegistryClientFactory.CompilerDefault> compilerDefaults) {
 
         /** Normalises and validates the members at binding time. */
         public Config {
@@ -160,6 +186,12 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
                             "treeType must not be blank; name a loaded flavor, e.g. treeType: avro-generic");
                 }
             }
+            if (compilerDefaults != null) {
+                for (SchemaRegistryClientFactory.CompilerDefault entry : compilerDefaults) {
+                    Objects.requireNonNull(entry, "compilerDefaults must not contain null entries");
+                }
+            }
+            compilerDefaults = compilerDefaults == null ? null : List.copyOf(compilerDefaults);
         }
     }
 
@@ -202,7 +234,10 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
         }
 
         List<SchemaCompiler> loaded = client.compilers().all();
-        ParseOptions parseOptions = parseOptions(config, loaded, client);
+        // the step's own compilerDefaults block replaces the filter-wide entry for the same compiler
+        // wholesale; validate and initialise each bound wiring exactly once, before first use
+        Map<Class<?>, SchemaRegistryClientFactory.CompilerDefault> stepBound = resolveStepWirings(config.compilerDefaults(), loaded);
+        ParseOptions parseOptions = parseOptions(config, loaded, client, stepBound);
         TreeType pinnedToken = selectTreeType(config.treeType(), loaded);
         return new ValidateTransform(client, parseOptions, pinnedToken);
     }
@@ -215,7 +250,69 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
         return service.trim();
     }
 
-    private static ParseOptions parseOptions(Config config, List<SchemaCompiler> loaded, SchemaRegistryClient client) {
+    /**
+     * Resolves the step's {@code compilerDefaults} block against the loaded compilers — an entry naming no
+     * loaded compiler, an entry naming more than one, or two entries resolving to the same compiler fails
+     * configuration naming the entry and the loaded names. Every bound wiring is then initialised exactly once,
+     * in configured order, before the step is used for any record — {@code initialize(config)} then
+     * {@code create(token)}. Returns the bound entries keyed by the loaded compiler's class, for the
+     * effective-wiring lookup on the parse call.
+     */
+    private static Map<Class<?>, SchemaRegistryClientFactory.CompilerDefault> resolveStepWirings(
+                                                                                                 @edu.umd.cs.findbugs.annotations.Nullable List<SchemaRegistryClientFactory.CompilerDefault> stepDefaults,
+                                                                                                 List<SchemaCompiler> loaded) {
+        if (stepDefaults == null) {
+            return Map.of();
+        }
+        Map<Class<?>, SchemaRegistryClientFactory.CompilerDefault> boundByClass = new java.util.LinkedHashMap<>();
+        Map<Class<?>, SchemaCompiler> matchedByClass = new java.util.LinkedHashMap<>();
+        for (SchemaRegistryClientFactory.CompilerDefault entry : stepDefaults) {
+            List<SchemaCompiler> matches = loaded.stream()
+                    .filter(compiler -> matches(compiler.getClass(), entry.plugin()))
+                    .toList();
+            if (matches.isEmpty()) {
+                throw new PluginConfigurationException("compilerDefaults entry '" + entry.plugin()
+                        + "' in the step names no loaded schema compiler; loaded schema compilers: "
+                        + describe(loaded));
+            }
+            if (matches.size() > 1) {
+                throw new PluginConfigurationException("compilerDefaults entry '" + entry.plugin()
+                        + "' in the step names more than one loaded schema compiler: " + describe(matches)
+                        + " — use the fully qualified class name");
+            }
+            SchemaCompiler compiler = matches.get(0);
+            SchemaRegistryClientFactory.CompilerDefault previous = boundByClass.putIfAbsent(compiler.getClass(), entry);
+            if (previous != null) {
+                throw new PluginConfigurationException("compilerDefaults has duplicate entries for schema compiler '"
+                        + entry.plugin() + "' in the step (as '" + previous.plugin() + "' and '" + entry.plugin()
+                        + "'); loaded schema compilers: " + describe(loaded));
+            }
+            matchedByClass.put(compiler.getClass(), compiler);
+        }
+        // initialise each bound wiring exactly once per step scope, in configured order, before first use
+        for (Map.Entry<Class<?>, SchemaRegistryClientFactory.CompilerDefault> bound : boundByClass.entrySet()) {
+            CompilerWirings.wire(matchedByClass.get(bound.getKey()), bound.getValue(), "step");
+        }
+        return boundByClass;
+    }
+
+    /**
+     * An implementation name matches a loaded compiler when it equals the simple or the fully qualified name of
+     * the loaded class, or of any of its superclasses — a filter-wide wiring creates a distinct compiling
+     * instance whose class may extend the enumerated implementation (the runtime's reported name still names
+     * the implementation it replaced).
+     */
+    private static boolean matches(Class<?> loadedClass, String implementationName) {
+        for (Class<?> type = loadedClass; type != null && type != Object.class; type = type.getSuperclass()) {
+            if (type.getSimpleName().equals(implementationName) || type.getName().equals(implementationName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static ParseOptions parseOptions(Config config, List<SchemaCompiler> loaded, SchemaRegistryClient client,
+                                             Map<Class<?>, SchemaRegistryClientFactory.CompilerDefault> stepBound) {
         long avroMaxItems = config.avroMaxDecodedItems() != null
                 ? config.avroMaxDecodedItems().longValue()
                 : DEFAULT_AVRO_MAX_ITEMS;
@@ -234,11 +331,16 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
         }
         Map<String, Long> limits = new java.util.LinkedHashMap<>();
         limits.put(AVRO_MAX_DECLARED_ITEMS_LIMIT, avroMaxItems);
-        // the filter-wide wirings bound on the service ride the parse call for scopes that bind nothing
-        // themselves; the built-in Avro compiler's wiring is the only one this step knows how to translate
-        Object wiring = client.compilerWiring(AvroSchemaCompiler.class.getSimpleName());
-        if (wiring == null) {
-            wiring = client.compilerWiring(AvroSchemaCompiler.class.getName());
+        // the built-in Avro compiler's wiring rides the parse call; the step's own binding, when present,
+        // replaces the filter-wide entry wholesale (unrestated fields take the built-in defaults) — the
+        // built-in Avro compiler is the only wiring this step knows how to translate
+        SchemaRegistryClientFactory.CompilerDefault stepAvro = stepBound.get(AvroSchemaCompiler.class);
+        Object wiring = stepAvro != null ? stepAvro.config() : null;
+        if (stepAvro == null) {
+            wiring = client.compilerWiring(AvroSchemaCompiler.class.getSimpleName());
+            if (wiring == null) {
+                wiring = client.compilerWiring(AvroSchemaCompiler.class.getName());
+            }
         }
         if (wiring instanceof AvroSchemaCompilerConfig avro) {
             limits.put(AVRO_PRE_FLIGHT_WALK_LIMIT, avro.effectivePreFlightWalk() ? 1L : 0L);

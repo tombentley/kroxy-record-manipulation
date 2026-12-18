@@ -23,7 +23,6 @@ import io.kroxylicious.proxy.plugin.PluginImplConfig;
 import io.kroxylicious.proxy.plugin.PluginImplName;
 
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
@@ -238,7 +237,7 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
                 resolved.add(new LoadedCompiler(compiler, null));
                 continue;
             }
-            SchemaCompiler created = wire(compiler, entry);
+            SchemaCompiler created = CompilerWirings.wire(compiler, entry, "filter-wide");
             resolved.add(new LoadedCompiler(created, entry));
             // the wiring is recorded under every name the runtime reported for the bound compiler,
             // so either spelling resolves it for a step
@@ -292,39 +291,6 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
             }
         }
         return entryByClass;
-    }
-
-    @edu.umd.cs.findbugs.annotations.SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null tokens; fail with a legible message
-    private static SchemaCompiler wire(SchemaCompiler compiler, CompilerDefault entry) {
-        final CompilerInitialization token;
-        try {
-            token = compiler.initialize(entry.config());
-        }
-        catch (RuntimeException e) {
-            throw new PluginConfigurationException("compilerDefaults entry '" + entry.plugin()
-                    + "' failed to initialize schema compiler " + SchemaCompilers.describe(compiler)
-                    + ": " + e.getMessage(), e);
-        }
-        if (token == null) {
-            throw new PluginConfigurationException("compilerDefaults entry '" + entry.plugin()
-                    + "' failed to initialize schema compiler " + SchemaCompilers.describe(compiler)
-                    + ": initialize returned a null wiring token");
-        }
-        final SchemaCompiler created;
-        try {
-            created = compiler.create(token);
-        }
-        catch (RuntimeException e) {
-            throw new PluginConfigurationException("compilerDefaults entry '" + entry.plugin()
-                    + "' failed to create the schema compiler " + SchemaCompilers.describe(compiler)
-                    + ": " + e.getMessage(), e);
-        }
-        if (created == null) {
-            throw new PluginConfigurationException("compilerDefaults entry '" + entry.plugin()
-                    + "' failed to create the schema compiler " + SchemaCompilers.describe(compiler)
-                    + ": create returned a null instance");
-        }
-        return created;
     }
 
     private static void rejectSubMillisecondPrecision(Duration duration, String key) {

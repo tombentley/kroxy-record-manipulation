@@ -27,6 +27,8 @@ class RecordingFixtureCompiler implements SchemaCompiler {
 
     final AtomicInteger initializeCalls = new AtomicInteger();
     final AtomicInteger createCalls = new AtomicInteger();
+    /** The tokens passed to {@link #create}, in order — equality across scopes is the value-equal-token contract. */
+    final java.util.List<CompilerInitialization> createTokens = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private final String rawSchemaType;
     private final TreeType treeType;
@@ -85,6 +87,7 @@ class RecordingFixtureCompiler implements SchemaCompiler {
     @Override
     public SchemaCompiler create(CompilerInitialization initialization) {
         createCalls.incrementAndGet();
+        createTokens.add(initialization);
         if (!(initialization instanceof RecordingInitialization)) {
             throw new IllegalArgumentException("foreign wiring token: " + initialization);
         }
