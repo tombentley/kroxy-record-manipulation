@@ -29,7 +29,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
 
-Each module — and the `demo/` and `docs/` directories — carries its own `README.md` covering
+Each module — and the `demo/schema-registry-validate/` and `docs/` directories — carries its own `README.md` covering
 its public API surface, the requirements it owns, and its threat model. Read the module's
 README first.
 

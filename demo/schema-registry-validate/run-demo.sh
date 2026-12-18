@@ -5,12 +5,12 @@
 # Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 #
 
-# One-off demo: kroxylicious SchemaRegistryEnforce rejecting non-conforming records.
+# One-off demo: kroxylicious SchemaRegistryValidate rejecting non-conforming records, tombstones passing.
 # Requires: podman, java 21, mvn, curl, jq. Builds the proxy classpath from the local repo.
 set -euo pipefail
 cd "$(dirname "$0")"
 DEMO_DIR=$PWD
-KAFKA_IMAGE=apache/kafka:latest
+KAFKA_IMAGE=docker.io/apache/kafka:latest
 SR_IMAGE=docker.io/confluentinc/cp-schema-registry:latest
 
 log() { printf '\n=== %s\n' "$*"; }
@@ -38,7 +38,7 @@ for i in $(seq 1 90); do
 done
 curl -sf http://localhost:8081/subjects >/dev/null
 
-log "registering Avro and JSON schemas under subject orders-value"
+log "registering Avro and JSON schemas (subjects orders-avro-value / orders-json-value)"
 AVRO_ID=$(curl -sf -X POST http://localhost:8081/subjects/orders-avro-value/versions \
     -H 'Content-Type: application/vnd.schemaregistry.v1+json' \
     -d "$(jq -Rs '{schemaType:"AVRO", schema: .}' order.avsc)" | jq .id)
@@ -47,7 +47,7 @@ JSON_ID=$(curl -sf -X POST http://localhost:8081/subjects/orders-json-value/vers
     -d "$(jq -Rs '{schemaType:"JSON", schema: .}' order.schema.json)" | jq .id)
 echo "AVRO schema id (subject orders-avro-value): $AVRO_ID"
 echo "JSON schema id (subject orders-json-value): $JSON_ID"
-echo "note: enforcement is by schema id, not subject; subjects are just for realism"
+echo "note: validation is by schema id, not subject; subjects are just for realism"
 
 log "building proxy classpath"
 mvn -q -B -f pom.xml dependency:build-classpath -Dmdep.outputFile=cp.txt

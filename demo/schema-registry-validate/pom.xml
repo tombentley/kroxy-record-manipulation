@@ -12,7 +12,7 @@
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-  <artifactId>demo-schema-registry-enforce</artifactId>
+  <artifactId>demo-schema-registry-validate</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
 
@@ -35,6 +35,26 @@
     <dependency>
       <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
       <artifactId>manipulation-schema-registry</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+    <!-- The built-in compilers are discovered by the proxy runtime through its plugin registry, so the
+         format jars must be on the proxy classpath (co-installed with the filter, not shaded).
+         Without them no compiler is loaded for AVRO/JSON and every framed member fails permanently. -->
+    <dependency>
+      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+      <artifactId>manipulation-format-avro-generic</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+      <artifactId>manipulation-format-json-jackson2</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+    <!-- The presence gates (FailOnNull, RemoveMemberOnNull, SynthesizeIfNull) and Chain — needed only for
+         the fail-closed form documented in README.md (Chain[FailOnNull, SchemaRegistryValidate, …]). -->
+    <dependency>
+      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+      <artifactId>manipulation-plugins</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
     <dependency>
