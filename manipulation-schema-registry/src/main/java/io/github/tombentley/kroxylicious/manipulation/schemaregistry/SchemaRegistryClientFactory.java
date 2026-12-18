@@ -18,6 +18,7 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
 
 /**
  * Named service factory for the schema registry client shared by the enforcement plugin's instances.
@@ -77,8 +78,16 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
                          @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Integer maxCacheEntries,
                          @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Duration negativeCacheTtl) {}
 
+    /**
+     * Creates the shared client. The initialization context is unused at present; it is carried by the SPI
+     * contract and will be used when schema-compiler plugin discovery lands.
+     *
+     * @param config the service's configuration
+     * @param context the initialization context for this call; valid only for the duration of this call
+     * @return the shared client, closed by the filter at shutdown
+     */
     @Override
-    public SchemaRegistryClient create(Config config) {
+    public SchemaRegistryClient create(Config config, ServiceInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         URI uri = parseUrl(config.url());
         if (config.basicAuthUserInfo() != null && config.basicAuthUserInfo().isBlank()) {

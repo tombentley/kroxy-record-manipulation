@@ -13,11 +13,11 @@ package io.github.tombentley.kroxylicious.manipulation.spi.service;
  * referred to by plugins through the initialization context.
  *
  * <p>Implementations are plugins: they are annotated with {@code @Plugin} naming the
- * {@link #create(Object) create} config's type, and discovered through the plugin framework's service
- * loading.</p>
+ * {@link #create(Object, ServiceInitializationContext) create} config's type, and discovered through the
+ * plugin framework's service loading.</p>
  *
- * @param <C> the type of configuration consumed by {@link #create(Object) create}, declared by the
- *            implementation's {@code @Plugin} annotation
+ * @param <C> the type of configuration consumed by {@link #create(Object, ServiceInitializationContext) create},
+ *            declared by the implementation's {@code @Plugin} annotation
  * @param <S> the type of service created
  */
 public interface ServiceFactory<C, S extends AutoCloseable> {
@@ -27,7 +27,9 @@ public interface ServiceFactory<C, S extends AutoCloseable> {
      * fails startup rather than running misconfigured.
      *
      * @param config the service's configuration; plugin-specific
+     * @param context the initialization context — valid only for the duration of this call, on the startup
+     *        thread; must not be retained
      * @return the service instance, closed by the filter at shutdown
      */
-    S create(C config);
+    S create(C config, ServiceInitializationContext context);
 }

@@ -11,7 +11,9 @@ record member (key, value or header) targeted by its step. Both return sealed ou
 the same way: throw `PermanentTransformException` or `TemporaryTransformException` to categorise a failure;
 anything else is treated as permanent; attribution and wrapping detail is unspecified. Named services (shared,
 filter-scoped resources such as a registry client) are created through
-`ServiceFactory` and handed to plugins through the initialization context.
+`ServiceFactory` and handed to plugins through the initialization context. A service's `create` receives a
+`ServiceInitializationContext` (valid only for that call, on the startup thread — do not retain it) exposing the
+runtime's plugin registry; unknown names fail with an unchecked exception of unspecified type.
 
 Javadoc is the contract. Consult the javadocs for the full contract (lifecycle, threading, failure
 categorisation, validity windows, the zero-marshalling rule).
@@ -25,7 +27,7 @@ categorisation, validity windows, the zero-marshalling rule).
 | `...spi.record` | `RecordTransformService` → `RecordTransform`; `StepInput`, `StepOutcome` (sealed: `StepEdit`), `StepFailure` (the fold-manufactured failure report, not an outcome), `RecordInitializationContext` |
 | `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload`, `PayloadContext`, `PayloadCodec`, `CodecTag`, `PayloadInitializationContext` |
 | `...spi.error` | `TransformException` (sealed) and its `PermanentTransformException` / `TemporaryTransformException` cases — the categorisation channel |
-| `...spi.service` | `ServiceFactory` — the named-service contract |
+| `...spi.service` | `ServiceFactory` — the named-service contract; `ServiceInitializationContext` — what `create` receives (the runtime's plugin registry: `pluginInstance` / `pluginImplementationNames`) |
 
 See [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) for the policy and the `api-compat`
 japicmp gate.
@@ -42,7 +44,7 @@ kit third-party codec developers run to prove their codec.
 | FR-SPI-03 | `Payload` reuses a carried tree iff codec class `==`, `schemaKey` equal, tree type matches; else encode once and re-parse; writes encode lazily, at most once. | `Payload#as`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | FR-SPI-04 | `PayloadContext` exposes topic, partition (boxed), subject and accumulated headers in a managed pipeline; null/empty out-of-band (`PayloadContext.simple()`). | `PayloadContext`; `nestedStepSeesHeadersAsFoldedAsOfItsPositionInThePipeline` |
 | FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`. | `spi.error` |
-| FR-SPI-06 | Initialization contexts offer `pluginInstance` and `serviceClient`. | `RecordInitializationContext`, `PayloadInitializationContext` |
+| FR-SPI-06 | Initialization contexts offer `pluginInstance` and `serviceClient`; the service creation context offers `pluginInstance` and `pluginImplementationNames` instead — a service is not a step, so no `serviceClient`. | `RecordInitializationContext`, `PayloadInitializationContext`, `ServiceInitializationContext` |
 | FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-sdk` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` |
 | NFR-COMPAT-01 | Additive-only evolution within a major from the freezing release; japicmp gate breaks the build otherwise, 0.x included.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
 | NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. **Disabled in CI until the freezing release is tagged and published.**[^gate] | `.github/workflows/ci.yml` |
@@ -73,6 +75,10 @@ handed, and any data sourced from them.
 
 **Not a boundary:** plugins can do anything to the records they are handed (that is their purpose). The SPI's job
 is to keep the *engine's* invariants (offsets, producer state) unrepresentable in a plugin's edit surface.
+**Not a new boundary either:** a service could already load any class on its classpath; the `ServiceInitializationContext`
+only exposes plugins the runtime has already discovered, and configuration bound for enumerated plugins is Proxy
+User input parsed by the same trusted proxy parser as the rest of the filter config — a bad binding fails
+startup, never a record path.
 
 ## Architecture and decisions
 
@@ -106,7 +112,11 @@ is to keep the *engine's* invariants (offsets, producer state) unrepresentable i
 - **Error model in its own package** so neither scope imports the other to name a failure type; both and the
   machinery agree on the categorisation channel. `HeaderView` (records module) likewise keeps headers kroxylicious-free.
 - **Named services separate from both scopes** (`ServiceFactory`): resources with filter lifetime, created on the
-  startup thread before steps configure, closed after steps close, in reverse creation order.
+  startup thread before steps configure, closed after steps close, in reverse creation order. `create` receives a
+  `ServiceInitializationContext` delegating to the runtime's plugin registry (`pluginInstance` /
+  `pluginImplementationNames`), so a service that enumerates plugins by type — rather than being named in the
+  Proxy User's own YAML — reaches the registry through the runtime and never runs its own `ServiceLoader`;
+  the registry binds nothing, so an enumerated plugin's configuration always flows from a YAML declaring site.
 
 ## Using it
 
