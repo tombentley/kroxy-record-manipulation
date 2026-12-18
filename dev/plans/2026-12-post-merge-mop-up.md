@@ -147,9 +147,9 @@ Docs:
 | #28 | `StepOutcome` cannot carry an edit alongside a pending failure (needs-decision) |
 | #29 | Record steps fail open by default (needs-decision) |
 
-#25, #28 and #29 question ADR 0004's absorption model. Decide them before the freezing release —
-ideally before the presence plan's `ApplyTo` rewrite lands (its blast radius), at the latest before
-0.1.0 if they change `StepOutcome`.
+#25, #28 and #29 question ADR 0004's absorption model. **Decided** by
+`dev/plans/2026-12-skip-on-failure.md` (owner sign-off granted 2026-12-18, both gates); its steps
+1–5 land before the presence plan's `ApplyTo` rewrite. #6 closes within it (step 2).
 
 PR #31 was re-pointed at the ADRs (the `2026-12-spi-redesign.md` citation is gone). The plan set
 has since been substantially reworked on `plan-format-modules`; the branch is the record. #16 is

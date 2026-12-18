@@ -1,6 +1,6 @@
 # Plan — Skip-on-failure: exceptional failure channel, per-block absorption (#28, #29, #25)
 
-**Status:** proposed; nothing implemented. Design decided in the 2026-12-18 session (see **Decisions**, §8); implementation requires owner sign-off and triage with Rob (per #25/#28/#29). Depends on nothing; **blocks `dev/plans/2026-12-payload-member-presence.md` step 3** (its `ApplyTo` rewrite lands on the same contract) and the SPI freeze (#12). Behaviour change in step 4 is flagged for owner sign-off there.
+**Status:** proposed; nothing implemented. Design decided in the 2026-12-18 session (see **Decisions**, §8). **Owner sign-off granted 2026-12-18** (both gates: the step-1 precondition and the step-4 behaviour change). Depends on nothing; **blocks `dev/plans/2026-12-payload-member-presence.md` step 3** (its `ApplyTo` rewrite lands on the same contract) and the SPI freeze (#12).
 
 **Why now:** ADR 0004's either/or `StepOutcome` fails open at the step boundary (#29), cannot carry an edit beside a pending failure (#28), and one terminal policy per flat multi-manipulation pipeline leaks other manipulations' redactions (#25). All three are needs-decision issues, decided here. Doing this before the presence plan's `ApplyTo` rewrite keeps that rewrite small.
 
@@ -107,7 +107,7 @@ Fail-closed by construction; nothing here widens input surfaces, and the untrust
 1. `feat!(spi,filter,plugins,test-plugins,schema-registry): skip-on-failure contract` — §1.1–1.3. SPI seal (`StepOutcome permits StepEdit`), `recover` default, `RecordFold` two-channel with **flat pipeline** (blocks arrive in step 4), drop short-circuit, `package-info`, spi-compat note. In-tree call sites migrated **in the same step** — sealing `StepOutcome` and deleting `pending()` breaks every pass-through arm (`OnError`, `ApplyTo`, `InjectHeader`, `SchemaRegistryEnforce`, `LatencyPlugin`, `RecordingPlugin`, `ScriptedFailurePlugin`), so their deletion/reshape (`OnError` becomes a `recover`-override absorber) lands with the contract, not after. ITs green except the deliberate drop expectation change, called out in the commit.
 2. `feat(filter,plugins): absorption reporting` — `FailureReporter.absorbed` re-shaped to `ByStep | ByPolicy` (§1.7); metric + log per absorption with bounded label vocabulary; #6 closed. Small, isolated from the contract PR.
 3. `refactor!(spi,filter): StageInput→StepInput; TransformInitializationContext→RecordInitializationContext` — mechanical, separate PR for reviewability; grep gate proves zero residue.
-4. `feat(filter): manipulation-as-block` — §1.4. `RecordFold` block ranges, per-block catch from the matching manipulation's `onError:`, `FailureReporter.ByPolicy`; multi-manipulation ITs (A fails passthrough; B's mask lands on the raw record); docs `onError` rewrite. **Behaviour change — owner sign-off at this step.**
+4. `feat(filter): manipulation-as-block` — §1.4. `RecordFold` block ranges, per-block catch from the matching manipulation's `onError:`, `FailureReporter.ByPolicy`; multi-manipulation ITs (A fails passthrough; B's mask lands on the raw record); docs `onError` rewrite. **Behaviour change — owner sign-off granted 2026-12-18.**
 5. `docs: ADR 0020 + guides + release notes` — new ADR (below); guides and `spi-compatibility.adoc` final; presence plan gains its cross-reference note (implementation-time PR, not this one).
 
 ## 5. Acceptance criteria (each a test)
@@ -154,7 +154,7 @@ Fail-closed by construction; nothing here widens input surfaces, and the untrust
 10. **Exceptions out of `recover` do not displace the standing first-origin failure**; they are logged and metered only.
 11. **`FailureReporter` reports the absorber** (absorbing step vs terminal policy); #6 closes in step 2.
 12. Sequencing: **before presence step 3**; this plan first (per-PR), then presence plan rebases onto the new contract. ADRs: new ADR supersedes ADR 0004's "every step always executes", "a step returning StepEdit absorbs" and adjusts the terminal-policy table wording; **ADR 0004 is not rewritten** (append-only); release notes entry added to #12's body.
-13. Rob triage of this design is a **precondition** of step 1, not of writing this plan.
+13. Rob triage of this design is a **precondition** of step 1, not of writing this plan. **Owner sign-off granted 2026-12-18**, discharging both gates (step 1 precondition; step 4 behaviour change).
 
 ## 9. See also
 
