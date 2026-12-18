@@ -34,6 +34,8 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
@@ -64,7 +66,11 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
  *       does not absorb failures. A nested step that fails signals permanent vs
  *       temporary by throwing {@link PermanentTransformException} / {@link TemporaryTransformException} (or any
  *       subclass): the categorisation is preserved, wrapped for attribution (plugin and member named, the
- *       original as cause). Any other exception type is permanent.</li>
+ *       original as cause). Any other exception type is permanent. A nested step that completes with
+ *       {@link Result.Problems} fails the member permanently, attributed the same way (plugin and member named,
+ *       the problems as the message). A nested step may also complete with {@link Result.Clear} — "ensure the
+ *       targeted member is absent" — which is not an error: this step maps it kind-aware
+ *       ({@code clearKey()} / {@code clearValue()} / {@code HeaderEdits.removeAll(name)}).</li>
  *   <li><b>Record context.</b> The nested step sees the topic, partition index and client subject of the record
  *       it is working on, and the headers as accumulated as of this step — never the raw wire headers. They are
  *       built fresh for each invocation ({@code PayloadContext.topic()/partition()/subject()/headers()}).</li>
@@ -226,15 +232,29 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                 return onAbsentMemberOutcome(what, kind);
             }
             Payload in = Payload.ofBytes(member);
-            return viaCall(in, what, payloadContext).thenApply(out -> {
-                if (out == in) {
-                    return new StepEdit(RecordEdit.keep());
+            return viaCall(in, what, payloadContext).thenApply(result -> {
+                switch (result) {
+                    case Result.Clear<Payload> clear -> {
+                        // "ensure the targeted member is absent": tombstone the member; not an error
+                        return clearEdit(key);
+                    }
+                    case Result.Value<Payload> value -> {
+                        Payload out = value.root();
+                        if (out == in) {
+                            return new StepEdit(RecordEdit.keep());
+                        }
+                        if (out instanceof Payload.Null) {
+                            // the stage voted the member ends absent
+                            return clearEdit(key);
+                        }
+                        ByteBuffer bytes = ByteBuffer.wrap(toByteArray(out.bytes()));
+                        RecordEdit edit = key
+                                ? RecordEdit.builder().key(bytes).build()
+                                : RecordEdit.builder().value(bytes).build();
+                        return new StepEdit(edit);
+                    }
+                    case Result.Problems<Payload> problems -> throw problemsFailure(problems, what); // unreachable: viaCall maps Problems to a permanent failure
                 }
-                ByteBuffer bytes = ByteBuffer.wrap(toByteArray(out.bytes()));
-                RecordEdit edit = key
-                        ? RecordEdit.builder().key(bytes).build()
-                        : RecordEdit.builder().value(bytes).build();
-                return new StepEdit(edit);
             });
         }
 
@@ -267,7 +287,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                 return onAbsentMemberOutcome(what, MemberKind.HEADER);
             }
             List<Payload> inputs = new ArrayList<>(targets.size());
-            List<CompletionStage<Payload>> calls = new ArrayList<>(targets.size());
+            List<CompletionStage<Result<Payload>>> calls = new ArrayList<>(targets.size());
             for (int index : targets) {
                 // header values are non-null here (null-valued occurrences were filtered out)
                 Payload payload = Payload.ofBytes(headers.get(index).value());
@@ -276,17 +296,41 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             }
             return CompletableFuture.allOf(calls.toArray(new CompletableFuture[0])).thenApply(ignored -> {
                 List<HeaderView> resultHeaders = new ArrayList<>(headers);
+                List<Integer> drop = new ArrayList<>(); // indices into targets whose occurrence ends absent
                 boolean changed = false;
+                boolean clearAll = false;
                 for (int t = 0; t < targets.size(); t++) {
-                    Payload out = calls.get(t).toCompletableFuture().join();
-                    if (out != inputs.get(t)) {
-                        changed = true;
-                        ByteBuffer replacement = ByteBuffer.wrap(toByteArray(out.bytes())).asReadOnlyBuffer();
-                        resultHeaders.set(targets.get(t), new HeaderView(name, replacement));
+                    Result<Payload> outcome = calls.get(t).toCompletableFuture().join();
+                    switch (outcome) {
+                        case Result.Clear<Payload> clear -> clearAll = true;
+                        case Result.Problems<Payload> problems -> throw problemsFailure(problems, what); // unreachable: viaCall maps Problems to a permanent failure
+                        case Result.Value<Payload> value -> {
+                            Payload out = value.root();
+                            if (out == inputs.get(t)) {
+                                continue;
+                            }
+                            if (out instanceof Payload.Null) {
+                                drop.add(t);
+                                changed = true;
+                                continue;
+                            }
+                            ByteBuffer replacement = ByteBuffer.wrap(toByteArray(out.bytes())).asReadOnlyBuffer();
+                            resultHeaders.set(targets.get(t), new HeaderView(name, replacement));
+                            changed = true;
+                        }
                     }
+                }
+                if (clearAll) {
+                    // "ensure the header target is absent": every occurrence with the name, valued and null-valued
+                    return removeHeadersEdit(name);
                 }
                 if (!changed) {
                     return new StepEdit(RecordEdit.keep());
+                }
+                // occurrences that voted absent are removed, highest index first
+                List<Integer> dropIndices = drop.stream().map(targets::get).sorted(java.util.Comparator.reverseOrder()).toList();
+                for (int index : dropIndices) {
+                    resultHeaders.remove(index);
                 }
                 return new StepEdit(RecordEdit.builder().headers(HeaderEdits.replaceWith(resultHeaders)).build());
             });
@@ -304,13 +348,19 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             };
         }
 
+        private static StepEdit clearEdit(boolean key) {
+            return new StepEdit(key
+                    ? RecordEdit.builder().clearKey().build()
+                    : RecordEdit.builder().clearValue().build());
+        }
+
         private static StepEdit removeHeadersEdit(String name) {
             return new StepEdit(RecordEdit.builder().headers(h -> h.removeAll(name)).build());
         }
 
         @edu.umd.cs.findbugs.annotations.SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null stages at runtime; fail with a legible message
-        private CompletionStage<Payload> viaCall(Payload member, String what, PayloadContext payloadContext) {
-            final CompletionStage<Payload> stage;
+        private CompletionStage<Result<Payload>> viaCall(Payload member, String what, PayloadContext payloadContext) {
+            final CompletionStage<Result<Payload>> stage;
             try {
                 stage = via.apply(member, payloadContext);
             }
@@ -327,10 +377,25 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                 }
                 if (out == null) {
                     throw viaFailure(
-                            new IllegalStateException("payload-scope plugin '" + viaPlugin + "' completed with a null payload"), what);
+                            new IllegalStateException("payload-scope plugin '" + viaPlugin + "' completed with a null result"), what);
+                }
+                if (out instanceof Result.Problems<Payload> problems) {
+                    throw problemsFailure(problems, what);
                 }
                 return out;
             });
+        }
+
+        /**
+         * Maps a {@link Result.Problems} outcome — a member that failed parse-and-check, as data — to the same
+         * permanent, stage-attributed failure a thrown stage exception would produce. Problems are never
+         * temporary, never a client retry signal.
+         */
+        private PermanentTransformException problemsFailure(Result.Problems<Payload> problems, String what) {
+            String joined = problems.problems().stream().map(ValidationProblem::toString)
+                    .collect(java.util.stream.Collectors.joining("; "));
+            return new PermanentTransformException(
+                    "payload-scope plugin '" + viaPlugin + "' failed for record member '" + what + "': " + joined);
         }
 
         private TransformException viaFailure(Throwable cause, String what) {

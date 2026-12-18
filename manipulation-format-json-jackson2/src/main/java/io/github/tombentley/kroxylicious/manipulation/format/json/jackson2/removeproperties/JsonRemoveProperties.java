@@ -34,6 +34,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 /**
  * Removes configured JSONPath-matched properties from each JSON payload it is applied to. Suited to redaction and
@@ -278,7 +279,11 @@ public final class JsonRemoveProperties implements PayloadTransformService<JsonR
         }
 
         @Override
-        public CompletionStage<Payload> apply(Payload member, PayloadContext context) {
+        public CompletionStage<Result<Payload>> apply(Payload member, PayloadContext context) {
+            if (member instanceof Payload.Null) {
+                // presence passthrough: a stage that does not opt in passes the absent case through unchanged
+                return CompletableFuture.completedFuture(Result.value(member));
+            }
             final JsonNode tree;
             try {
                 tree = context.read(member, codec);
@@ -309,16 +314,16 @@ public final class JsonRemoveProperties implements PayloadTransformService<JsonR
             }
             if (hits.get() == 0) {
                 // nothing was removed; the payload rides through untouched
-                return CompletableFuture.completedFuture(member);
+                return CompletableFuture.completedFuture(Result.value(member));
             }
             final AtomicInteger removed = new AtomicInteger();
             JsonNode swept = sweep(working, marker, removed);
             if (removed.get() == 0) {
                 // every match was out of range or otherwise unplaceable (e.g. a definite out-of-range index) —
                 // the payload is byte-for-byte identical, so carry it reference-identical
-                return CompletableFuture.completedFuture(member);
+                return CompletableFuture.completedFuture(Result.value(member));
             }
-            return CompletableFuture.completedFuture(context.write(codec, swept));
+            return CompletableFuture.completedFuture(Result.value(context.write(codec, swept)));
         }
 
         private static JsonNode sweep(JsonNode node, String marker, AtomicInteger removed) {

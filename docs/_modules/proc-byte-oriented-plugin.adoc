@@ -37,6 +37,10 @@ public final class Shout implements PayloadTransformService<Shout.Config> {
     @Override
     public PayloadTransform configure(Config config, PayloadInitializationContext context) {
         return (member, ctx) -> {
+            if (!(member instanceof Payload.Present)) {
+                // presence passthrough: leave absent and zero-byte members alone
+                return CompletableFuture.completedFuture(Result.value(member));
+            }
             ByteBuffer in = member.bytes();
             byte[] bytes = new byte[in.remaining()];
             in.get(bytes);
@@ -45,7 +49,7 @@ public final class Shout implements PayloadTransformService<Shout.Config> {
                     bytes[i] -= 32;  // ASCII lowercase to upper
                 }
             }
-            return CompletableFuture.completedFuture(Payload.ofBytes(ByteBuffer.wrap(bytes)));
+            return CompletableFuture.completedFuture(Result.value(Payload.ofBytes(ByteBuffer.wrap(bytes))));
         };
     }
 }

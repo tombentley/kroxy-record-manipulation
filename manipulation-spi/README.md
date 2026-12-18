@@ -38,7 +38,7 @@ kit third-party codec developers run to prove their codec.
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
 | FR-SPI-01 | Record scope: `RecordTransformService` → `RecordTransform` returning `CompletionStage<StepOutcome>`, sealed over `StepEdit`; failures travel exceptionally and are reported to later steps via `recover`. | `spi.record`; `StepOutcomeTest` |
-| FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a bytes- or tree-backed `Payload`, with `PayloadCodec` and `CodecTag`. | `spi.payload`; `PayloadTransformServiceTest` |
+| FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a presence-aware `Payload` (`Null` / `Empty` / `Present`), completing with a `Result` (`Value` / `Problems` / `Clear`), with `PayloadCodec` and `CodecTag`. | `spi.payload`; `PayloadTransformServiceTest` |
 | FR-SPI-03 | `Payload` reuses a carried tree iff codec class `==`, `schemaKey` equal, tree type matches; else encode once and re-parse; writes encode lazily, at most once. | `Payload#as`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | FR-SPI-04 | `PayloadContext` exposes topic, partition (boxed), subject and accumulated headers in a managed pipeline; null/empty out-of-band (`PayloadContext.simple()`). | `PayloadContext`; `nestedStepSeesHeadersAsFoldedAsOfItsPositionInThePipeline` |
 | FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`. | `spi.error` |
@@ -46,7 +46,7 @@ kit third-party codec developers run to prove their codec.
 | FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-sdk` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` |
 | NFR-COMPAT-01 | Additive-only evolution within a major from the freezing release; japicmp gate breaks the build otherwise, 0.x included.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
 | NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. **Disabled in CI until the freezing release is tagged and published.**[^gate] | `.github/workflows/ci.yml` |
-| NFR-COMPAT-03 | Sealed `StepOutcome` (`StepEdit` only) and `TransformException` fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
+| NFR-COMPAT-03 | Sealed `StepOutcome` (`StepEdit` only), `TransformException`, `Payload` (`Null` / `Empty` / `Present`) and `Result` (`Value` / `Problems` / `Clear`) fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
 | NFR-DEP-02 | `kroxylicious-api` / `kroxylicious-identity-api` `provided`; `manipulation-records` keeps the internal-model coupling and re-exposes `kroxylicious-api` at normal scope. | `pom.xml`; `dev/upgrading-kroxylicious.md#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `spi.payload.package-info` ("Shading") |
 
@@ -59,35 +59,48 @@ Collaborates on: FR-PIPE-04…06 (the pipeline calls into these types), NFR-BUIL
 
 ## Threat model
 
-**Trusted:** the proxy runtime that loads and invokes plugins; the Proxy User's plugin selection. **Semi-trusted:**
-plugin jars — they run in-process with the full JVM's privileges; the SPI cannot contain a malicious or merely
-buggy plugin. Vetting and signing are deployment concerns, this module has no opinion. **Untrusted:** the record
-bytes plugins are handed, and any data sourced from them.
+**Trusted:** the proxy runtime that loads and invokes plugins, the Proxy User's plugin selection — and plugins,
+first- and third-party, anywhere on the classpath (the Proxy User owns the classpath; that ownership is the
+project's accepted top-level risk, see Architecture and decisions). **Untrusted:** the record bytes plugins are
+handed, and any data sourced from them.
 
 | Threat | Mitigation |
 |---|---|
 | Plugin reads record bytes and treats attacker-controlled payload as structured input | Contract, not enforcement: javadoc directs plugins to parse with strict codecs; wire buffers are read-only views |
 | Plugin leaks a payload/tree past its record | Not enforced — *no mitigation*; documented validity window; retention reads garbage (memory-safe, silently wrong) |
-| Plugin blocks the assembly thread | Contract: transforms must return a stage and may complete on any thread; violations stall the partition, not the proxy (bounded by `windowSize` and the budget) |
-| Plugin fails with a miscategorised error (permanent↔temporary) | The category channel is preserved verbatim by the machinery; a plugin that throws the wrong case gets the wrong client-visible outcome by its own choice |
-| Plugin is a polymorphic bomb at class-init (static initializers) | No mitigation — plugin discovery is the proxy's; class loading happens at configure time |
-| Third party shades SPI packages into their jar | Documented loudly: tag identity is class identity; shading deopts every reuse check (never corrupts); conformance kit cannot detect it — the rule is social |
 | Failure messages embed payload bytes, then land in logs | Not in scope here — plugins own their messages; see the plugin-developer guide (failures may surface to clients via `recordErrors`) |
+| A presence-aware plugin creates, rewrites or deletes a member (synthesize from `Null`, `Result.Clear` a present member) | By design — presence handling is the plugin's job; classpath ownership is the accepted risk (see Architecture and decisions) |
 
 **Not a boundary:** plugins can do anything to the records they are handed (that is their purpose). The SPI's job
 is to keep the *engine's* invariants (offsets, producer state) unrepresentable in a plugin's edit surface.
 
 ## Architecture and decisions
 
+- **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted; vetting,
+  signing and distribution are deployment concerns, this module has no opinion. Untrusted inputs (record bytes,
+  registry responses, schema text) keep their existing bounds. The same statement lives in `manipulation-filter`'s
+  and `manipulation-plugins`' architecture notes.
+- **Bugs are not adversaries.** A throwing step maps to a permanent, step-attributed failure; the
+  permanent↔temporary category channel is preserved verbatim by the machinery (a plugin that throws the wrong
+  case gets the wrong client-visible outcome by its own choice); a misbehaving pipeline can stall its own
+  partition — bounded by `windowSize` and the budget — but never the proxy. That is engineering behaviour with
+  tests, not a threat mitigation.
 - **Two scopes, deliberately asymmetric.** Payload steps are reusable across key/value/headers; only `ApplyTo`
   crosses the seam, one level deep, keeping configuration flat.
 - **Sealed outcomes.** `StepOutcome` and `TransformException` are `sealed`; the permitted sets are the frozen
   contract (`StepOutcome` over `StepEdit` alone; `StepFailure` is a report, not an outcome — failures signal
   exceptionally). Subclassing a case is additive; a third case is a major.
+- **Sealed payload cases, validity in `Result`.** `Payload` is sealed over `Null` (absent member), `Empty`
+  (zero bytes) and `Present` (≥ 1 byte), disjoint by construction; `PayloadTransform#apply` completes with a
+  `Result` (`Value` / `Problems` / `Clear`). Presence is structure, never a case of `Result`; validity and
+  disposition never enter the `Payload` hierarchy. `Result.Clear` is the only non-failure non-success outcome —
+  not attributed, no metric label, short-circuiting `Chain` — mapped kind-aware by `ApplyTo`.
 - **`Payload` tree ownership.** `read` may return the carried tree (ownership passes to the caller, the payload
   is spent on `write`); reference-identical return = "no change". This is the zero-marshalling rule's teeth.
 - **Class-typed `CodecTag`.** `(Class<? extends PayloadCodec<?>>, @Nullable Object schemaKey)` — identity without
-  a namespace convention; `schemaKey` is value-semantic and codec-chosen (registry id for framed codecs).
+  a namespace convention; `schemaKey` is value-semantic and codec-chosen (registry id for framed codecs). A shaded
+  duplicate codec is a *different* class — every tag check silently deopts to re-encode+parse (never corruption);
+  the class is the identity, so SPI-visible modules must never be shaded (see the package docs).
 - **Identity crosses the seam once.** `Subject` (`io.kroxylicious.identity.Subject`) is the only non-project type
   the contracts reference; nothing else from Kroxylicious crosses the seam.
 - **Error model in its own package** so neither scope imports the other to name a failure type; both and the

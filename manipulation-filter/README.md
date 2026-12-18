@@ -61,24 +61,20 @@ the wiring are internal and carry comments, not API commitments.
 
 ## Threat model
 
-**Trusted:** the Proxy User (configuration file, plugin selection, credentials in it) and the proxy runtime.
-**Semi-trusted:** plugin jars — in-process, full privileges; the filter cannot contain them. **Untrusted:** Kafka
-clients and brokers (messages, principals, topic ids), and everything downstream they touch.
+**Trusted:** the Proxy User (configuration file, plugin selection, credentials in it), the proxy runtime — and
+plugins, first- and third-party, anywhere on the classpath (the Proxy User owns the classpath; that ownership is
+the project's accepted top-level risk, see Architecture and decisions). **Untrusted:** Kafka clients and brokers
+(messages, principals, topic ids), and everything downstream they touch.
 
 | Threat | Mitigation |
 |---|---|
 | Hostile records (bombs, overlong batches) | Engine decode caps (`manipulation-records`) + estimated reservation gate before processing + window bound; failures fail closed |
 | Client floods proxy exhausting memory | `InflightBudget` admission pauses socket reads (deferred-stage); oversized messages admitted only when the pool is idle; never drops data to shed load |
 | Attacker triggers topic-id mapping failure to evade manipulation | Affected topics are left **untouched** (fail closed for enforcement is a Proxy User choice — silently applying was judged worse) and the counter `manipulation.name_mapping_failures` increments |
-| Plugin silently corrupts records (buggy step) | Pipeline attribution (step index + plugin name) in every failure log and metric label; terminal policy is explicit per manipulation; fail-closed default |
 | Client-facing error side channels (what may leak in `recordErrors`) | KIP-467 `recordErrors` carry the failure *message* for permanent failures — plugin developers must never embed record bytes in messages; Proxy User guidance documented in the plugin-developer guide |
-| Configuration injection / typo keys silently ignored | Strict bind: unknown keys fail startup; enums and durations parsed strictly; the filter refuses to run misconfigured |
 | Anonymous / unauthenticated clients matching principal filters | `clientSubject` never matches anonymous clients; absence means "all clients" explicitly |
-| Proxy User credentials in config (registry basic auth) | Plaintext in the file today — *no mitigation beyond file permissions*; documented loudly; Kroxylicious will gain a secret-resolution surface eventually |
 | Metric label cardinality (topic names as tags) | Deliberately absent: tags are `virtual_cluster`, `direction`, `policy`, `category`, `absorber` only; `absorber` draws from configured names (plugin names, policy wire names), never record content |
-| Partially-transformed record forwarded on internal failure | Never: unattributable failures behave as `fail` (connection closed); fetch-side `respond` rewrites only guilty partitions and leaves siblings deliverable |
-| `drop` on produce excising a client-visible record silently | Forbidden: rejected at startup (config) and at the pipeline (belt and braces) |
-| `passthrough` masking data loss | Opt-in only; never the default; failures still logged and counted; a failed manipulation contributes nothing rather than a partial record (other manipulations still apply) |
+| A presence-aware plugin deletes, rewrites or synthesizes a member (`Result.Clear` a present member, `Value(Null)`, gates) | By design — presence handling is the plugin's job; classpath ownership is the accepted risk (see Architecture and decisions) |
 
 **Not a boundary:** plugins vs proxy — a plugin can do anything; the filter's job is narrowing *what the edit
 surface can express* (offsets/producer state are not editable), not sandboxing code.
@@ -87,6 +83,16 @@ failures (`UNKNOWN_SERVER_ERROR`) — the filter does not hide them.
 
 ## Architecture and decisions
 
+- **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted; vetting,
+  signing and distribution are deployment concerns, this module has no opinion. Untrusted inputs (records, registry
+  responses, schema text) keep their existing bounds. The same statement lives in `manipulation-spi`'s and
+  `manipulation-plugins`' architecture notes.
+- **Bugs are not adversaries.** A throwing/misbehaving step maps to a permanent, step-attributed failure (the
+  category channel is preserved verbatim); an unattributable failure, a produce-side `drop` or a misconfigured
+  knob fails closed loudly — at startup or by closing the connection, never silently. A failure record, partial
+  forward, or a swallowed `passthrough` is engineering behaviour with tests (`RecordFoldTest`, `FailClosedIT`,
+  `MultiManipulationIT`), not a threat mitigation. A misbehaving pipeline can stall or corrupt its own records —
+  bounded by `windowSize` and the budget — but the engine's invariants hold.
 - **Compile once, at startup.** `Manipulation` records → `CompiledManipulation`; nothing is re-parsed per record.
 - **Direct concatenation, no indirection layers.** All matching manipulations produce one batch transform (per
   `then.compressionType`/`then.shiftTimestampBy`, last-writer-wins per axis) and one record pipeline; per-record

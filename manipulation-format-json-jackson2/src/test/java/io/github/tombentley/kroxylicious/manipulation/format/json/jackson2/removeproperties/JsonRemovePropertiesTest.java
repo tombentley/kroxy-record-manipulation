@@ -26,6 +26,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -62,7 +63,7 @@ class JsonRemovePropertiesTest {
         return ByteBuffer.wrap(json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static Throwable failureOf(CompletionStage<Payload> stage) {
+    private static Throwable failureOf(CompletionStage<Result<Payload>> stage) {
         try {
             stage.toCompletableFuture().join();
         }
@@ -72,15 +73,21 @@ class JsonRemovePropertiesTest {
         throw new AssertionError("expected the stage to complete exceptionally");
     }
 
+    private static Payload payloadOf(CompletionStage<Result<Payload>> stage) {
+        Result<Payload> result = stage.toCompletableFuture().join();
+        assertThat(result).isInstanceOf(Result.Value.class);
+        return ((Result.Value<Payload>) result).root();
+    }
+
     private JsonNode readBack(Payload payload) {
         return PayloadContext.simple().read(payload, codec);
     }
 
     @Test
     void nestedPropertyIsRemoved() {
-        Payload result = configure("$.card.cvv").apply(
+        Payload result = payloadOf(configure("$.card.cvv").apply(
                 bytesOf("{\"card\":{\"number\":\"4111111111111111\",\"cvv\":\"123\",\"meta\":{\"cvv\":\"keep\"}}}"),
-                PayloadContext.simple()).toCompletableFuture().join();
+                PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("card").has("cvv")).isFalse();
@@ -90,9 +97,9 @@ class JsonRemovePropertiesTest {
 
     @Test
     void propertiesInsideArraysAreRemoved() {
-        Payload result = configure("$.orders[*].cvv").apply(
+        Payload result = payloadOf(configure("$.orders[*].cvv").apply(
                 bytesOf("{\"orders\":[{\"id\":1,\"cvv\":\"a\"},{\"id\":2},\"not-an-object\",{\"id\":3,\"cvv\":\"b\"}]}"),
-                PayloadContext.simple()).toCompletableFuture().join();
+                PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("orders").get(0).has("cvv")).isFalse();
@@ -105,9 +112,9 @@ class JsonRemovePropertiesTest {
 
     @Test
     void definiteArrayIndexIsRemoved() {
-        Payload result = configure("$.orders[1]").apply(
+        Payload result = payloadOf(configure("$.orders[1]").apply(
                 bytesOf("{\"orders\":[{\"id\":1},{\"id\":2}]}"),
-                PayloadContext.simple()).toCompletableFuture().join();
+                PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("orders").size()).isEqualTo(1);
@@ -116,9 +123,9 @@ class JsonRemovePropertiesTest {
 
     @Test
     void multiplePathsAreAllApplied() {
-        Payload result = configure("$.a", "$.b", "$.c.d").apply(
+        Payload result = payloadOf(configure("$.a", "$.b", "$.c.d").apply(
                 bytesOf("{\"a\":1,\"b\":2,\"c\":{\"d\":3,\"e\":4}}"),
-                PayloadContext.simple()).toCompletableFuture().join();
+                PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.has("a")).isFalse();
@@ -131,8 +138,7 @@ class JsonRemovePropertiesTest {
     void missingLeafIsANoOpAndKeepsThePayloadReferenceIdentical() {
         Payload member = bytesOf("{\"a\":{\"b\":1}}");
 
-        Payload result = configure("$.a.missing.deep").apply(member, PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.a.missing.deep").apply(member, PayloadContext.simple()));
 
         assertThat(result).isSameAs(member);
     }
@@ -144,7 +150,7 @@ class JsonRemovePropertiesTest {
         tree.put("a", 1);
         Payload member = context.write(codec, tree);
 
-        Payload result = configure("$.nope").apply(member, context).toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.nope").apply(member, context));
 
         assertThat(result).isSameAs(member);
     }
@@ -153,15 +159,15 @@ class JsonRemovePropertiesTest {
     void missingRootPropertyIsANoOp() {
         Payload member = bytesOf("{\"a\":1}");
 
-        Payload result = configure("$.unrelated").apply(member, PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.unrelated").apply(member, PayloadContext.simple()));
 
         assertThat(result).isSameAs(member);
     }
 
     @Test
     void nullValuedPropertyIsRemoved() {
-        Payload result = configure("$.opt").apply(
-                bytesOf("{\"opt\":null,\"keep\":true}"), PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.opt").apply(
+                bytesOf("{\"opt\":null,\"keep\":true}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.has("opt")).isFalse();
@@ -172,8 +178,7 @@ class JsonRemovePropertiesTest {
     void structuralMismatchIsANoOpAndKeepsThePayloadReferenceIdentical() {
         Payload member = bytesOf("{\"card\":\"a-string\"}");
 
-        Payload result = configure("$.card.cvv").apply(member, PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.card.cvv").apply(member, PayloadContext.simple()));
 
         assertThat(result).isSameAs(member);
     }
@@ -192,7 +197,7 @@ class JsonRemovePropertiesTest {
         byte[] original = "{\"untouched\":\"bytes\"}".getBytes(StandardCharsets.UTF_8);
         Payload member = Payload.ofBytes(ByteBuffer.wrap(original));
 
-        Payload result = configure("$.absent").apply(member, PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.absent").apply(member, PayloadContext.simple()));
 
         ByteBuffer resultBytes = result.bytes();
         byte[] out = new byte[resultBytes.remaining()];
@@ -207,7 +212,7 @@ class JsonRemovePropertiesTest {
         PayloadContext simple = PayloadContext.simple();
         Payload member = simple.write(codec, carried);
 
-        Payload result = configure("$.absent").apply(member, tracking).toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.absent").apply(member, tracking));
 
         assertThat(result).isSameAs(member);
         assertThat(tracking.reused).isEqualTo(1);
@@ -221,7 +226,7 @@ class JsonRemovePropertiesTest {
         PayloadContext simple = PayloadContext.simple();
         Payload member = simple.write(codec, carried);
 
-        Payload result = configure("$.cvv").apply(member, tracking).toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.cvv").apply(member, tracking));
 
         assertThat(result).isNotSameAs(member);
         assertThat(tracking.reused).isEqualTo(1);
@@ -244,8 +249,7 @@ class JsonRemovePropertiesTest {
         }
         json.append("]}");
 
-        Payload result = configure("$.items[*].token").apply(bytesOf(json.toString()), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.items[*].token").apply(bytesOf(json.toString()), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         for (JsonNode item : tree.get("items")) {
@@ -313,8 +317,7 @@ class JsonRemovePropertiesTest {
     @Test
     void multipleArrayIndicesFromSiblingPathsRemoveTheIntendedElements() {
         // remove $.a[0] then $.a[1]: both refer to the original document — sibling paths never observe each other's splices
-        Payload result = configure("$.a[0]", "$.a[1]").apply(bytesOf("{\"a\":[1,2,3]}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.a[0]", "$.a[1]").apply(bytesOf("{\"a\":[1,2,3]}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("a")).hasSize(1);
@@ -350,8 +353,7 @@ class JsonRemovePropertiesTest {
 
     @Test
     void unionOfIndicesRemovesExactlyThoseSlots() {
-        Payload result = configure("$.a[0,2]").apply(bytesOf("{\"a\":[1,2,3,4]}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.a[0,2]").apply(bytesOf("{\"a\":[1,2,3,4]}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("a").toString()).isEqualTo("[2,4]");
@@ -359,8 +361,7 @@ class JsonRemovePropertiesTest {
 
     @Test
     void positiveSliceRemovesExactlyThoseSlots() {
-        Payload result = configure("$.a[1:3]").apply(bytesOf("{\"a\":[10,20,30,40]}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.a[1:3]").apply(bytesOf("{\"a\":[10,20,30,40]}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("a").toString()).isEqualTo("[10,40]");
@@ -370,8 +371,7 @@ class JsonRemovePropertiesTest {
     void outOfRangeIndexIsANoOpAndKeepsThePayloadReferenceIdentical() {
         Payload member = bytesOf("{\"a\":[1,2,3]}");
 
-        Payload result = configure("$.a[5]").apply(member, PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.a[5]").apply(member, PayloadContext.simple()));
 
         assertThat(result).isSameAs(member);
     }
@@ -379,9 +379,8 @@ class JsonRemovePropertiesTest {
     @Test
     void removingOneScalarDoesNotRemoveAnIdenticallyValuedSibling() {
         // the tree nodes are value-equal; removal is positional, not by equals()
-        Payload result = configure("$.card.cvv").apply(
-                bytesOf("{\"card\":{\"cvv\":123},\"other\":123}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.card.cvv").apply(
+                bytesOf("{\"card\":{\"cvv\":123},\"other\":123}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("card").has("cvv")).isFalse();
@@ -390,8 +389,7 @@ class JsonRemovePropertiesTest {
 
     @Test
     void removingArrayElementsFromWildcardMatchesSplicesExactlyThoseElements() {
-        Payload result = configure("$.a[*]").apply(bytesOf("{\"a\":[1,2,3]}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("$.a[*]").apply(bytesOf("{\"a\":[1,2,3]}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("a")).isEmpty();

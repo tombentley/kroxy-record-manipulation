@@ -29,6 +29,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 /**
  * Applies a configured <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch document to each
@@ -256,7 +257,11 @@ public final class JsonApplyPatch implements PayloadTransformService<JsonApplyPa
         }
 
         @Override
-        public CompletionStage<Payload> apply(Payload member, PayloadContext context) {
+        public CompletionStage<Result<Payload>> apply(Payload member, PayloadContext context) {
+            if (member instanceof Payload.Null) {
+                // presence passthrough: a stage that does not opt in passes the absent case through unchanged
+                return CompletableFuture.completedFuture(Result.value(member));
+            }
             final JsonNode tree;
             try {
                 tree = context.read(member, codec);
@@ -276,9 +281,9 @@ public final class JsonApplyPatch implements PayloadTransformService<JsonApplyPa
             }
             if (patched.equals(tree)) {
                 // the patch changed nothing; the payload rides through untouched
-                return CompletableFuture.completedFuture(member);
+                return CompletableFuture.completedFuture(Result.value(member));
             }
-            return CompletableFuture.completedFuture(context.write(codec, patched));
+            return CompletableFuture.completedFuture(Result.value(context.write(codec, patched)));
         }
     }
 }

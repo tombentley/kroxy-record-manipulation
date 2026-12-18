@@ -35,6 +35,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -110,6 +111,12 @@ class ChainTest {
         return new String(out, StandardCharsets.UTF_8);
     }
 
+    private static Payload payloadOf(java.util.concurrent.CompletionStage<Result<Payload>> stage) {
+        Result<Payload> result = stage.toCompletableFuture().join();
+        assertThat(result).isInstanceOf(Result.Value.class);
+        return ((Result.Value<Payload>) result).root();
+    }
+
     private static PayloadTransform configureChain(List<Chain.Step> steps, Map<String, PayloadTransformService<?>> plugins) {
         return configure(new Chain.Config(steps), plugins);
     }
@@ -128,7 +135,7 @@ class ChainTest {
         PayloadTransform chain = configureChain(
                 List.of(new Chain.Step("AppendA", null), new Chain.Step("AppendB", null)), standardLinks());
 
-        Payload out = chain.apply(payload("x"), PayloadContext.simple()).toCompletableFuture().join();
+        Payload out = payloadOf(chain.apply(payload("x"), PayloadContext.simple()));
 
         assertThat(journal).containsExactly("append-a", "append-b");
         assertThat(stringOf(out)).isEqualTo("xab");
@@ -141,7 +148,7 @@ class ChainTest {
                 new Chain.Step("Echo", null))), plugins);
         Payload in = payload("x");
 
-        Payload out = chain.apply(in, PayloadContext.simple()).toCompletableFuture().join();
+        Payload out = payloadOf(chain.apply(in, PayloadContext.simple()));
 
         assertThat(out).isSameAs(in);
     }
@@ -222,14 +229,14 @@ class ChainTest {
     }
 
     @Test
-    void aChildCompletingWithANullPayloadFailsTheMemberPermanently() {
+    void aChildCompletingWithANullResultFailsTheMemberPermanently() {
         Map<String, PayloadTransformService<?>> plugins = Map.of(
-                "NullPayload", new NullPayload());
-        PayloadTransform chain = configureChain(List.of(new Chain.Step("NullPayload", null)), plugins);
+                "NullResult", new NullResult());
+        PayloadTransform chain = configureChain(List.of(new Chain.Step("NullResult", null)), plugins);
 
         var future = chain.apply(payload("x"), PayloadContext.simple()).toCompletableFuture();
 
-        assertFailsWith(future, PermanentTransformException.class, "chain step 1 ('NullPayload')", "null payload");
+        assertFailsWith(future, PermanentTransformException.class, "chain step 1 ('NullResult')", "null result");
     }
 
     // --- startup: resolution, configuration, the cycle guard ---
@@ -365,8 +372,7 @@ class ChainTest {
                 new Chain.Step("TreeProbe", null))), plugins);
         CountingContext context = new CountingContext();
 
-        Payload out = chain.apply(payload("{\"card\":{\"cvv\":\"123\",\"pan\":\"4111\"}}"), context)
-                .toCompletableFuture().join();
+        Payload out = payloadOf(chain.apply(payload("{\"card\":{\"cvv\":\"123\",\"pan\":\"4111\"}}"), context));
 
         // link 1 read once and wrote once (tree-carried); link 2 read once; nobody re-encoded
         assertThat(context.reads.get()).isEqualTo(2);
@@ -394,10 +400,72 @@ class ChainTest {
                 new Chain.Step("JsonRemoveProperties", new JsonRemoveProperties.Config(List.of("$.card.cvv"))),
                 new Chain.Step("JsonApplyPatch", new JsonApplyPatch.Config(patch)))), plugins);
 
-        Payload out = chain.apply(payload("{\"card\":{\"cvv\":\"123\",\"pan\":\"4111\"}}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload out = payloadOf(chain.apply(payload("{\"card\":{\"cvv\":\"123\",\"pan\":\"4111\"}}"), PayloadContext.simple()));
 
         assertThat(stringOf(out)).doesNotContain("cvv").contains("****");
+    }
+
+    // --- presence transit through the chain ---
+
+    @Test
+    void anAbsentMemberPassesThroughTheChainReferenceIdentical() {
+        Map<String, PayloadTransformService<?>> plugins = new java.util.HashMap<>();
+        plugins.put("Echo", new Echo());
+        plugins.put("Probe", new Probe(new java.util.concurrent.atomic.AtomicReference<>()));
+        PayloadTransform chain = configureChain(
+                List.of(new Chain.Step("Echo", null), new Chain.Step("Probe", null)), plugins);
+
+        Result<Payload> result = chain.apply(Payload.Null.INSTANCE, PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isInstanceOf(Result.Value.class);
+        assertThat(((Result.Value<Payload>) result).root()).isSameAs(Payload.Null.INSTANCE);
+    }
+
+    // --- Clear short-circuits; Problems abort with attribution ---
+
+    @Test
+    void aClearFromAChildShortCircuitsTheRemainingSteps() {
+        Map<String, PayloadTransformService<?>> plugins = new java.util.HashMap<>();
+        plugins.put("AppendA", new Append("a"));
+        plugins.put("Clearer", new ClearChild());
+        plugins.put("AppendB", new Append("b"));
+        PayloadTransform chain = configureChain(
+                List.of(new Chain.Step("AppendA", null), new Chain.Step("Clearer", null), new Chain.Step("AppendB", null)),
+                plugins);
+
+        Result<Payload> result = chain.apply(payload("x"), PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isInstanceOf(Result.Clear.class);
+        assertThat(journal).containsExactly("append-a", "clear");
+    }
+
+    @Test
+    void problemsFromAChildAbortTheSequenceAndNameTheChild() {
+        Map<String, PayloadTransformService<?>> plugins = new java.util.HashMap<>();
+        plugins.put("AppendA", new Append("a"));
+        plugins.put("ProblemChild", new ProblemsChild("payload is not JSON"));
+        plugins.put("AppendB", new Append("b"));
+        PayloadTransform chain = configureChain(
+                List.of(new Chain.Step("AppendA", null), new Chain.Step("ProblemChild", null), new Chain.Step("AppendB", null)),
+                plugins);
+
+        assertFailsWith(chain.apply(payload("x"), PayloadContext.simple()).toCompletableFuture(),
+                PermanentTransformException.class, "chain step 2 ('ProblemChild')", "payload is not JSON");
+        assertThat(journal).containsExactly("append-a");
+    }
+
+    @Test
+    void problemsFromAChildArePermanentNotTemporary() {
+        Map<String, PayloadTransformService<?>> plugins = Map.of("ProblemChild", new ProblemsChild("nope"));
+        PayloadTransform chain = configureChain(List.of(new Chain.Step("ProblemChild", null)), plugins);
+
+        var future = chain.apply(payload("x"), PayloadContext.simple()).toCompletableFuture();
+
+        assertThatThrownBy(future::join).satisfies(e -> {
+            Throwable found = findCause(e, TemporaryTransformException.class);
+            assertThat(found).as("problems are never temporary").isNull();
+            assertThat(findCause(e, PermanentTransformException.class)).isNotNull();
+        });
     }
 
     // --- YAML binding: the same ConfigParser the deployed proxy uses ---
@@ -514,7 +582,7 @@ class ChainTest {
                 byte[] out = java.util.Arrays.copyOf(in, in.length + id.length());
                 byte[] suffix = id.getBytes(StandardCharsets.UTF_8);
                 System.arraycopy(suffix, 0, out, in.length, suffix.length);
-                return CompletableFuture.completedFuture(Payload.ofBytes(ByteBuffer.wrap(out)));
+                return CompletableFuture.completedFuture(Result.value(Payload.ofBytes(ByteBuffer.wrap(out))));
             };
         }
 
@@ -535,7 +603,7 @@ class ChainTest {
         @Override
         public PayloadTransform configure(Object config, PayloadInitializationContext context) {
             journal.add("echo");
-            return (member, context1) -> CompletableFuture.completedFuture(member);
+            return (member, context1) -> CompletableFuture.completedFuture(Result.value(member));
         }
     }
 
@@ -551,7 +619,7 @@ class ChainTest {
         public PayloadTransform configure(Object config, PayloadInitializationContext context) {
             return (member, context1) -> {
                 seen.set(context1);
-                return CompletableFuture.completedFuture(member);
+                return CompletableFuture.completedFuture(Result.value(member));
             };
         }
     }
@@ -590,12 +658,12 @@ class ChainTest {
         }
     }
 
-    /** Completes its future with a null payload. */
-    private static final class NullPayload implements PayloadTransformService<Object> {
+    /** Completes its future with a null result. */
+    private static final class NullResult implements PayloadTransformService<Object> {
 
         @Override
         public PayloadTransform configure(Object config, PayloadInitializationContext context) {
-            return (member, context1) -> CompletableFuture.completedFuture(null);
+            return (member, context1) -> CompletableFuture.completedFuture((Result<Payload>) null);
         }
     }
 
@@ -626,6 +694,33 @@ class ChainTest {
         }
     }
 
+    /** Completes with {@link Result#clear()}; journals "clear" at invocation time. */
+    private static final class ClearChild implements PayloadTransformService<Object> {
+
+        @Override
+        public PayloadTransform configure(Object config, PayloadInitializationContext context) {
+            return (member, context1) -> {
+                journal.add("clear");
+                return CompletableFuture.completedFuture(Result.clear());
+            };
+        }
+    }
+
+    /** Completes with {@code Result.problems(...)} carrying one problem with the given message. */
+    private static final class ProblemsChild implements PayloadTransformService<Object> {
+        private final String message;
+
+        private ProblemsChild(String message) {
+            this.message = message;
+        }
+
+        @Override
+        public PayloadTransform configure(Object config, PayloadInitializationContext context) {
+            return (member, context1) -> CompletableFuture.completedFuture(
+                    Result.problems(List.of(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem("parse", "/", message))));
+        }
+    }
+
     /** A composite that resolves a chain from within its own configure — the cycle the guard exists for. */
     private static final class CompositeResolvingChain implements PayloadTransformService<Object> {
 
@@ -645,7 +740,7 @@ class ChainTest {
             JsonCodec codec = new JsonCodec();
             return (member, context1) -> {
                 capturedTree.set(context1.read(member, codec));
-                return CompletableFuture.completedFuture(member);
+                return CompletableFuture.completedFuture(Result.value(member));
             };
         }
     }

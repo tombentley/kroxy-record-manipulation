@@ -39,6 +39,7 @@ import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,7 +80,7 @@ class ApplyToRecordContextTest {
         public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
             return (member, ctx) -> {
                 invocations.add(new Recorded(ctx.topic(), ctx.partition(), ctx.subject(), ctx.headers()));
-                return CompletableFuture.completedFuture(member);
+                return CompletableFuture.completedFuture(Result.value(member));
             };
         }
     }
