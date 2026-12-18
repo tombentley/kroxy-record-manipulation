@@ -95,7 +95,9 @@ in a release.
  * `ServiceFactory` is frozen from the freezing release: the named-service contract a plugin implements to back the
    filter's `services` configuration. It moved from the internal `manipulation-filter` module to
    `spi.service` before the first release and never shipped from `manipulation-filter`: the move is
-   not a break of this policy.
+   not a break of this policy. Likewise, its `create` signature changed from `create(C)` to
+   `create(C, ServiceInitializationContext)` before the first release and never shipped with the old
+   signature: the change is not a break of this policy.
  * `PayloadContext` carries `topic()`, `partition()`, `subject()` and `headers()` as
    *default* methods from the freezing release — the interface stays MINOR-additive in both directions
    forever after (existing implementations keep theirs; `simple()` keeps reporting the
@@ -314,7 +316,8 @@ What you may rely on:
   and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
 * The named-service contract — `io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
   the interface a service jar implements to back the filter's `services` configuration; frozen as to
-  type and meaning from the freezing release.
+  type and meaning from the freezing release. (Its `create` takes
+  `create(C, ServiceInitializationContext)`; the single-argument form never shipped.)
 * The record context (`StepInput.topic()`/`partition()`/`subject()`, the per-record metadata
   accessors `offset()`/`timestamp()`/`sequence()`/`sizeInBytes()`, and the matching
   `PayloadContext` default methods plus `headers()` with `HeaderView`): the values are

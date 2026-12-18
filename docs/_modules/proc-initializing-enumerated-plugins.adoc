@@ -1,0 +1,159 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: PROCEDURE
+
+[#initializing-enumerated-plugins]
+= Initializing plugins you enumerate
+
+[role="_abstract"]
+Sometimes a plugin must delegate to other plugins it cannot name in its own
+configuration — a schema compiler for every format on the classpath, say — and instead
+discovers them by enumerating a plugin type. This module shows the pattern such a plugin
+uses so its enumerated plugins still receive their configuration, strictly, and
+initialize exactly once, before first use.
+
+.Prerequisites
+
+* The `ServiceInitializationContext` handed to a named service's `create` (see
+  <<writing-a-named-service>>): that is where plugin enumeration happens today.
+* Familiarity with `@PluginImplName` and `@PluginImplConfig`, the annotation pair the
+  proxy's config parser already uses to bind a nested plugin's configuration against the
+  nested plugin's `@Plugin(configType = …)`.
+
+.Procedure
+
+. Understand the problem. A plugin whose implementation name is not written in the Proxy
+  User's YAML has no declaration site of its own, so nothing binds against its
+  `@Plugin(configType = …)`; enumerating it through the registry yields a shared,
+  configuration-free provider singleton. Any configuration an enumerated plugin takes
+  therefore flows from the enumerating plugin's own configuration, bound there by the
+  proxy's parser — never through the registry.
+. Copy the prior art. Kroxylicious' `RecordEncryption` filter enumerates key-management
+  services this way: the filter's configuration names the implementation and carries its
+  configuration, and the parser binds the block strictly, at parse time, before the
+  filter runs:
++
+[source,yaml]
+----
+encryption:
+  kms: TestKmsEncryption          # the enumerated service, by plugin implementation name
+  kmsConfig:                      # bound by the proxy's config parser against
+    key: secret                   # TestKmsEncryption's @Plugin(configType = …), strictly
+----
++
+[source,java]
+----
+public record RecordEncryptionConfig(
+        @JsonProperty(required = true) @PluginImplName(KmsService.class) String kms,
+        @PluginImplConfig(implNameProperty = "kms") Object kmsConfig) {}
+----
++
+[source,java]
+----
+KmsService<Object, K, E> kmsPlugin = context.pluginInstance(KmsService.class, configuration.kms());
+kmsPlugin.initialize(configuration.kmsConfig());
+Kms<K, E> kms = kmsPlugin.buildKms();
+----
++
+Binding happens once, at the proxy's parse of the enumerating plugin's own configuration —
+the same machinery as steps, named services, `ApplyTo` and `Chain`. Instantiation happens
+through the runtime's registry. Initialization happens in the enumerator, exactly once,
+before first use. No configuration is bound a second time, and no plugin binds its own.
+. Generalize the shape for a type you enumerate rather than one you name in a single
+  member: carry a list of `{plugin, config}` blocks, one per bound entry, using
+  `@PluginImplName(YourPluginType.class)` on the `plugin` member and
+  `@PluginImplConfig(implNameProperty = "plugin")` on the `config` member. For example,
+  with a `SchemaCompiler` plugin type:
++
+[source,java]
+----
+public record CompilerDefault(
+        @JsonProperty(required = true) @PluginImplName(SchemaCompiler.class) String plugin,
+        @PluginImplConfig(implNameProperty = "plugin") @Nullable Object config) {}
+----
++
+Binding is the proxy's, at parse time, strictly: an unknown plugin name, an unknown key
+inside a bound config, or a missing required member fails the Proxy User's config parse,
+before this filter does anything. Entries bind independently; nothing is merged.
+. Enumerate and validate. De-duplicate the registered names by class (the runtime reports
+  both the simple and the fully-qualified name), resolve the instances through
+  `context.pluginInstance(YourPluginType.class, entry.plugin())`, and validate every
+  bound entry against the loaded plugins: an unknown name fails startup naming the entry
+  and the loaded names, and a duplicate entry for the same plugin fails startup.
+. Initialize exactly once per wiring, before first use, on the startup thread. The
+  enumerated plugin's initialization phase receives the already-YAML-bound configuration
+  object; a validation failure is a `RuntimeException`, surfaced as a startup failure
+  naming the plugin implementation and the use site.
+. Leave unbound plugins alone. An enumerated plugin with no bound entry is used on its
+  documented built-in defaults and its initialization phase is not called — zero cost,
+  zero behaviour change for unconfigured deployments.
+. Treat wirings as immutable. After initialization, a wiring is safe to share across
+  threads; the enumerated (factory) instance is never used for work, and the enumerator
+  uses the instance its initialization produced. A narrower scope that binds a config for
+  a plugin replaces that plugin's config wholesale, never field-wise — config types need
+  not be flat scalar maps. Plugins not named in the narrower scope keep the broader
+  wiring.
+
+.The two-phase contract
+
+Enumerated plugins that take configuration adopt a two-phase contract, adapted from
+`KmsService.initialize(C)` / `KmsService.buildKms()`:
+
+[source,java]
+----
+// Phase 1 — binds the already-YAML-bound configuration into this plugin's wiring.
+// Cheap, pure, no I/O, no resources. Validation failures are RuntimeExceptions → startup failure.
+CompilerInitialization initialize(Object boundConfig);
+
+// Phase 2 — returns the wired, working instance for a token produced by initialize().
+// May be deferred (for example to step configure time). Memoize-able on the token.
+SchemaCompiler create(CompilerInitialization initialization);
+----
+
+(The names above are a schema compiler, shown as a concrete example; your enumerated
+plugin keeps the same shape with its own types.)
+
+* The wiring token (`CompilerInitialization` above) is an opaque marker interface with
+  value equality (`equals`/`hashCode`), and implementations are immutable records. It is
+  the *wiring identity*: two scopes binding the same config produce equal tokens, so a
+  memoization map keyed by token creates one wired instance for both. That is what makes
+  "payload pipelines with identical overrides share one compiler" a safe addition later —
+  memoization lands as an internal change to the enumerator, never as an SPI signature
+  change.
+* Config-less plugins default both phases to trivial: `initialize` returns a shared
+  token and `create` returns `this`. Their enumeration cost is zero.
+* The enumerated factory instance is never used for work. Work happens on the instances
+  returned by `create` (or on config-less providers used as-is).
+* When to initialize — filter-wide at filter init, or pipeline-specific at step configure
+  time — and whether wirings are memoized are decisions internal to the enumerator. The
+  contract enables deferred instantiation and memoization without any signature moving;
+  whether either is in effect is not part of the contract a plugin author codes against.
+
+.Explicitly rejected
+
+* Binding configuration at the enumerated site through the registry — the registry
+  instantiates provider singletons and binds nothing.
+* A mutating `config(C)` on the enumerated instance — a singleton would accumulate state
+  across scopes, last-write-wins.
+* An untyped `Map<String, Object>` block bound at configure time — it works, but it
+  duplicates the proxy parser's strictness in plugin code; the list shape binds natively
+  and fails at parse time with the proxy's own diagnostics.
+* A closed record of known implementations (an `avro:` member, a `json:` member) — not
+  open in the formats; third-party plugins could not be configured without editing your
+  record. The list is open: any loaded plugin of the enumerated type may appear.
+
+.Verification
+
+* Bind a deliberately broken config entry (an unknown key inside `kmsConfig`, say) and
+  confirm the proxy fails the config parse naming the entry, before anything else runs.
+* Bind an entry whose `plugin` names no loaded plugin and confirm startup fails naming
+  the entry and the loaded names.
+* Bind the same entry twice and confirm startup fails on the duplicate.
+* Assert in a unit test that the enumerated plugin's initialization is invoked exactly
+  once per wiring before first use, and that no bound entry means no initialization call.
+* Assert that the instance returned by the create phase — not the factory singleton —
+  performs the work.
