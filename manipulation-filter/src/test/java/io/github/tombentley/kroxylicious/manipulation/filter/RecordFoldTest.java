@@ -77,10 +77,10 @@ class RecordFoldTest {
         return Counter.builder("test.fold.records").register(registry);
     }
 
-    private record Absorbed(StepFailure failure, ErrorPolicy policy) {}
+    private record Absorbed(StepFailure failure, RecordFold.Absorption absorption) {}
 
     private MemoryRecords run(List<ConfiguredStep> steps, Direction direction, MemoryRecords input) {
-        return run(steps, direction, input, FAIL, (failure, policy) -> {
+        return run(steps, direction, input, FAIL, (failure, absorption) -> {
         });
     }
 
@@ -458,6 +458,26 @@ class RecordFoldTest {
     }
 
     @Test
+    void aStepAbsorbingAFailureIsReportedWithTheStepsAttribution() {
+        List<Absorbed> absorbed = new java.util.ArrayList<>();
+        var failer = step("failer", input -> {
+            throw new PermanentTransformException("boom");
+        });
+        var absorber = step("absorber", absorber(RecordEdit.builder().clearValue().build()));
+
+        MemoryRecords out = run(List.of(failer, absorber), OUT_OF_CLUSTER, oneRecordBatch(), FAIL,
+                (failure, absorption) -> absorbed.add(new Absorbed(failure, absorption)));
+
+        assertThat(resolvedValue(out)).isNull();
+        assertThat(absorbed).hasSize(1);
+        assertThat(absorbed.getFirst().absorption())
+                .isEqualTo(new RecordFold.Absorption.ByStep(1, "absorber"));
+        assertThat(absorbed.getFirst().absorption().absorber()).isEqualTo("absorber");
+        assertThat(absorbed.getFirst().failure().pluginName()).isEqualTo("failer");
+        assertThat(absorbed.getFirst().failure().stepIndex()).isZero();
+    }
+
+    @Test
     void temporaryFailureKindTravelsWithTheAttribution() {
         var dep = step("dep", input -> {
             throw new TemporaryTransformException("registry down");
@@ -679,11 +699,13 @@ class RecordFoldTest {
         }, new ErrorPolicy(ErrorPolicy.Policy.PASSTHROUGH));
 
         MemoryRecords out = run(List.of(failer), OUT_OF_CLUSTER, oneRecordBatch(), FAIL,
-                (failure, policy) -> absorbed.add(new Absorbed(failure, policy)));
+                (failure, absorption) -> absorbed.add(new Absorbed(failure, absorption)));
 
         assertThat(resolvedValue(out)).isEqualTo("v");
         assertThat(absorbed).hasSize(1);
-        assertThat(absorbed.getFirst().policy().policy()).isEqualTo(ErrorPolicy.Policy.PASSTHROUGH);
+        assertThat(absorbed.getFirst().absorption())
+                .isEqualTo(new RecordFold.Absorption.ByPolicy(new ErrorPolicy(ErrorPolicy.Policy.PASSTHROUGH)));
+        assertThat(absorbed.getFirst().absorption().absorber()).isEqualTo("passthrough");
         assertThat(absorbed.getFirst().failure().pluginName()).isEqualTo("failer");
     }
 
@@ -696,7 +718,7 @@ class RecordFoldTest {
         }, new ErrorPolicy(ErrorPolicy.Policy.PASSTHROUGH));
 
         MemoryRecords out = run(List.of(editor, failer), OUT_OF_CLUSTER, oneRecordBatch(), FAIL,
-                (failure, policy) -> absorbed.add(new Absorbed(failure, policy)));
+                (failure, absorption) -> absorbed.add(new Absorbed(failure, absorption)));
 
         // the raw record goes out, not the partially-edited one
         assertThat(resolvedValue(out)).isEqualTo("v");
@@ -711,11 +733,13 @@ class RecordFoldTest {
         }, new ErrorPolicy(ErrorPolicy.Policy.DROP));
 
         MemoryRecords out = run(List.of(failer), OUT_OF_CLUSTER, oneRecordBatch(), FAIL,
-                (failure, policy) -> absorbed.add(new Absorbed(failure, policy)));
+                (failure, absorption) -> absorbed.add(new Absorbed(failure, absorption)));
 
         assertThat(recordCount(out)).isZero();
         assertThat(absorbed).hasSize(1);
-        assertThat(absorbed.getFirst().policy().policy()).isEqualTo(ErrorPolicy.Policy.DROP);
+        assertThat(absorbed.getFirst().absorption())
+                .isEqualTo(new RecordFold.Absorption.ByPolicy(new ErrorPolicy(ErrorPolicy.Policy.DROP)));
+        assertThat(absorbed.getFirst().absorption().absorber()).isEqualTo("drop");
         assertThat(absorbed.getFirst().failure().pluginName()).isEqualTo("failer");
     }
 
@@ -728,7 +752,7 @@ class RecordFoldTest {
         }, new ErrorPolicy(ErrorPolicy.Policy.DROP));
 
         assertThatThrownBy(() -> run(List.of(failer), INTO_CLUSTER, oneRecordBatch(), FAIL,
-                (failure, policy) -> absorbed.add(new Absorbed(failure, policy))))
+                (failure, absorption) -> absorbed.add(new Absorbed(failure, absorption))))
                 .isInstanceOf(FoldFailureException.class);
         assertThat(absorbed).isEmpty();
     }

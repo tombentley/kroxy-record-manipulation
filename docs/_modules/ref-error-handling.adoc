@@ -46,15 +46,20 @@ unknown policies and unknown values are rejected at startup.
 * The `OnError` plugin absorbs failures _before_ the terminal policy sees them (see
   <<on-error>>); the first absorber in step order wins and the record proceeds down the
   pipeline with the substitution applied. Failures absorbed by the terminal policy
-  (`passthrough`, `drop`) are logged and counted; failures absorbed by an `OnError` step
-  are visible to later steps as ordinary edits.
+  (`passthrough`, `drop`) are logged at WARN and counted; failures absorbed by an
+  `OnError` step are visible to later steps as ordinary edits, and are logged at WARN
+  (naming the absorbing step) and counted with `manipulation.absorbed\{absorber,...\}`.
 * `passthrough` is explicit opt-in; no path silently passes a failed record through.
 * Decode-time cap trips (see <<resource-control>>) are engine failures, never
   attributable to a step, and always behave as `fail` — even under `onError:
   passthrough`.
-* Every failure is logged at WARN with `topic`, `partition`, `direction`, `policy`,
-  `category` (`permanent` or `temporary`), `stepIndex` and `plugin`, and counted with
-  `manipulation.errors\{policy,category,...\}` (see <<metrics>>).
+* Every failure is logged at WARN and counted with
+  `manipulation.errors\{policy,category,...\}` (see <<metrics>>). Every absorption is
+  logged at WARN with `topic`, `partition`, `direction`, `category` (`permanent` or
+  `temporary`), the origin attribution (`stepIndex` and `plugin`) and the absorber's
+  attribution — `policy` for a terminal-policy absorption, `absorber` and
+  `absorberStepIndex` for a step absorption — and counted with
+  `manipulation.absorbed\{absorber,category,...\}`.
 * Under `respond`, Java clients do not expose `recordErrors`; clients observe the
   partition error codes — `InvalidRecordException` (permanent) or `UnknownServerException`
   (temporary, retriable). Fetch-side, clients observe the partition error codes on the

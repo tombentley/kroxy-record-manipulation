@@ -98,7 +98,9 @@ import static org.slf4j.LoggerFactory.getLogger;
  *       partitions would have been answered per another policy;</li>
  *   <li>record-axis steps run in order per record; a step's record is attributed to the failing step
  *       (pipeline index + plugin name), and every failure is logged and counted
- *       ({@code manipulation.errors{policy,category}}).</li>
+ *       ({@code manipulation.errors{policy,category}}); every absorption — by a step's {@code recover} or by the
+ *       terminal policy — is logged and counted with the absorber's configured name
+ *       ({@code manipulation.absorbed{absorber,category}}).</li>
  * </ul>
  */
 public final class RecordManipulationFilter implements
@@ -566,18 +568,36 @@ public final class RecordManipulationFilter implements
         ErrorPolicy defaultPolicy = init.defaultErrorPolicy();
         String topicName = workItem.topicName();
         int partitionIndex = workItem.partitionIndex();
-        RecordFold.FailureReporter reporter = (failure, policy) -> {
+        RecordFold.FailureReporter reporter = (failure, absorption) -> {
             String category = categoryLabel(failure.cause());
-            ManipulationMetrics.errorsCounter(clusterName, direction.name(), policy.policy().wire(), category).increment();
-            LOGGER.atWarn()
-                    .addKeyValue("topic", topicName)
-                    .addKeyValue("partition", partitionIndex)
-                    .addKeyValue("direction", direction.name())
-                    .addKeyValue("policy", policy.policy().wire())
-                    .addKeyValue("category", category)
-                    .addKeyValue("stepIndex", failure.stepIndex())
-                    .addKeyValue("plugin", failure.pluginName())
-                    .log("Manipulation failed; the configured onError policy was applied to the record");
+            ManipulationMetrics.absorbedCounter(clusterName, direction.name(), absorption.absorber(), category).increment();
+            switch (absorption) { // exhaustive over the sealed Absorption hierarchy
+                case RecordFold.Absorption.ByPolicy byPolicy -> {
+                    // the terminal policy absorbed it: also counted in manipulation.errors, as before
+                    ManipulationMetrics.errorsCounter(clusterName, direction.name(), byPolicy.policy().policy().wire(), category).increment();
+                    LOGGER.atWarn()
+                            .addKeyValue("topic", topicName)
+                            .addKeyValue("partition", partitionIndex)
+                            .addKeyValue("direction", direction.name())
+                            .addKeyValue("policy", byPolicy.policy().policy().wire())
+                            .addKeyValue("category", category)
+                            .addKeyValue("stepIndex", failure.stepIndex())
+                            .addKeyValue("plugin", failure.pluginName())
+                            .setCause(failure.cause())
+                            .log("Manipulation failed; the configured onError policy was applied to the record");
+                }
+                case RecordFold.Absorption.ByStep byStep -> LOGGER.atWarn()
+                        .addKeyValue("topic", topicName)
+                        .addKeyValue("partition", partitionIndex)
+                        .addKeyValue("direction", direction.name())
+                        .addKeyValue("category", category)
+                        .addKeyValue("stepIndex", failure.stepIndex())
+                        .addKeyValue("plugin", failure.pluginName())
+                        .addKeyValue("absorber", byStep.plugin())
+                        .addKeyValue("absorberStepIndex", byStep.pipelineIndex())
+                        .setCause(failure.cause())
+                        .log("Failure absorbed by a configured step; the pipeline continued with the substitution applied");
+            }
         };
         return RecordFold.create(pipeline, direction, executor, recordsMeter, defaultPolicy, reporter,
                 topicName, partitionIndex, workItem.subject());

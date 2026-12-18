@@ -516,6 +516,25 @@ class RecordManipulationFilterErrorTest {
     }
 
     @Test
+    void aFailureAbsorbedByAStepIsCountedWithTheAbsorbersName() {
+        var absorber = absorber(RecordEdit.builder().clearValue().build());
+        var filter = filterWith(INTO_CLUSTER,
+                List.of(new ConfiguredStep("failer", failingOnValue("bad", false), FAIL),
+                        new ConfiguredStep("absorber", absorber, FAIL)),
+                FAIL);
+        var request = produceRequest(TOPIC, "bad");
+        var header = new RequestHeaderData();
+        var context = MockFilterContext.builder(header, request).build();
+
+        var stage = filter.onProduceRequest(ProduceRequestData.HIGHEST_SUPPORTED_VERSION, header, request, context);
+
+        assertThat(stage).succeedsWithin(Duration.ZERO);
+        assertThat(absorbedMetric("INTO_CLUSTER", "absorber", "permanent")).isEqualTo(1.0);
+        // not a terminal-policy absorption: manipulation.errors{policy=passthrough} stays at zero
+        assertThat(errorsMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(0.0);
+    }
+
+    @Test
     void firstAbsorberWins() {
         var clearValue = absorber(RecordEdit.builder().clearValue().build());
         var clearKey = absorber(RecordEdit.builder().clearKey().build());
@@ -583,6 +602,7 @@ class RecordManipulationFilterErrorTest {
                 .hasMessageInstanceOfSatisfying(ProduceRequestData.class,
                         forwarded -> assertThat(recordValuesOf(forwarded)).containsExactly("bad")));
         assertThat(errorsMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(1.0);
+        assertThat(absorbedMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(1.0);
     }
 
     private static List<ProduceResponseData.TopicProduceResponse> topics(ProduceResponseData response) {
@@ -812,6 +832,16 @@ class RecordManipulationFilterErrorTest {
                 .tag(ManipulationMetrics.VIRTUAL_CLUSTER_LABEL, MockFilterContext.DEFAULT_VIRTUAL_CLUSTER_NAME)
                 .tag(ManipulationMetrics.DIRECTION_LABEL, direction)
                 .tag(ManipulationMetrics.POLICY_LABEL, policy)
+                .tag(ManipulationMetrics.CATEGORY_LABEL, category)
+                .counter();
+        return counter == null ? 0.0 : counter.count();
+    }
+
+    private static double absorbedMetric(String direction, String absorber, String category) {
+        var counter = Metrics.globalRegistry.find(ManipulationMetrics.ABSORBED)
+                .tag(ManipulationMetrics.VIRTUAL_CLUSTER_LABEL, MockFilterContext.DEFAULT_VIRTUAL_CLUSTER_NAME)
+                .tag(ManipulationMetrics.DIRECTION_LABEL, direction)
+                .tag(ManipulationMetrics.ABSORBER_LABEL, absorber)
                 .tag(ManipulationMetrics.CATEGORY_LABEL, category)
                 .counter();
         return counter == null ? 0.0 : counter.count();

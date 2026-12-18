@@ -56,8 +56,8 @@ the wiring are internal and carry comments, not API commitments.
 | NFR-SAFE-01 | Fail closed: nothing partly processed is emitted. | `RecordManipulationFilter`; `FailClosedIT` |
 | NFR-SAFE-02 | `passthrough` is opt-in, never default; configuration errors fail startup. | `ErrorPolicy` (`config`); `proxy-user-reference.adoc#startup-validation` |
 | NFR-PERF-01 | Steps do not block the assembly thread; stages may complete on any thread and are marshalled back to the assembly executor. | `RecordManipulationFilter`; `TransformOptions#executor` |
-| NFR-OBS-01 | Publishes `manipulation.records`, `manipulation.errors{policy,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags. | `ManipulationMetrics` |
-| NFR-OBS-02 | Every failure is logged at WARN with topic, partition, direction, policy, category, stepIndex and plugin. | `reportFailure` |
+| NFR-OBS-01 | Publishes `manipulation.records`, `manipulation.errors{policy,category}`, `manipulation.absorbed{absorber,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags. | `ManipulationMetrics` |
+| NFR-OBS-02 | Every failure is logged at WARN with topic, partition, direction, policy, category, stepIndex and plugin; every absorption is logged at WARN with the origin attribution (stepIndex, plugin) and the absorber's attribution (policy, or absorber and absorberStepIndex). | `reportFailure`, the `FailureReporter` in `recordTransformFor` |
 
 ## Threat model
 
@@ -75,7 +75,7 @@ clients and brokers (messages, principals, topic ids), and everything downstream
 | Configuration injection / typo keys silently ignored | Strict bind: unknown keys fail startup; enums and durations parsed strictly; the filter refuses to run misconfigured |
 | Anonymous / unauthenticated clients matching principal filters | `clientSubject` never matches anonymous clients; absence means "all clients" explicitly |
 | Proxy User credentials in config (registry basic auth) | Plaintext in the file today — *no mitigation beyond file permissions*; documented loudly; Kroxylicious will gain a secret-resolution surface eventually |
-| Metric label cardinality (topic names as tags) | Deliberately absent: tags are `virtual_cluster`, `direction`, `policy`, `category` only |
+| Metric label cardinality (topic names as tags) | Deliberately absent: tags are `virtual_cluster`, `direction`, `policy`, `category`, `absorber` only; `absorber` draws from configured names (plugin names, policy wire names), never record content |
 | Partially-transformed record forwarded on internal failure | Never: unattributable failures behave as `fail` (connection closed); fetch-side `respond` rewrites only guilty partitions and leaves siblings deliverable |
 | `drop` on produce excising a client-visible record silently | Forbidden: rejected at startup (config) and at the pipeline (belt and braces) |
 | `passthrough` masking data loss | Opt-in only; never the default; failures still logged and counted |

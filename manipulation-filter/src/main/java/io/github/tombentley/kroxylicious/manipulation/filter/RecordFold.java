@@ -60,11 +60,13 @@ import static org.slf4j.LoggerFactory.getLogger;
  *       boundary and fails the record;</li>
  *   <li>a drop edit ends the pipeline: later steps are not invoked and the drop is honoured
  *       ({@code OUT_OF_CLUSTER}) or rejected ({@code INTO_CLUSTER});</li>
+ *   <li>a failure absorbed rather than propagated — by a step whose {@code recover} completed normally, or by the
+ *       terminal policy — is reported to the configured {@link FailureReporter} with the absorber's attribution
+ *       (see {@link Absorption});</li>
  *   <li>a failure that survives every step is handled per the terminal error policy in effect for the failing
  *       step (its own manipulation's, or the filter-wide default when the attribution does not index the
  *       pipeline): {@code fail} and {@code respond} fail the partition — nothing partial is emitted;
- *       {@code passthrough} emits the record untouched; {@code drop} (fetch-direction only) excises it.
- *       Absorbed failures are reported to the configured {@link FailureReporter};</li>
+ *       {@code passthrough} emits the record untouched; {@code drop} (fetch-direction only) excises it;</li>
  *   <li>the whole fold runs inside one engine transform, so it occupies one engine window slot per record, and
  *       the fold itself executes strictly sequentially per record.</li>
  * </ul>
@@ -76,19 +78,87 @@ final class RecordFold {
     }
 
     /**
-     * Reports a record-scope failure that was absorbed by the terminal error policy rather than propagated:
-     * {@code passthrough} (the record is emitted untouched) or {@code drop} (the record is excised).
+     * Who absorbed a failure that was standing: a pipeline step whose {@code recover} completed normally, or the
+     * terminal error policy. {@link FailureReporter} implementations are handed one of these alongside the failure
+     * so they can attribute the absorption to the absorber rather than to the failure's origin.
+     *
+     * <p>{@link #absorber()} is the absorber's <em>configured</em> name — the step's configured plugin name for
+     * {@link ByStep}, or the policy's wire name ({@code passthrough}, {@code drop}) for {@link ByPolicy}. It is a
+     * bounded vocabulary drawn from the configuration, never from record content.</p>
+     */
+    sealed interface Absorption permits Absorption.ByStep, Absorption.ByPolicy {
+
+        /**
+         * {@return the configured name of the absorber (never null nor empty)}
+         */
+        String absorber();
+
+        /**
+         * A step absorbed the failure: its {@code recover} completed with an edit while the failure was standing.
+         * @param pipelineIndex the pipeline index of the absorbing step (its 0-based position in the flattened pipeline)
+         * @param plugin the plugin name the absorbing step was configured with (never null nor empty)
+         */
+        record ByStep(int pipelineIndex, String plugin) implements Absorption {
+
+            /**
+             * Creates a {@code ByStep} absorption attribution.
+             * @param pipelineIndex the pipeline index of the absorbing step
+             * @param plugin the plugin name the absorbing step was configured with (never null nor empty)
+             * @throws NullPointerException if {@code plugin} is null
+             * @throws IllegalArgumentException if {@code plugin} is empty
+             */
+            public ByStep {
+                Objects.requireNonNull(plugin, "plugin must not be null");
+                if (plugin.isEmpty()) {
+                    throw new IllegalArgumentException("plugin must not be empty");
+                }
+            }
+
+            @Override
+            public String absorber() {
+                return plugin;
+            }
+        }
+
+        /**
+         * The terminal error policy absorbed the failure: {@code passthrough} (the record is emitted untouched)
+         * or {@code drop} (the record is excised).
+         * @param policy the terminal policy that absorbed it (never null)
+         */
+        record ByPolicy(ErrorPolicy policy) implements Absorption {
+
+            /**
+             * Creates a {@code ByPolicy} absorption attribution.
+             * @param policy the terminal policy that absorbed it (never null)
+             * @throws NullPointerException if {@code policy} is null
+             */
+            public ByPolicy {
+                Objects.requireNonNull(policy, "policy must not be null");
+            }
+
+            @Override
+            public String absorber() {
+                return policy.policy().wire();
+            }
+        }
+    }
+
+    /**
+     * Reports a record-scope failure that was absorbed rather than propagated: by a pipeline step whose
+     * {@code recover} completed normally while the failure was standing ({@link Absorption.ByStep}), or by the
+     * terminal error policy instead of propagated — {@code passthrough} (the record is emitted untouched) or
+     * {@code drop} (the record is excised) ({@link Absorption.ByPolicy}).
      * Implementations are expected to log and count the absorption; the record itself is not their concern.
      */
     @FunctionalInterface
     interface FailureReporter {
 
         /**
-         * A failure was absorbed by the given policy.
-         * @param failure the surviving failure (never null)
-         * @param policy the terminal policy that absorbed it (never null)
+         * A failure was absorbed.
+         * @param failure the absorbed failure (never null)
+         * @param absorption who absorbed it (never null)
          */
-        void absorbed(StepFailure failure, ErrorPolicy policy);
+        void absorbed(StepFailure failure, Absorption absorption);
     }
 
     /**
@@ -112,7 +182,7 @@ final class RecordFold {
      * @param recordsMeter incremented once per record, before the pipeline runs (never null)
      * @param defaultPolicy the filter-wide error policy, used for failures whose attribution does not index
      *                      the pipeline (never null)
-     * @param reporter notified when the terminal policy absorbs a surviving failure (never null)
+     * @param reporter notified when a failure is absorbed, by a step or by the terminal policy (never null)
      * @param topicName the resolved name of the topic the partition belongs to; visible to steps as
      *                  {@link StageInput#topic()} (never null)
      * @param partitionIndex the partition's index within the topic, exactly as carried by the message;
@@ -310,7 +380,13 @@ final class RecordFold {
             }
             if (outcome instanceof StepEdit edit) {
                 editAcc = editAcc.andThen(edit.edit());
+                StepFailure absorbed = failure;
                 failure = null; // an edit completing while a failure is standing absorbs it
+                if (absorbed != null) {
+                    // the outcome necessarily came from recover (transform is not invoked while a failure is
+                    // standing), so the absorbing step is this one
+                    reporter.absorbed(absorbed, new Absorption.ByStep(index, steps.get(index).plugin()));
+                }
                 if (edit.edit().isDrop()) {
                     // a drop ends the pipeline: the record is decided; no later step is invoked
                     finish();
@@ -333,7 +409,7 @@ final class RecordFold {
             ErrorPolicy policy = policyOf(steps, surviving, defaultPolicy);
             switch (policy.policy()) {
                 case PASSTHROUGH -> {
-                    reporter.absorbed(surviving, policy);
+                    reporter.absorbed(surviving, new Absorption.ByPolicy(policy));
                     // the record goes on the wire untouched, keeping the pristine splice path; the partial edits
                     // accumulated before the failure are discarded with the rest of the failed manipulation
                     result.complete(RecordEdit.keep());
@@ -344,7 +420,7 @@ final class RecordFold {
                         result.completeExceptionally(failureException(surviving));
                         return;
                     }
-                    reporter.absorbed(surviving, policy);
+                    reporter.absorbed(surviving, new Absorption.ByPolicy(policy));
                     result.complete(RecordEdit.drop());
                 }
                 case FAIL, RESPOND -> result.completeExceptionally(failureException(surviving));
