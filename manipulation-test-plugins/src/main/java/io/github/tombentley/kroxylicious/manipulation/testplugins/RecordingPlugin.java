@@ -20,12 +20,12 @@ import io.kroxylicious.proxy.plugin.Plugin;
 
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
  * A step that records what it saw and changes nothing. {@code transform} is invoked only while no failure is
@@ -107,7 +107,7 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
             return closed.get();
         }
 
-        private void journal(StageInput input) {
+        private void journal(StepInput input) {
             int concurrent = inFlight.incrementAndGet();
             maxInFlight.accumulateAndGet(concurrent, Math::max);
             try {
@@ -148,7 +148,7 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
     }
 
     @Override
-    public RecordTransform configure(Config config, TransformInitializationContext context) {
+    public RecordTransform configure(Config config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         State state = state(config.id());
         return new RecordingTransform(state);
@@ -170,7 +170,7 @@ public final class RecordingPlugin implements RecordTransformService<RecordingPl
         }
 
         @Override
-        public CompletionStage<StepOutcome> transform(StageInput input) {
+        public CompletionStage<StepOutcome> transform(StepInput input) {
             state.journal(input);
             return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
         }

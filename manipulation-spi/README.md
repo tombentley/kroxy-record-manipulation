@@ -22,7 +22,7 @@ categorisation, validity windows, the zero-marshalling rule).
 
 | Package | Contents |
 |---|---|
-| `...spi.record` | `RecordTransformService` → `RecordTransform`; `StageInput`, `StepOutcome` (sealed: `StepEdit`), `StepFailure` (the fold-manufactured failure report, not an outcome), `TransformInitializationContext` |
+| `...spi.record` | `RecordTransformService` → `RecordTransform`; `StepInput`, `StepOutcome` (sealed: `StepEdit`), `StepFailure` (the fold-manufactured failure report, not an outcome), `RecordInitializationContext` |
 | `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload`, `PayloadContext`, `PayloadCodec`, `CodecTag`, `PayloadInitializationContext` |
 | `...spi.error` | `TransformException` (sealed) and its `PermanentTransformException` / `TemporaryTransformException` cases — the categorisation channel |
 | `...spi.service` | `ServiceFactory` — the named-service contract |
@@ -42,7 +42,7 @@ kit third-party codec developers run to prove their codec.
 | FR-SPI-03 | `Payload` reuses a carried tree iff codec class `==`, `schemaKey` equal, tree type matches; else encode once and re-parse; writes encode lazily, at most once. | `Payload#as`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | FR-SPI-04 | `PayloadContext` exposes topic, partition (boxed), subject and accumulated headers in a managed pipeline; null/empty out-of-band (`PayloadContext.simple()`). | `PayloadContext`; `nestedStepSeesHeadersAsFoldedAsOfItsPositionInThePipeline` |
 | FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`. | `spi.error` |
-| FR-SPI-06 | Initialization contexts offer `pluginInstance` and `serviceClient`. | `TransformInitializationContext`, `PayloadInitializationContext` |
+| FR-SPI-06 | Initialization contexts offer `pluginInstance` and `serviceClient`. | `RecordInitializationContext`, `PayloadInitializationContext` |
 | FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-sdk` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` |
 | NFR-COMPAT-01 | Additive-only evolution within a major from the freezing release; japicmp gate breaks the build otherwise, 0.x included.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
 | NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. **Disabled in CI until the freezing release is tagged and published.**[^gate] | `.github/workflows/ci.yml` |

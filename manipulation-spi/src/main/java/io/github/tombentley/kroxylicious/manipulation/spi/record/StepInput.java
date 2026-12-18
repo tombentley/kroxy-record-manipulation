@@ -23,7 +23,7 @@ import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
  * see the buffer-view contract in the {@linkplain io.github.tombentley.kroxylicious.manipulation.records}
  * package documentation.</p>
  */
-public interface StageInput {
+public interface StepInput {
 
     /**
      * The topic of the partition this record belongs to. The name is already resolved: for produce and fetch

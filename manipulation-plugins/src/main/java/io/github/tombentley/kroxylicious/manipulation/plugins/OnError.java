@@ -16,13 +16,13 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
  * A decorator that absorbs failures reported by earlier steps in a record's pipeline.
@@ -78,19 +78,19 @@ public final class OnError implements RecordTransformService<OnError.Config> {
     }
 
     @Override
-    public RecordTransform configure(Config config, TransformInitializationContext context) {
+    public RecordTransform configure(Config config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         Mode mode = parseOn(config.on());
         RecordEdit substitution = substitution(config.substitute());
         return new RecordTransform() {
             @Override
-            public java.util.concurrent.CompletionStage<StepOutcome> transform(StageInput input) {
+            public java.util.concurrent.CompletionStage<StepOutcome> transform(StepInput input) {
                 // no failure is standing; there is nothing to absorb, this step changes nothing
                 return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
             }
 
             @Override
-            public java.util.concurrent.CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public java.util.concurrent.CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 if (mode == Mode.PERMANENT && !(failure.cause() instanceof PermanentTransformException)) {
                     // not a failure this decorator absorbs: the failure stands, with its origin attribution unchanged
                     return CompletableFuture.failedStage(failure.cause());

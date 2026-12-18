@@ -25,9 +25,9 @@ import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -171,9 +171,9 @@ class InjectHeaderTest {
         return new HeaderView(key, value == null ? null : ByteBuffer.wrap(bytes).asReadOnlyBuffer());
     }
 
-    private static StageInput input(StepEdit pending, List<HeaderView> originalHeaders) {
+    private static StepInput input(StepEdit pending, List<HeaderView> originalHeaders) {
         RecordView original = record(originalHeaders);
-        return new StageInput() {
+        return new StepInput() {
             @Override
             public String topic() {
                 return "test-topic";

@@ -19,9 +19,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -83,7 +83,7 @@ class TestPluginsTest {
         var temporary = new ScriptedFailurePlugin()
                 .configure(new ScriptedFailurePlugin.Config("boom", "temporary", null), null);
 
-        assertThatThrownBy(() -> temporary.transform(new FakeStageInput()))
+        assertThatThrownBy(() -> temporary.transform(new FakeStepInput()))
                 .isInstanceOf(TemporaryTransformException.class);
     }
 
@@ -92,7 +92,7 @@ class TestPluginsTest {
         var failure = new StepFailure(new PermanentTransformException("origin"), 3, "OtherPlugin");
         var plugin = new ScriptedFailurePlugin()
                 .configure(new ScriptedFailurePlugin.Config("boom", null, null), null);
-        StageInput input = new FakeStageInput();
+        StepInput input = new FakeStepInput();
 
         assertThatThrownBy(() -> plugin.recover(failure, input).toCompletableFuture().join())
                 .isInstanceOf(java.util.concurrent.CompletionException.class)
@@ -103,7 +103,7 @@ class TestPluginsTest {
     void latencyPluginHoldsTheStageUntilReleased() {
         var plugin = new LatencyPlugin()
                 .configure(new LatencyPlugin.Config("test-gate"), null);
-        StageInput input = new FakeStageInput();
+        StepInput input = new FakeStepInput();
 
         var stage = plugin.transform(input);
 
@@ -115,10 +115,10 @@ class TestPluginsTest {
     }
 
     /**
-     * A minimal {@link StageInput} for tests that never touches the views: {@code batch()}, {@code offset()},
+     * A minimal {@link StepInput} for tests that never touches the views: {@code batch()}, {@code offset()},
      * {@code timestamp()}, {@code sequence()}, {@code sizeInBytes()} and {@code resolved()} throw unsupported.
      */
-    private record FakeStageInput() implements StageInput {
+    private record FakeStepInput() implements StepInput {
 
         @Override
         public String topic() {

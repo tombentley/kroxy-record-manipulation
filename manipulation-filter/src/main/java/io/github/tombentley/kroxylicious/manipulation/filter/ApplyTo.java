@@ -34,12 +34,12 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
  * The bridge between the record scope and the payload scope: applies a nested payload-scope step to one record
@@ -83,7 +83,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
     }
 
     @Override
-    public RecordTransform configure(ApplyToConfig config, TransformInitializationContext context) {
+    public RecordTransform configure(ApplyToConfig config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         Objects.requireNonNull(context, "context must not be null");
         PayloadInitializationContext payloadContext = new PayloadInitializationContext() {
@@ -110,7 +110,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
     }
 
     @SuppressWarnings("unchecked")
-    private static PayloadTransformService<Object> resolveVia(ApplyToConfig.Via via, TransformInitializationContext context) {
+    private static PayloadTransformService<Object> resolveVia(ApplyToConfig.Via via, RecordInitializationContext context) {
         final PayloadTransformService<Object> viaService;
         try {
             viaService = (PayloadTransformService<Object>) context.pluginInstance(PayloadTransformService.class, via.plugin());
@@ -192,7 +192,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         }
 
         @Override
-        public CompletionStage<StepOutcome> transform(StageInput input) {
+        public CompletionStage<StepOutcome> transform(StepInput input) {
             // while a failure is standing this step is not invoked (recover is, instead); and a drop edit
             // ends the pipeline before any later step runs
             ResolvedRecord resolved = input.resolved();
@@ -210,7 +210,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
          * view this bridge already resolved — never the raw wire headers). The underlying read/write behaviour
          * is the stateless pass-through of {@link PayloadContext#simple()}.
          */
-        private static PayloadContext recordContext(StageInput input, ResolvedRecord resolved) {
+        private static PayloadContext recordContext(StepInput input, ResolvedRecord resolved) {
             return new RecordContext(input.topic(), input.partition(), input.subject(), resolved.headers());
         }
 

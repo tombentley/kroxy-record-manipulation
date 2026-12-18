@@ -31,7 +31,7 @@ public final class TestKeepStep implements RecordTransformService<TestKeepStep.C
     }
 
     @Override
-    public RecordTransform configure(Config config, TransformInitializationContext context) {
+    public RecordTransform configure(Config config, RecordInitializationContext context) {
         return input -> CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
     }
 }

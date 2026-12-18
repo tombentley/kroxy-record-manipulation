@@ -45,11 +45,11 @@ import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 
 @Plugin(configType = StaticHeader.Config.class)
 public final class StaticHeader implements RecordTransformService<StaticHeader.Config> {
@@ -61,7 +61,7 @@ public final class StaticHeader implements RecordTransformService<StaticHeader.C
     }
 
     @Override
-    public RecordTransform configure(Config config, TransformInitializationContext context) {
+    public RecordTransform configure(Config config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         if (config.key() == null || config.key().isEmpty()) {
             throw new PluginConfigurationException("key must be configured and non-empty");

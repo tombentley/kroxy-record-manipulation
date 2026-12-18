@@ -42,9 +42,9 @@ import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -130,12 +130,12 @@ class RecordFoldTest {
     private static RecordTransform absorber(RecordEdit substitution) {
         return new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return keep();
             }
 
             @Override
-            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 return outcome(edit(substitution));
             }
         };
@@ -145,12 +145,12 @@ class RecordFoldTest {
     private static RecordTransform throwingRecover(Throwable throwable) {
         return new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return keep();
             }
 
             @Override
-            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 throw new RuntimeException(throwable);
             }
         };
@@ -248,13 +248,13 @@ class RecordFoldTest {
         });
         var observer = step("observer", new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 invoked.add("observer:transform");
                 return keep();
             }
 
             @Override
-            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 invoked.add("observer:recover:" + failure.pluginName() + ":" + failure.stepIndex());
                 return CompletableFuture.failedStage(failure.cause());
             }
@@ -315,12 +315,12 @@ class RecordFoldTest {
         });
         var observer = step("observer", new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return keep();
             }
 
             @Override
-            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 ByteBuffer value = input.resolved().value();
                 byte[] bytes = new byte[value.remaining()];
                 value.get(bytes);
@@ -361,13 +361,13 @@ class RecordFoldTest {
         var broken = step("broken", throwingRecover(new IllegalStateException("recover blew up")));
         var later = step("later", new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 invoked.add("later:transform");
                 return keep();
             }
 
             @Override
-            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 invoked.add("later:recover:" + failure.pluginName());
                 return CompletableFuture.failedStage(failure.cause());
             }
@@ -390,12 +390,12 @@ class RecordFoldTest {
         });
         var exceptional = step("exceptional", new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return keep();
             }
 
             @Override
-            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 return CompletableFuture.failedFuture(new RuntimeException("async recover blew up"));
             }
         });
@@ -430,12 +430,12 @@ class RecordFoldTest {
         });
         var broken = step("broken", new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return keep();
             }
 
             @Override
-            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 return CompletableFuture.<StepOutcome> completedFuture(null);
             }
         });

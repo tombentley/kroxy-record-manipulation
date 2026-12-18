@@ -24,12 +24,12 @@ import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 class SchemaRegistryEnforceTest {
 
@@ -65,7 +65,7 @@ class SchemaRegistryEnforceTest {
     }
 
     private RecordTransform configure(SchemaRegistryEnforce.Config config, SchemaRegistryClient serviceClient) {
-        TransformInitializationContext context = new TransformInitializationContext() {
+        RecordInitializationContext context = new RecordInitializationContext() {
             @Override
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
                 throw new IllegalStateException("not used in these tests");
@@ -82,8 +82,8 @@ class SchemaRegistryEnforceTest {
         return new SchemaRegistryEnforce().configure(config, context);
     }
 
-    private StageInput input0(byte[] key, byte[] value) {
-        return TestSupport.stageInput(TestSupport.keep(), TestSupport.resolved(key, value));
+    private StepInput input0(byte[] key, byte[] value) {
+        return TestSupport.stepInput(TestSupport.keep(), TestSupport.resolved(key, value));
     }
 
     private static Throwable unwrap(Throwable error) {
@@ -94,7 +94,7 @@ class SchemaRegistryEnforceTest {
         return t;
     }
 
-    private static TransformException transformFailure(RecordTransform transform, StageInput input) {
+    private static TransformException transformFailure(RecordTransform transform, StepInput input) {
         try {
             StepOutcome outcome = transform.transform(input).toCompletableFuture().get();
             Assertions.fail("expected the transform to fail, but it completed with " + outcome);
@@ -107,13 +107,13 @@ class SchemaRegistryEnforceTest {
         }
     }
 
-    private static StepOutcome transformOutcome(RecordTransform transform, StageInput input) throws Exception {
+    private static StepOutcome transformOutcome(RecordTransform transform, StepInput input) throws Exception {
         return transform.transform(input).toCompletableFuture().get();
     }
 
     private static void assertValid(RecordTransform transform, byte[] key, byte[] value) throws Exception {
         StepOutcome outcome = transformOutcome(transform,
-                TestSupport.stageInput(TestSupport.keep(), TestSupport.resolved(key, value)));
+                TestSupport.stepInput(TestSupport.keep(), TestSupport.resolved(key, value)));
         Assertions.assertThat(outcome).isInstanceOf(StepEdit.class);
         Assertions.assertThat(((StepEdit) outcome).edit().isDrop()).isFalse();
     }
@@ -282,14 +282,14 @@ class SchemaRegistryEnforceTest {
         RecordTransform transform = configure(config("recordValue"));
         StepFailure failure = new StepFailure(new PermanentTransformException("earlier step failed"), 0, "earlier");
         ResolvedRecord resolved = TestSupport.resolved(null, null);
-        Assertions.assertThatThrownBy(() -> transform.recover(failure, TestSupport.stageInput(TestSupport.keep(), resolved)).toCompletableFuture().get())
+        Assertions.assertThatThrownBy(() -> transform.recover(failure, TestSupport.stepInput(TestSupport.keep(), resolved)).toCompletableFuture().get())
                 .isInstanceOf(java.util.concurrent.ExecutionException.class)
                 .satisfies(e -> Assertions.assertThat(e.getCause()).isSameAs(failure.cause()));
     }
 
     @Test
     void rejectsUnknownService() {
-        TransformInitializationContext context = new TransformInitializationContext() {
+        RecordInitializationContext context = new RecordInitializationContext() {
             @Override
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
                 throw new IllegalStateException("not used");

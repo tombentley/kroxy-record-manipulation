@@ -33,14 +33,14 @@ the key or value, it does not keep it. An edit may carry `RecordEdit.drop()` —
 drop is honoured is the flow's decision, never the step's; steps must not branch on flow
 or direction.
 
-*Record metadata.* `StageInput.offset()`, `timestamp()`, `sequence()` and
+*Record metadata.* `StepInput.offset()`, `timestamp()`, `sequence()` and
 `sizeInBytes()` carry the wire record's metadata: the absolute log offset and the
 timestamp exactly as carried by the message, the producer-assigned sequence number or -1
 when the batch carries none, and the full on-wire size in bytes (unreliable for legacy
 magic < 2 batches). Steps cannot change these values — they describe the record as read
 from the wire, so `resolved()` always carries the same timestamp.
 
-*Composition.* Steps before yours are visible via `StageInput.pending()`; their edits
+*Composition.* Steps before yours are visible via `StepInput.pending()`; their edits
 are composed onto yours (scalars last-writer-wins; header patches concatenate in call
 order; a later wholesale header replacement supersedes all earlier header state), or an
 incoming failure is carried through. Unless your step absorbs failures, return an
@@ -48,7 +48,7 @@ incoming `StepFailure` unchanged. The first step that returns an edit instead of
 incoming failure absorbs it; a record that passes every step without absorption is
 reported to the flow's terminal failure policy.
 
-*Resolved view.* `StageInput.resolved()` gives you the record with the pending outcome
+*Resolved view.* `StepInput.resolved()` gives you the record with the pending outcome
 applied — the same bytes that will be written if no later step changes anything, so a
 masking step sees exactly what a signing step will sign. It throws
 `IllegalStateException` when the pending outcome is a failure or a drop; check the

@@ -14,17 +14,17 @@ import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * The framework's {@link StageInput}: a per-step view of one record. A fresh instance is built for every step of
+ * The framework's {@link StepInput}: a per-step view of one record. A fresh instance is built for every step of
  * a record's pipeline, so the resolved view memoized here is always exactly the record as the steps before it left
  * it — rebuilt on each step, never stale by construction. The accumulated edits are all the view carries: a
  * failure, when one is standing, is not visible here at all.
  */
-final class StageInputImpl implements StageInput {
+final class StepInputImpl implements StepInput {
 
     private final BatchView batch;
     private final RecordView original;
@@ -34,7 +34,7 @@ final class StageInputImpl implements StageInput {
     private final Subject subject;
     private @Nullable ResolvedRecord resolved;
 
-    StageInputImpl(BatchView batch, RecordView original, RecordEdit accumulated, String topic, int partition, Subject subject) {
+    StepInputImpl(BatchView batch, RecordView original, RecordEdit accumulated, String topic, int partition, Subject subject) {
         this.batch = batch;
         this.original = original;
         this.accumulated = Objects.requireNonNull(accumulated, "accumulated must not be null");

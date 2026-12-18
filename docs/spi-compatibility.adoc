@@ -75,13 +75,13 @@ in a release.
   identity. Changing that attribute to a string or any other type, or introducing an
   equality-based codec comparison, is MAJOR-only. The `schemaKey` attribute stays an
   unspecified object compared with `Objects.equals`, value-semantic by contract.
- * `StageInput` carries `topic()`, `partition()` and `subject()` from the freezing release. They are
+ * `StepInput` carries `topic()`, `partition()` and `subject()` from the freezing release. They are
    abstract methods on an interface the framework implements, never plugins — plugin source
    and binaries are unaffected by their presence. The subject type,
    `io.kroxylicious.identity.Subject`, is frozen into the contract with them: it is the
    stable kroxylicious identity model, not the deprecated `io.kroxylicious.identity.Identity`
    bridge and not the deprecated `io.kroxylicious.proxy.authentication.Subject`.
-   `StageInput` also carries the per-record metadata accessors `offset()`, `timestamp()`,
+   `StepInput` also carries the per-record metadata accessors `offset()`, `timestamp()`,
    `sequence()` and `sizeInBytes()` from the freezing release — abstract methods the framework implements
    from the wire record (the sequence number is -1 when the batch carries none); plugins
    never implement them. The pre-release `original()` accessor was removed before the first release
@@ -310,7 +310,7 @@ What you may rely on:
 * The named-service contract — `io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
   the interface a service jar implements to back the filter's `services` configuration; frozen as to
   type and meaning from the freezing release.
-* The record context (`StageInput.topic()`/`partition()`/`subject()`, the per-record metadata
+* The record context (`StepInput.topic()`/`partition()`/`subject()`, the per-record metadata
   accessors `offset()`/`timestamp()`/`sequence()`/`sizeInBytes()`, and the matching
   `PayloadContext` default methods plus `headers()` with `HeaderView`): the values are
   present in a managed pipeline, frozen as to type and meaning; out-of-band, the

@@ -19,7 +19,7 @@ package io.github.tombentley.kroxylicious.manipulation.spi.record;
  *
  * <p>Unknown names fail with an unchecked exception; the type is unspecified.</p>
  */
-public interface TransformInitializationContext {
+public interface RecordInitializationContext {
 
     /**
      * Gets a plugin instance for the given plugin type and name. The caller owns the returned instance and

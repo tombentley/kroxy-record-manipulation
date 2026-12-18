@@ -26,9 +26,9 @@ import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -166,12 +166,12 @@ class OnErrorTest {
         }
     };
 
-    private static StageInput input() {
+    private static StepInput input() {
         return input(RecordEdit.keep());
     }
 
-    private static StageInput input(RecordEdit accumulated) {
-        return new StageInput() {
+    private static StepInput input(RecordEdit accumulated) {
+        return new StepInput() {
             @Override
             public String topic() {
                 return "test-topic";

@@ -32,8 +32,8 @@ import io.github.tombentley.kroxylicious.manipulation.filter.RecordManipulationF
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -69,7 +69,7 @@ class SchemaRegistryEnforceBatchTest {
     }
 
     private RecordTransform configureEnforcer() {
-        TransformInitializationContext context = new TransformInitializationContext() {
+        RecordInitializationContext context = new RecordInitializationContext() {
             @Override
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
                 throw new IllegalStateException("not used in these tests");

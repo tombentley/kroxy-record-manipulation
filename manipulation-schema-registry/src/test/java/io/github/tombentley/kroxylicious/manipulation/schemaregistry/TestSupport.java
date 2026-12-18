@@ -28,8 +28,8 @@ import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
 final class TestSupport {
 
@@ -101,9 +101,9 @@ final class TestSupport {
                 0L);
     }
 
-    static StageInput stageInput(StepEdit pending, ResolvedRecord resolved) {
+    static StepInput stepInput(StepEdit pending, ResolvedRecord resolved) {
         RecordView backing = recordView(resolved.key(), resolved.value());
-        return new StageInput() {
+        return new StepInput() {
             @Override
             public String topic() {
                 return "test-topic";

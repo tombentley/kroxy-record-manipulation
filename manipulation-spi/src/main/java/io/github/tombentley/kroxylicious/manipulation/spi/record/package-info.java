@@ -42,22 +42,22 @@
  *       infer one; whether a drop edit is permitted is decided by the flow, not by the step. A drop edit ends
  *       the step's pipeline: the flow decides whether the record is excised (fetch) or fails (produce), and no
  *       later step runs.</li>
- *   <li><b>The record context.</b> {@code StageInput.topic()}, {@code StageInput.partition()} and
- *       {@code StageInput.subject()} say where the record is and on whose behalf it is being processed:
+ *   <li><b>The record context.</b> {@code StepInput.topic()}, {@code StepInput.partition()} and
+ *       {@code StepInput.subject()} say where the record is and on whose behalf it is being processed:
  *       the topic name (already resolved for id-referenced topics), the 0-based partition index as carried
  *       by the message, and the client subject — INTO_CLUSTER, the producer the proxy is speaking for;
  *       OUT_OF_CLUSTER, the consumer. Anonymous clients see an anonymous subject (empty principals), never
  *       null. In a managed pipeline these values are always known. The subject type,
  *       {@code io.kroxylicious.identity.Subject}, is the stable kroxylicious identity model — the one type
  *       outside this project referenced by the record- and payload-scope contracts.</li>
- *   <li><b>The record metadata.</b> {@code StageInput.offset()}, {@code StageInput.timestamp()},
- *       {@code StageInput.sequence()} and {@code StageInput.sizeInBytes()} carry the wire record's metadata on
+ *   <li><b>The record metadata.</b> {@code StepInput.offset()}, {@code StepInput.timestamp()},
+ *       {@code StepInput.sequence()} and {@code StepInput.sizeInBytes()} carry the wire record's metadata on
  *       every record: the absolute log offset and the timestamp exactly as carried by the message, the
  *       producer-assigned sequence number or -1 when the batch carries none (mirroring
  *       {@code RecordView#sequence()}), and the full on-wire size in bytes (unreliable for legacy
  *       magic &lt; 2 batches). Steps cannot change these values; they describe the record as read from the
  *       wire, not as it may have been edited.</li>
- *   <li><b>Views.</b> The batch view and everything obtained from {@code StageInput.resolved()} are valid
+ *   <li><b>Views.</b> The batch view and everything obtained from {@code StepInput.resolved()} are valid
  *       only for the duration of the step invocation. Do not retain them, do not mutate them, do not hand
  *       them to another thread.</li>
  * </ul>
@@ -91,7 +91,7 @@
  *     public record Config(String key, String value) { }
  *
  *     @Override
- *     public RecordTransform configure(Config config, TransformInitializationContext context)
+ *     public RecordTransform configure(Config config, RecordInitializationContext context)
  *             throws PluginConfigurationException {
  *         if (config.key() == null || config.key().isEmpty()) {
  *             throw new PluginConfigurationException("key must not be empty");

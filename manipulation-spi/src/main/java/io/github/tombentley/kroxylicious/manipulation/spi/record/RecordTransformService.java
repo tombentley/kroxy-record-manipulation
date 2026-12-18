@@ -28,7 +28,7 @@ public interface RecordTransformService<C> {
      * @throws PluginConfigurationException if the configuration is invalid or a required service or plugin
      *         cannot be resolved; fail startup fast rather than run misconfigured
      */
-    RecordTransform configure(C config, TransformInitializationContext context) throws PluginConfigurationException;
+    RecordTransform configure(C config, RecordInitializationContext context) throws PluginConfigurationException;
 
     /**
      * Called at shutdown with a transform previously created by {@link #configure}. The default implementation

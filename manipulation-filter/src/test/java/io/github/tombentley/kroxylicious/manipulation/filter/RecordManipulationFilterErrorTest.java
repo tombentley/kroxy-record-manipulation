@@ -50,9 +50,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -584,7 +584,7 @@ class RecordManipulationFilterErrorTest {
         // the failing step only ever sees the accumulated bytes, so it fires on the edited value
         var editor = new ConfiguredStep("editor", new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return CompletableFuture.completedFuture(
                         new StepEdit(RecordEdit.value(ByteBuffer.wrap("edited".getBytes(UTF_8)))));
             }
@@ -666,12 +666,12 @@ class RecordManipulationFilterErrorTest {
     private static RecordTransform absorberFor(Class<? extends TransformException> onlyCase, RecordEdit substitute) {
         return new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
             }
 
             @Override
-            public CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
                 if (onlyCase != null && !onlyCase.isInstance(failure.cause())) {
                     // not a failure this absorber handles: the failure stands, origin attribution unchanged
                     return CompletableFuture.failedStage(failure.cause());

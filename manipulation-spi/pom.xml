@@ -41,7 +41,7 @@
             <artifactId>kroxylicious-api</artifactId>
             <scope>provided</scope>
         </dependency>
-        <!-- For the Subject type exposed by StageInput#subject() and PayloadContext#subject().
+        <!-- For the Subject type exposed by StepInput#subject() and PayloadContext#subject().
              Provided scope: supplied by the proxy at runtime, deliberately NOT the deprecated
              io.kroxylicious.identity.Identity bridge — Subject is the stable kroxylicious identity
              model. As with kroxylicious-api, manipulation-records re-exposes kroxylicious-api at

@@ -11,13 +11,13 @@
 
 [role="_abstract"]
 Both scopes expose where the record being processed is and on whose behalf it is being
-processed. At record scope these are `StageInput` accessors, always present in a managed
+processed. At record scope these are `StepInput` accessors, always present in a managed
 pipeline; at payload scope they are `PayloadContext` default methods, present whenever
 the step is nested in a managed pipeline and absent out-of-band.
 
 [cols="1,1,1",options="header"]
 |===
-| Accessor | Record scope (`StageInput`) | Payload scope (`PayloadContext`)
+| Accessor | Record scope (`StepInput`) | Payload scope (`PayloadContext`)
 
 | `topic()` | `String topic()` — the topic name, already resolved for id-referenced topics; never null | `String topic()` — the same; null out-of-band
 | `partition()` | `int partition()` — the 0-based partition index, as carried by the message | `Integer partition()` — the same; null out-of-band (boxed so partition 0 is distinguishable from absent)

@@ -35,11 +35,11 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
@@ -65,8 +65,8 @@ class ApplyToTest {
     private static final ApplyToConfig VALUE_UPPERCASE = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
             new Via("UpperCasePayload", new UpperCasePayload.Config()));
 
-    private static TransformInitializationContext l2Context(Map<String, PayloadTransformService<?>> payloadPlugins) {
-        return new TransformInitializationContext() {
+    private static RecordInitializationContext l2Context(Map<String, PayloadTransformService<?>> payloadPlugins) {
+        return new RecordInitializationContext() {
             @Override
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
                 Object found = payloadPlugins.get(implementationName);
@@ -164,8 +164,8 @@ class ApplyToTest {
         return new String(out, StandardCharsets.UTF_8);
     }
 
-    private static StageInputImpl input(RecordView record, RecordEdit accumulated) {
-        return new StageInputImpl(null, record, accumulated, TOPIC, PARTITION, SUBJECT);
+    private static StepInputImpl input(RecordView record, RecordEdit accumulated) {
+        return new StepInputImpl(null, record, accumulated, TOPIC, PARTITION, SUBJECT);
     }
 
     /** Joins a stage, surfacing the failure itself rather than the wrapper. */

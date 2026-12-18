@@ -10,9 +10,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Applies one step to one record. While no failure is pending, {@link #transform(StageInput)} is invoked for
+ * Applies one step to one record. While no failure is pending, {@link #transform(StepInput)} is invoked for
  * every record, sequentially with respect to the other steps for the same record, in the configured order.
- * While a failure is pending a step's {@link #recover(StepFailure, StageInput)} is invoked instead —
+ * While a failure is pending a step's {@link #recover(StepFailure, StepInput)} is invoked instead —
  * {@code transform} is not called.
  *
  * <p>Steps for different records may be invoked concurrently (a bounded number at a time), so implementations
@@ -36,12 +36,12 @@ public interface RecordTransform {
 
     /**
      * Applies this step to the given record. Invoked only when no failure is pending; the input is always
-     * edit-shaped — {@link StageInput#resolved()} resolves the record with the accumulated edits applied.
+     * edit-shaped — {@link StepInput#resolved()} resolves the record with the accumulated edits applied.
      *
      * @param input the record, its batch, and the edits of the steps before this one (never null)
      * @return a stage completing with this step's outcome (never null)
      */
-    CompletionStage<StepOutcome> transform(StageInput input);
+    CompletionStage<StepOutcome> transform(StepInput input);
 
     /**
      * Applies this step to a record that carries a pending failure: the record could not be processed by an
@@ -60,7 +60,7 @@ public interface RecordTransform {
      * @param input the record, its batch, and the edits accumulated before the failure (never null)
      * @return a stage completing with this step's outcome (never null)
      */
-    default CompletionStage<StepOutcome> recover(StepFailure failure, StageInput input) {
+    default CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
         return CompletableFuture.failedStage(failure.cause());
     }
 }

@@ -27,9 +27,9 @@ import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
@@ -184,11 +184,11 @@ final class RecordFold {
      *                      the pipeline (never null)
      * @param reporter notified when a failure is absorbed, by a step or by the terminal policy (never null)
      * @param topicName the resolved name of the topic the partition belongs to; visible to steps as
-     *                  {@link StageInput#topic()} (never null)
+     *                  {@link StepInput#topic()} (never null)
      * @param partitionIndex the partition's index within the topic, exactly as carried by the message;
-     *                       visible to steps as {@link StageInput#partition()}
+     *                       visible to steps as {@link StepInput#partition()}
      * @param subject the subject of the client on whose behalf the records are being processed;
-     *                visible to steps as {@link StageInput#subject()} (never null; anonymous for anonymous clients)
+     *                visible to steps as {@link StepInput#subject()} (never null; anonymous for anonymous clients)
      * @return the engine transform (never null)
      */
     static io.github.tombentley.kroxylicious.manipulation.records.RecordEditor create(List<ConfiguredStep> steps,
@@ -265,7 +265,7 @@ final class RecordFold {
                 return;
             }
             ConfiguredStep step = steps.get(index);
-            StageInputImpl input = new StageInputImpl(batch, record, editAcc, topicName, partitionIndex, subject);
+            StepInputImpl input = new StepInputImpl(batch, record, editAcc, topicName, partitionIndex, subject);
             StepFailure standing = failure;
             if (standing != null) {
                 runRecovery(index, step, standing, input);
@@ -302,7 +302,7 @@ final class RecordFold {
         }
 
         @edu.umd.cs.findbugs.annotations.SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null stages at runtime; the standing failure stands
-        private void runRecovery(int index, ConfiguredStep step, StepFailure standing, StageInputImpl input) {
+        private void runRecovery(int index, ConfiguredStep step, StepFailure standing, StepInputImpl input) {
             final CompletionStage<StepOutcome> stage;
             try {
                 stage = step.transform().recover(standing, input);

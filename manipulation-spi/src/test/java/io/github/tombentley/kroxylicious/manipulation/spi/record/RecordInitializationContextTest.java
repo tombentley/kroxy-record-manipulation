@@ -14,10 +14,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for {@link TransformInitializationContext}: a map-backed implementation of the context, and the
+ * Tests for {@link RecordInitializationContext}: a map-backed implementation of the context, and the
  * behaviour a caller may rely on (lookup by name, unchecked failure for unknown names).
  */
-class TransformInitializationContextTest {
+class RecordInitializationContextTest {
 
     private interface GreetingService {
         String greet();
@@ -25,9 +25,9 @@ class TransformInitializationContextTest {
 
     private static final GreetingService HELLO = () -> "hello";
 
-    private static TransformInitializationContext contextBackedBy(Map<String, Object> services,
-                                                                  Map<String, Object> plugins) {
-        return new TransformInitializationContext() {
+    private static RecordInitializationContext contextBackedBy(Map<String, Object> services,
+                                                               Map<String, Object> plugins) {
+        return new RecordInitializationContext() {
             @Override
             @SuppressWarnings("unchecked")
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
@@ -56,26 +56,26 @@ class TransformInitializationContextTest {
 
     @Test
     void serviceClientReturnsTheNamedService() {
-        TransformInitializationContext context = contextBackedBy(Map.of("greeter", HELLO), Map.of());
+        RecordInitializationContext context = contextBackedBy(Map.of("greeter", HELLO), Map.of());
         assertThat(context.serviceClient(GreetingService.class, "greeter").greet()).isEqualTo("hello");
     }
 
     @Test
     void pluginInstanceReturnsTheNamedPlugin() {
-        TransformInitializationContext context = contextBackedBy(Map.of(), Map.of("greeter", HELLO));
+        RecordInitializationContext context = contextBackedBy(Map.of(), Map.of("greeter", HELLO));
         assertThat(context.pluginInstance(GreetingService.class, "greeter").greet()).isEqualTo("hello");
     }
 
     @Test
     void unknownServiceNameFailsUnchecked() {
-        TransformInitializationContext context = contextBackedBy(Map.of(), Map.of());
+        RecordInitializationContext context = contextBackedBy(Map.of(), Map.of());
         assertThatThrownBy(() -> context.serviceClient(GreetingService.class, "nowhere"))
                 .isInstanceOf(RuntimeException.class);
     }
 
     @Test
     void unknownPluginNameFailsUnchecked() {
-        TransformInitializationContext context = contextBackedBy(Map.of(), Map.of());
+        RecordInitializationContext context = contextBackedBy(Map.of(), Map.of());
         assertThatThrownBy(() -> context.pluginInstance(GreetingService.class, "nowhere"))
                 .isInstanceOf(RuntimeException.class);
     }

@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class RecordTransformServiceTest {
 
-    private static final TransformInitializationContext NO_CONTEXT = new TransformInitializationContext() {
+    private static final RecordInitializationContext NO_CONTEXT = new RecordInitializationContext() {
         @Override
         public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
             throw new IllegalStateException("no plugins wired in this test");
@@ -44,7 +44,7 @@ class RecordTransformServiceTest {
     void configureReturnsATransformThatKeepsTheRecord() {
         RecordTransformService<String> service = new RecordTransformService<String>() {
             @Override
-            public RecordTransform configure(String config, TransformInitializationContext context) {
+            public RecordTransform configure(String config, RecordInitializationContext context) {
                 assertThat(config).isEqualTo("cfg");
                 assertThat(context).isSameAs(NO_CONTEXT);
                 return input -> CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
@@ -71,7 +71,7 @@ class RecordTransformServiceTest {
         boolean[] closed = { false };
         RecordTransformService<String> service = new RecordTransformService<String>() {
             @Override
-            public RecordTransform configure(String config, TransformInitializationContext context) {
+            public RecordTransform configure(String config, RecordInitializationContext context) {
                 return input -> CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
             }
 
@@ -88,7 +88,7 @@ class RecordTransformServiceTest {
     void configureIsAllowedToFailStartupFast() {
         RecordTransformService<String> service = new RecordTransformService<String>() {
             @Override
-            public RecordTransform configure(String config, TransformInitializationContext context)
+            public RecordTransform configure(String config, RecordInitializationContext context)
                     throws PluginConfigurationException {
                 throw new PluginConfigurationException("bad config");
             }
@@ -107,8 +107,8 @@ class RecordTransformServiceTest {
         assertThat(discovered).containsKey("TestKeepStep");
     }
 
-    private static StageInput stubInput() {
-        return new StageInput() {
+    private static StepInput stubInput() {
+        return new StepInput() {
             @Override
             public String topic() {
                 return "test-topic";

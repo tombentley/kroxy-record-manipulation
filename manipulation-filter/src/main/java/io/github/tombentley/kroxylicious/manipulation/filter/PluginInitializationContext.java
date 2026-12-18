@@ -13,14 +13,14 @@ import io.kroxylicious.proxy.filter.FilterFactoryContext;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 
 /**
  * The context a configured step (or a payload-scope plugin nested in a step) uses to reach the plugins and named
  * services declared alongside the steps. Plugin resolution is delegated to the proxy; named services are the
  * instances this filter created at startup, looked up by name.
  */
-final class PluginInitializationContext implements TransformInitializationContext, PayloadInitializationContext {
+final class PluginInitializationContext implements RecordInitializationContext, PayloadInitializationContext {
 
     private final FilterFactoryContext context;
     private final Map<String, AutoCloseable> services;
