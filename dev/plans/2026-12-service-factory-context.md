@@ -85,7 +85,7 @@ Configuration binding happens once, at the **proxy's parse of the enumerating pl
 
 ### The two-phase contract for enumerated plugins with configuration
 
-Specified here so the enumerated interfaces adopt it consistently; the `SchemaCompiler` instantiation is in the format-extraction plan. The shape, adapted from `KmsService.initialize(C)`/`buildKms()`:
+Specified here so the enumerated interfaces adopt it consistently; the `SchemaCompiler` instantiation is in the format-extraction plan. The shape, adapted from `KmsService.initialize(C)`/`buildKms()`. **This plan owns the two-phase enumerated-plugin contract and the value-equality requirement for wiring tokens; consuming plans (e.g. `2026-12-format-extraction.md`, which instantiates the contract for `SchemaCompiler`) reference it rather than re-specifying it.**
 
 ```java
 // Phase 1 — binds the already-YAML-bound configuration into this plugin's wiring.

@@ -1,6 +1,6 @@
-# Plan — Post-merge mop-up and the 0.1.0 release (revised 2026-12-17)
+# Plan — Post-merge mop-up and the 0.1.0 release (revised 2026-12-17, updated 2026-12-18)
 
-**Status (2026-12-17):**
+**Status (2026-12-17, updated 2026-12-18):**
 
 - **§1 landing sequence: done.** PR #15 merged on 2026-12-16 (`cad74c5`), and PR #13 is closed as
   superseded. CI is green on `main`; the living-document sweeps are clean.
@@ -14,8 +14,22 @@
   - #12's body was rewritten from §2 and §4.
   - The API-compatibility gate is disabled in CI until the freezing release (ADR 0008).
   - The stability wording in `con-stability.adoc` was corrected.
-- **What remains:** one unverified item from §1 (the demo), and the release decisions and
-  mechanics (§4). None of it is scheduled — 0.1.0 is cut when explicitly wanted.
+- **What remains:** one unverified item from §1 (the demo — now slated for retirement and
+  replacement, see below), and the release decisions and mechanics (§4). None of it is scheduled —
+  0.1.0 is cut when explicitly wanted.
+- **Updated 2026-12-18 (owner decisions):**
+  - #16 is **subsumed by `2026-12-format-extraction.md`** (the recast is its step 7; the benchmark
+    gate dissolved with the owner's ADR 0018 supersession). Close or re-scope #16 when that plan's
+    step 7 lands.
+  - The demo (`demo/schema-registry-enforce/`) will be **retired and replaced** by a new
+    payload-scope demo (`demo/schema-registry-validate/`) per the format-extraction plan's
+    step 9. The existing unverified demo stands until then.
+  - **0.1.0 does not freeze** — 0.x breakage is not a concern ahead of the separately-designated
+    freezing release (ADR 0008 unchanged). A proper test kit and benchmarks are deferred; they will
+    be done later, not at the 0.1.0 review.
+  - PR #31 was re-pointed at the ADRs; the plan set has since been substantially reworked on
+    `plan-format-modules` (presence plan, `service-factory-context` revision, format-extraction
+    rework). The branch is the record.
 
 **Governing constraint:** 0.1.0 (issue #12) is the release boundary. It is **no longer the freezing
 release** (`a835171`; ADR 0008) — the freezing release is designated separately by the project
@@ -38,7 +52,9 @@ This plan predates the `dev/README.md` process and keeps its original shape.
      in `docs/spi-compatibility.adoc` and the `-jackson3` naming example.
    - **Open:** the demo (`demo/schema-registry-enforce/run-demo.sh`) needs Podman (KRaft +
      `cp-schema-registry`) and is not in CI. It has not been run since #15, which moved
-     `ServiceFactory` and changed config spellings. Someone with Podman needs to run it.
+     `ServiceFactory` and changed config spellings. Someone with Podman needs to run it — or wait
+     for its retirement: the format-extraction plan (step 9) replaces it with a new
+     `demo/schema-registry-validate/` demonstrating the payload-scope validation path.
    - ~~Close PR #13 as superseded by #15.~~ Done.
 4. ~~`review1.md` / `review2.md` stay as records.~~ Superseded: both were deleted in `aef7b65`,
    fully absorbed into #15 and the follow-on issues.
@@ -116,7 +132,7 @@ Docs:
 | # | Issue |
 |---|---|
 | #14 | Cross-step codec memo — benchmark-gated |
-| #16 | Recast `SchemaRegistryEnforce` as a payload plugin + benchmark suite (ADR 0018) |
+| #16 | Recast `SchemaRegistryEnforce` as a payload plugin + benchmark suite (ADR 0018) | **Subsumed** by `2026-12-format-extraction.md` — the recast is its step 7, and the benchmark gate dissolved with the owner's supersession of ADR 0018; close or re-scope to the plan's non-gating benchmark follow-up once step 7 lands |
 | #17 | Header-framed wire format |
 | #18 | Subject/topic enforcement |
 | #19 | Config naming norms (feeds #12) |
@@ -132,11 +148,12 @@ Docs:
 | #29 | Record steps fail open by default (needs-decision) |
 
 #25, #28 and #29 question ADR 0004's absorption model. Decide them before the freezing release —
-ideally before 0.1.0 if they change `StepOutcome`.
+ideally before the presence plan's `ApplyTo` rewrite lands (its blast radius), at the latest before
+0.1.0 if they change `StepOutcome`.
 
-PR #31 (format-module extraction plan) is open. It builds on ADRs 0014 and 0016, still cites the
-deleted `2026-12-spi-redesign.md` (S7/F1/F2 recipe), and also edits `dev/README.md`. Re-point it at
-the ADRs when it next changes.
+PR #31 was re-pointed at the ADRs (the `2026-12-spi-redesign.md` citation is gone). The plan set
+has since been substantially reworked on `plan-format-modules`; the branch is the record. #16 is
+subsumed (see the table).
 
 ## 4. Release decisions and mechanics — **0.1.0** (open; decide at the #12 review)
 
@@ -147,12 +164,15 @@ Decisions:
   and published (ADR 0008). Enabling it means deleting the `if: ${{ false }}` line on the
   `api-compat-reference` job in `.github/workflows/ci.yml`, in the first commit after the
   freezing release. That step belongs to the freezing release, not to 0.1.0.
-- The 0.x policy (G3): may `0.x` minors break? This stays a #12-review decision.
+- **The 0.x policy (G3): decided 2026-12-18.** 0.1.0 is not the freezing release and 0.x breakage is
+  not a concern ahead of it; the freezing release is designated separately (ADR 0008 unchanged —
+  the japicmp gate stays disabled until then). No further decision needed at the 0.1.0 review.
 - Docs publication: GitHub Pages or release-attached artifacts. The guides already render in the
   build.
 - The Kafka client version matrix for the ITs.
-- A JMH benchmarks module (`manipulation-benchmarks`). It overlaps with #16's benchmark suite;
-  decide once.
+- **A JMH benchmarks module (`manipulation-benchmarks`): deferred 2026-12-18.** A proper test kit
+  and benchmarks will be done later (after this work lands), not at the 0.1.0 review; the overlap
+  with #16's benchmark suite is settled by #16's subsumption above — no decision needed now.
 - ~~Doc wording: `con-stability.adoc` said "Nothing is stable until the first release".~~ Fixed on
   2026-12-17: it now uses the freezing-release wording and lists all four `spi.*` packages.
 
@@ -167,6 +187,7 @@ Mechanics:
 ## 5. Explicitly not doing
 
 - The cross-step **memo**, except under #14 with chain-deployment evidence in hand.
-- Recasting the enforcer outside #16 (ADR 0018).
+- Recasting the enforcer outside the format-extraction plan (ADR 0018, reopened and superseded
+  there).
 - Exposing topics at record scope beyond what ADR 0012 added — that's #18's decision.
 - Anything that would require changing a contract after it has been designated frozen.
