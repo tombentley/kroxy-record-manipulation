@@ -27,6 +27,7 @@ Owns none; provides the evidence for them. The ITs pin the externally visible co
 | `OrderingIT` — batches emitted in wire order despite scrambled completion | FR-ENG-04 |
 | `BudgetThrottleIT` — over-subscription throttles via paused reads; never drops | FR-RES-01/02, NFR-RES-01 |
 | `SchemaRegistryEnforceIT` — rejects bad records (`INVALID_RECORD` + `recordErrors`); registry outage yields `UNKNOWN_SERVER_ERROR`; tombstone policy; header-framed records fail closed | FR-SR-01…04, FR-ERR-03/04, UC-3 |
+| `MultiManipulationIT` — a failing manipulation with `passthrough` contributes nothing; earlier manipulations' edits stand; later manipulations apply on the raw record (#25) | FR-PIPE-01, FR-CFG-04, FR-ERR-04 |
 | `JsonMaskIT` — property removal end-to-end | UC-1, FR-PLG-04 |
 | `InjectHeaderIT` — static header stamping | UC-2, FR-PLG-03 |
 | `RecompressionIT` — batch recompression | FR-BATCH-01, UC-4 |

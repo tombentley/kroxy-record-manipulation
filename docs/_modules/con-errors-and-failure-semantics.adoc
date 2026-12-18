@@ -18,7 +18,8 @@ categories and how they survive the payload-scope seam.
 exception (payload scope) — both fail startup before any record is processed.
 
 *At run time*, a step fails a record by throwing, by completing its stage
-exceptionally, or by returning a `StepFailure`. Raise a `PermanentTransformException`
+exceptionally, or by completing its stage with a null outcome. Raise a
+`PermanentTransformException`
 for failures attributable to the record or your configuration (a malformed payload —
 retrying will not help) and a `TemporaryTransformException` for failures of something
 you depend on (a registry, a key service, I/O — retrying later may succeed). Both are
@@ -43,9 +44,8 @@ case for structure, as with `RegistryUnavailableException` above, is recognised 
 the seam the same as at record scope.
 
 Whether a failure fails the partition, is absorbed by an `OnError` step further down the
-pipeline, or is absorbed by the terminal `onError` policy (`fail`, `drop`, `respond`,
-`passthrough`) is the flow's decision, not yours — except that returning a
-`StepFailure` unchanged is how you decline to absorb, and returning a `StepEdit`
-instead of an incoming failure is how you absorb. The full policy matrix, what the
-client observes, and how to operate it are documented in the Proxy User reference's
-error-handling section.
+block, or is absorbed by the block's `onError` policy (`fail`, `drop`, `respond`,
+`passthrough`) is the flow's decision, not yours — except that not overriding `recover`
+is how you decline to absorb, and completing `recover` with a `StepEdit` is how you
+absorb. The full policy matrix, what the client observes, and how to operate it are
+documented in the Proxy User reference's error-handling section.

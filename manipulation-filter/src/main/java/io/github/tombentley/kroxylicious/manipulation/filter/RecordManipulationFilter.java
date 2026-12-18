@@ -90,7 +90,9 @@ import static org.slf4j.LoggerFactory.getLogger;
  *   <li>{@code respond}: the broker never sees the produce request — every partition of it is answered with an
  *       error (KIP-467). On fetch/share-fetch responses, each failed partition is rewritten with no records and
  *       an error code; sibling partitions deliver normally;</li>
- *   <li>{@code passthrough}: the record is forwarded untouched (the failure is logged and counted);</li>
+ *   <li>{@code passthrough}: the failing manipulation contributes nothing to the record — its edits are discarded
+ *       and the failure is logged and counted; the remaining manipulations still apply, on the record as of the
+ *       start of the failed manipulation (single matching manipulation: the record is forwarded untouched);</li>
  *   <li>{@code drop} (fetch direction only): the record is excised (the failure is logged and counted);</li>
  *   <li>a failure unattributable to a step (a plugin bug, an engine failure) always fails the message, whatever
  *       the configured policies are;</li>
@@ -506,9 +508,20 @@ public final class RecordManipulationFilter implements
                 : Errors.INVALID_RECORD.code();
     }
 
-    private static List<ConfiguredStep> pipelineOf(PartitionWorkItem workItem) {
+    /**
+     * {@return the blocks of the work item's pipeline: one block per matching manipulation, in configured order}
+     * The same order {@link #pipelineOf} flattens, so both views of the pipeline agree by construction.
+     */
+    private static List<RecordFold.Block> blocksOf(PartitionWorkItem workItem) {
         return workItem.manipulations().stream()
-                .flatMap(manipulation -> manipulation.steps().stream())
+                .map(manipulation -> new RecordFold.Block(manipulation.steps()))
+                .toList();
+    }
+
+    private static List<ConfiguredStep> pipelineOf(PartitionWorkItem workItem) {
+        // must stay in the same order as blocksOf: block i's steps are a contiguous run of the flattened pipeline
+        return blocksOf(workItem).stream()
+                .flatMap(block -> block.steps().stream())
                 .toList();
     }
 
@@ -556,15 +569,16 @@ public final class RecordManipulationFilter implements
     }
 
     /**
-     * The record axis: the ordered pipeline of the configured steps of every matching manipulation, run inside one
-     * engine editor per record (one engine window slot per record, sequential steps per record).
+     * The record axis: the ordered blocks of the matching manipulation set — one block per manipulation, its steps
+     * in configured order — flattened into one pipeline, run inside one engine editor per record (one engine
+     * window slot per record, sequential steps per record).
      */
     private RecordEditor recordTransformFor(PartitionWorkItem workItem,
                                             Direction direction,
                                             Executor executor,
                                             Counter recordsMeter,
                                             String clusterName) {
-        List<ConfiguredStep> pipeline = pipelineOf(workItem);
+        List<RecordFold.Block> blocks = blocksOf(workItem);
         ErrorPolicy defaultPolicy = init.defaultErrorPolicy();
         String topicName = workItem.topicName();
         int partitionIndex = workItem.partitionIndex();
@@ -584,7 +598,7 @@ public final class RecordManipulationFilter implements
                             .addKeyValue("stepIndex", failure.stepIndex())
                             .addKeyValue("plugin", failure.pluginName())
                             .setCause(failure.cause())
-                            .log("Manipulation failed; the configured onError policy was applied to the record");
+                            .log("Manipulation failed; its configured onError policy was applied to the record");
                 }
                 case RecordFold.Absorption.ByStep byStep -> LOGGER.atWarn()
                         .addKeyValue("topic", topicName)
@@ -599,7 +613,7 @@ public final class RecordManipulationFilter implements
                         .log("Failure absorbed by a configured step; the pipeline continued with the substitution applied");
             }
         };
-        return RecordFold.create(pipeline, direction, executor, recordsMeter, defaultPolicy, reporter,
+        return RecordFold.create(blocks, direction, executor, recordsMeter, defaultPolicy, reporter,
                 topicName, partitionIndex, workItem.subject());
     }
 

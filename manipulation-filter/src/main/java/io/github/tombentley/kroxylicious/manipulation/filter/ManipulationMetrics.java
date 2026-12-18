@@ -55,9 +55,10 @@ public final class ManipulationMetrics {
     }
 
     /**
-     * The counter of failures observed while applying manipulations. Incremented once per record whose failure
-     * was absorbed by the terminal policy ({@code passthrough}/{@code drop}) and once per failed partition
-     * under {@code fail}/{@code respond}. Absorptions are additionally counted, with the absorber's name, in
+     * The counter of failures observed while applying manipulations. Incremented once per absorption by a block's
+     * {@code passthrough}/{@code drop} catch and once per failed partition under {@code fail}/{@code respond}.
+     * A record is counted once per failed manipulation (block), not once overall. Absorptions are additionally
+     * counted, with the absorber's name, in
      * {@link #absorbedCounter(String, String, String, String)}.
      * @param clusterName the virtual cluster name
      * @param direction the direction the records were travelling in ({@code INTO_CLUSTER} or {@code OUT_OF_CLUSTER})
@@ -78,11 +79,12 @@ public final class ManipulationMetrics {
 
     /**
      * The counter of failures absorbed while applying manipulations. Incremented once per absorption, whether
-     * the absorber was a step whose {@code recover} completed normally or the terminal policy.
+     * the absorber was a step whose {@code recover} completed normally or a block's {@code onError} policy
+     * (a record may absorb once per failed manipulation).
      * @param clusterName the virtual cluster name
      * @param direction the direction the records were travelling in ({@code INTO_CLUSTER} or {@code OUT_OF_CLUSTER})
      * @param absorber the configured name of the absorber: the plugin name of the step that absorbed the failure,
-     *                 or the wire name of the terminal policy that absorbed it ({@code passthrough}, {@code drop}).
+     *                 or the wire name of the policy that absorbed it ({@code passthrough}, {@code drop}).
      *                 Bounded by the configuration, never by record content.
      * @param category the category of the absorbed failure; {@code permanent} or {@code temporary}
      * @return the counter

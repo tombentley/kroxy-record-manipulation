@@ -22,7 +22,7 @@ the pipeline.
       clearValue: true       # clearKey | clearValue | clearHeaders; at least one must be true
 ----
 
-When the pending outcome for the record is a failure whose kind matches `on`, the
+When a failure is standing for the record and the failure's kind matches `on`, the
 configured substitution is applied instead and the failure is absorbed — later steps see
 the substituted record, not the failure. `on: permanent` absorbs only permanent failures;
 temporary failures (a registry, a key service, I/O) are left in place for the configured
@@ -32,5 +32,6 @@ clearing the value of a record that cannot be parsed.
 
 Failures absorbed by an `OnError` step are visible to later steps as ordinary edits and
 are logged at WARN (naming the absorbing step) and counted with
-`manipulation.absorbed`; failures that reach the terminal policy are logged and counted
-as well. See <<error-handling>> and <<metrics>>.
+`manipulation.absorbed`; failures that survive the block are absorbed by that
+manipulation's `onError` policy and logged and counted as well. See <<error-handling>>
+and <<metrics>>.

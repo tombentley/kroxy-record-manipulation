@@ -12,20 +12,32 @@
 [role="_abstract"]
 When several manipulations match the same record, the filter applies all of them, in
 configured order — batch-level edits per axis last-writer-wins, record-level steps as one
-ordered pipeline.
+ordered pipeline, one implicit block per manipulation.
 
 * Batch-level edits (`compressionType`, `shiftTimestampBy`) compose last-writer-wins per
   axis: the last configured manipulation that sets an axis wins that axis for the batch.
-* Record-level steps run as one ordered pipeline: the matching manipulations' steps are
-  concatenated, in configured order, and run in that order on every matched record.
+* Record-level steps run as one ordered pipeline, one block per manipulation: the
+  matching manipulations' steps are concatenated, in configured order, and run in that
+  order on every matched record.
 * A manipulation with no batch edits and no steps is an all-keep manipulation: matched
   records pass through byte-for-byte, at zero decode cost. An empty `steps` list with a
   configured batch edit applies only the batch edit.
-* Every step always runs, even after an earlier step fails; a step that does not absorb
-  failures returns an incoming failure unchanged. Edits compose last-writer-wins for the
-  key, the value and the timestamp, and in call order for headers. See <<steps>>.
-* If the pending outcome for a record is a failure when the pipeline reaches the end, the
-  failure is reported to the flow's terminal error policy. See <<error-handling>>.
+* While no failure is pending every step runs, in order; while a failure is pending the
+  step's `recover` is invoked instead — never `transform` — and a step that does not
+  override `recover` cannot see, and leaves standing, the pending failure.
+* A failure inside a block skips the remainder of that block only. At the block's end an
+  unabsorbed failure falls to that manipulation's `onError` policy — block scope:
+  `fail` and `respond` fail the partition (no later block runs), `drop` (fetch direction
+  only) excises the record, and `passthrough` contributes nothing from the failed block —
+  its edits are discarded, the record falls back to its state at the start of the block,
+  and the remaining blocks apply. Earlier, successful blocks keep their edits either way.
+* A drop edit ends the pipeline outright: later steps of every manipulation are not
+  invoked, and the drop is honoured (fetch) or rejected (produce).
+* Edits compose last-writer-wins for the key, the value and the timestamp, and in call
+  order for headers. See <<steps>>.
+* A failure is always resolved at the end of the block that raised it — absorbed by a
+  step's `recover`, absorbed by the block's `passthrough`/`drop` catch, or the record
+  fails the partition. See <<error-handling>>.
 
 Batch edits are never silently dropped: a batch that cannot be encoded with the edits
 applied (for example a legacy-format batch) fails the transform rather than dropping the

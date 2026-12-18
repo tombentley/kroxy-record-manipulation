@@ -70,8 +70,9 @@ class InjectHeaderFoldTest {
                 .build();
         ByteBufferOutputStream out = new ByteBufferOutputStream(256);
         return RecordFrames.of(input)
-                .applyAsync(BatchTransform.keep(), RecordFold.create(steps, INTO_CLUSTER, Runnable::run, recordsMeter(), FAIL, (failure, policy) -> {
-                }, TOPIC, PARTITION, SUBJECT), out, options)
+                .applyAsync(BatchTransform.keep(),
+                        RecordFold.create(List.of(new RecordFold.Block(steps)), INTO_CLUSTER, Runnable::run, recordsMeter(), FAIL, (failure, policy) -> {
+                        }, TOPIC, PARTITION, SUBJECT), out, options)
                 .toCompletableFuture().join();
     }
 

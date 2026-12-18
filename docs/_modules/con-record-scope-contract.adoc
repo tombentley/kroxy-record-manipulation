@@ -10,8 +10,8 @@
 = The record-scope contract, in brief
 
 [role="_abstract"]
-The shape of the record-scope contract: when your code is called, on which thread, what
-it returns, and what it may not assume. This is a summary; the normative version,
+The shape of the record-scope contract: when your code is called, on which thread, how
+it reports failure, and what it may not assume. This is a summary; the normative version,
 including the must-not-assume clauses, is the `manipulation-spi` package-info javadoc.
 
 *Lifecycle.* `configure` once at startup, on the startup thread; the configured
@@ -26,12 +26,18 @@ The returned stage may be completed on any thread. Never block the assembly thre
 you are slow (I/O, a registry call), do the work on your own executor and complete the
 stage when it finishes.
 
-*Outcomes.* A step returns a `StepOutcome`: `StepEdit` (the changes to make) or
-`StepFailure` (why the record could not be processed, plus where). Returning null fails
-the record. `RecordEdit.keep()` is the only identity; a null buffer in an edit *clears*
-the key or value, it does not keep it. An edit may carry `RecordEdit.drop()` — whether a
-drop is honoured is the flow's decision, never the step's; steps must not branch on flow
-or direction.
+*Outcomes.* A step returns a `StepOutcome`: one case, `StepEdit` (the changes to make;
+`RecordEdit.keep()` for "no change"). Failure is never a value — signal it by throwing or
+by completing the stage exceptionally, and the framework reports a failure attributed to
+your step. Completing with `null` fails the record. A drop edit ends the pipeline;
+whether a drop is honoured is the flow's decision, never the step's.
+
+*Two invocation paths.* While no failure is pending your `transform` is invoked, and the
+input is always edit-shaped. While a failure is pending your `transform` is never called;
+your `recover` is invoked instead, with the pending failure passed as an argument. A step
+that does not override `recover` cannot see, attribute or erase a failure: the default
+completes exceptionally with the failure's cause and the standing failure keeps its
+origin attribution.
 
 *Record metadata.* `StepInput.offset()`, `timestamp()`, `sequence()` and
 `sizeInBytes()` carry the wire record's metadata: the absolute log offset and the
@@ -40,38 +46,54 @@ when the batch carries none, and the full on-wire size in bytes (unreliable for 
 magic < 2 batches). Steps cannot change these values — they describe the record as read
 from the wire, so `resolved()` always carries the same timestamp.
 
-*Composition.* Steps before yours are visible via `StepInput.pending()`; their edits
-are composed onto yours (scalars last-writer-wins; header patches concatenate in call
-order; a later wholesale header replacement supersedes all earlier header state), or an
-incoming failure is carried through. Unless your step absorbs failures, return an
-incoming `StepFailure` unchanged. The first step that returns an edit instead of the
-incoming failure absorbs it; a record that passes every step without absorption is
-reported to the flow's terminal failure policy.
+*Composition.* Steps before yours are visible via the edits accumulated on the input;
+their edits are composed onto yours (scalars last-writer-wins; header patches
+concatenate in call order; a later wholesale header replacement supersedes all earlier
+header state). While a failure is standing your `transform` is not called; your
+`recover` may complete with an edit folded on top of the edits accumulated before the
+failure, which absorbs the failure. The first `recover` in step order to complete with an
+edit absorbs it. A failure that survives its block is handled by the block's `onError`
+policy (block scope — see the error-handling reference): `passthrough` contributes
+nothing from the failed manipulation and the pipeline proceeds with the next block.
+If you do not override `recover`, a pending failure passes through you untouched, with
+its attribution unchanged.
 
-*Resolved view.* `StepInput.resolved()` gives you the record with the pending outcome
-applied — the same bytes that will be written if no later step changes anything, so a
-masking step sees exactly what a signing step will sign. It throws
-`IllegalStateException` when the pending outcome is a failure or a drop; check the
-pending outcome first if you cannot handle that.
+*Resolved view.* `StepInput.resolved()` gives you the record with the accumulated edits
+applied — while your `transform` runs, the same bytes that will be written if no later
+step changes anything, so a masking step sees exactly what a signing step will sign.
+It throws `IllegalStateException` only when the accumulated edit drops the record.
+There is no query for a pending failure at all. Inside your `recover`, `resolved()`
+resolves the edits accumulated before the failure — the degrade path sees the
+partially-built record.
 
 *Views and buffers.* The batch view, `resolved()` and everything obtained from it —
 buffers shared with the record block, possibly zero-copy — are valid only for the
 duration of the step invocation. Do not retain them, do not mutate them, do not hand
 them to another thread.
 
-*Attribution.* A `StepFailure` carries `stepIndex` (0-based, in configured order) and
-`pluginName`. These are guarantees: later steps passing the failure through do not
-rewrite them, and the framework reports them. When your step fails, the failure you
-raise — by throwing, by completing the stage exceptionally, or by returning a
-`StepFailure` — is reported as your step's failure.
+*Attribution.* A `StepFailure` carries `stepIndex` (0-based, pipeline-global, in
+configured order) and `pluginName`. These are guarantees: later steps' default `recover`
+leaves them unchanged, and the framework reports them. When your step fails — by
+throwing, by completing the stage exceptionally, or by completing it with a null
+outcome — the failure is reported as your step's failure. `StepFailure` is a value
+report, never a returnable outcome: it is not catchable by your own `catch (Exception)`
+blocks.
+
+*Blocks.* Each matching manipulation is an implicit block; the pipeline is a sequence of
+blocks. A failure skips the remainder of the failing manipulation's block only — your
+`recover` is still invoked for the remaining steps of that block — and at the block's end
+an unabsorbed failure falls to that manipulation's `onError` policy. Manipulations later
+in the list are not affected by a failure absorbed by an earlier block's `passthrough`,
+and side-effecting steps stop firing on doomed records within the failing block.
 
 *What you must not assume.* The stack and attribution wrapping applied to a failure
 across a step boundary is unspecified — never catch-and-rely on message text. The two
 cases of `TransformException` do travel intact: a `TemporaryTransformException` you
 throw is still recognised as temporary when the pipeline, `OnError`, the filters or
 `ApplyTo` inspect the failure, and any other exception type is treated as permanent.
-`pending()` is not necessarily a `StepEdit`. `resolved()` is not a total function. The
-exact bound on in-flight records is unspecified; do not build back-pressure or batching
-decisions on it. The permitted subtypes of `StepOutcome` are fixed for the lifetime of
-an SPI major version. Behaviour the javadoc does not specify is unspecified on purpose,
-and may change without notice.
+Exception types are a categorisation channel, not free-form. `resolved()` throws only
+on an accumulated drop edit. The permitted subtypes of `StepOutcome` are fixed for the
+lifetime of an SPI major version — exhaustive pattern matching without a default arm is
+safe. The exact bound on in-flight records is unspecified; do not build back-pressure
+or batching decisions on it. Behaviour the javadoc does not specify is unspecified on
+purpose, and may change without notice.

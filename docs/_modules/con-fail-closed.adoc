@@ -16,9 +16,10 @@ drops an edit, and never passes a failed record through unless you opted in.
 
 The refusals, in one place:
 
-* *Nothing partial is ever emitted.* A failure anywhere in a record's pipeline fails the
-  whole partition atomically, or the record is absorbed by an explicit policy — see
-  <<error-handling>>.
+* *Nothing partial is ever emitted.* A failure anywhere in a record's pipeline either
+  fails the whole partition atomically, or the record is absorbed by an explicit policy —
+  and a failed manipulation contributes nothing to the record, partial edits included —
+  see <<error-handling>>.
 * *Batch edits are never silently dropped.* A batch that cannot be encoded with its edits
   applied (for example a legacy-format batch, magic < 2, carrying any non-keep edit) fails
   the transform; the engine does not understand the legacy format. Legacy batches whose
