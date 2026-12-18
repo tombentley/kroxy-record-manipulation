@@ -51,6 +51,7 @@
         <module>manipulation-filter</module>
         <module>manipulation-plugins</module>
         <module>manipulation-format-json-jackson2</module>
+        <module>manipulation-schema-model</module>
         <module>manipulation-framing-confluent</module>
         <module>manipulation-schema-registry</module>
         <module>manipulation-test-plugins</module>
@@ -290,6 +291,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-format-json-jackson2</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>manipulation-schema-model</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

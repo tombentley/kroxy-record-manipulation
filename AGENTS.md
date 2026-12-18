@@ -10,7 +10,8 @@ commit.** For this rule, "module" means any of:
 
 - each entry in `<modules>` of the parent `pom.xml` (today: `manipulation-records`, `manipulation-spi`,
   `manipulation-sdk`, `manipulation-budget`, `manipulation-filter`, `manipulation-plugins`,
-  `manipulation-format-json-jackson2`, `manipulation-framing-confluent`, `manipulation-schema-registry`,
+  `manipulation-format-json-jackson2`, `manipulation-schema-model`, `manipulation-framing-confluent`,
+  `manipulation-schema-registry`,
   `manipulation-test-plugins`, `manipulation-it`, `docs`);
 - `demo/schema-registry-enforce/` (a standalone demonstration, not a reactor module).
 

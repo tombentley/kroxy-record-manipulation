@@ -37,6 +37,7 @@ Compile (`main`) dependencies:
 | `manipulation-plugins`, `manipulation-format-json-jackson2`, `manipulation-test-plugins` | `kroxylicious-api` | The plugin annotations (`@Plugin`, `@PluginImpl`, `@PluginImplConfig`). |
 | `manipulation-sdk`, `manipulation-budget` | — | No direct Kroxylicious dependency. `manipulation-sdk` references no Kroxylicious types either (the `kroxylicious-api` on its compile classpath arrives transitively via `manipulation-spi` → `manipulation-records`). |
 | `manipulation-framing-confluent` | — | No direct Kroxylicious dependency either. It sees the SPI through its `manipulation-spi` dependency; it does not reference the proxy, the engine or the vendored record model. |
+| `manipulation-schema-model` | — | No direct Kroxylicious dependency either. It sees the SPI through its `manipulation-spi` dependency (the failure cases its exceptions subclass); it does not reference the proxy, the engine or the vendored record model. |
 
 Test dependencies (not part of the shipped jars):
 
@@ -86,7 +87,7 @@ Drift here takes two forms: a class or accessor that moved (compile failure — 
 
 - a drift in the internal packages is, in the vast majority of cases, a compile error in this one module (plus the corresponding test expectations);
 - the blast radius is auditable in one step: `grep -r 'io.kroxylicious' manipulation-records/src/main`;
-- no other module carries this degree of coupling. `manipulation-spi` and `manipulation-plugins` touch only the plugin surface; `manipulation-sdk`, `manipulation-budget` and `manipulation-framing-confluent` reference nothing from Kroxylicious at all.
+- no other module carries this degree of coupling. `manipulation-spi` and `manipulation-plugins` touch only the plugin surface; `manipulation-sdk`, `manipulation-budget`, `manipulation-framing-confluent` and `manipulation-schema-model` reference nothing from Kroxylicious at all.
 
 `manipulation-filter` is the second concentration point: the generated message classes and the filter interfaces. The rest of the project follows from there.
 
