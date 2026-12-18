@@ -79,8 +79,8 @@ says" is claimed.
   absent. Typed ids never travel per record — frames carry the wire primitive; ids are minted at the fetch
   seam.
 - **Exceptions carry typed ids.** `SchemaNotFoundException` and `SchemaResolvingException` carry `SchemaId`
-  (not `int`). The types were created here; `manipulation-framing-confluent`'s legacy copies retire when
-  the framing family is re-pointed in the format-extraction plan's step 3.
+  (not `int`). `manipulation-framing-confluent`'s legacy copies were retired when the framing family was
+  re-pointed at this module (step 3 of the format-extraction plan).
 - **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted;
   vetting, signing and distribution are deployment concerns and this module has no opinion. Untrusted
   inputs (registry-served documents) carry their existing bounds in the compilers.

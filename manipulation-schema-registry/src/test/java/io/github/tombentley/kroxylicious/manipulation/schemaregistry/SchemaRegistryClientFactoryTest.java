@@ -8,12 +8,17 @@ package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
 
 class SchemaRegistryClientFactoryTest {
@@ -34,6 +39,114 @@ class SchemaRegistryClientFactoryTest {
             return java.util.Set.of();
         }
     };
+
+    /** A fake context reporting a fixed name → instance map, as the runtime's registry would. */
+    private static ServiceInitializationContext fakeContext(Map<String, SchemaCompiler> byName) {
+        return new ServiceInitializationContext() {
+            @Override
+            public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
+                SchemaCompiler found = byName.get(implementationName);
+                if (found == null) {
+                    throw new IllegalStateException("no plugin named: " + implementationName);
+                }
+                return pluginClass.cast(found);
+            }
+
+            @Override
+            public <P> java.util.Set<String> pluginImplementationNames(Class<P> pluginClass) {
+                return byName.keySet();
+            }
+        };
+    }
+
+    /** A tiny in-test appender capturing formatted messages (log4j2 2.26 carries no ListAppender in log4j-core). */
+    private static final class TestAppender extends org.apache.logging.log4j.core.appender.AbstractAppender {
+        private final List<String> messages = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        private TestAppender() {
+            super("test", null, null);
+        }
+
+        @Override
+        public void append(org.apache.logging.log4j.core.LogEvent event) {
+            messages.add(event.getMessage().getFormattedMessage());
+        }
+
+        List<String> messages() {
+            return List.copyOf(messages);
+        }
+    }
+
+    /** Runs {@code action} capturing the formatted messages logged by the factory's logger. */
+    private static List<String> capturedLogs(Runnable action) {
+        org.apache.logging.log4j.core.Logger logger = (org.apache.logging.log4j.core.Logger) org.apache.logging.log4j.LogManager
+                .getLogger(SchemaRegistryClientFactory.class);
+        TestAppender appender = new TestAppender();
+        appender.start();
+        logger.addAppender(appender);
+        // log4j2's default configuration logs at ERROR — the factory logs at INFO
+        org.apache.logging.log4j.Level previousLevel = logger.getLevel();
+        logger.setLevel(org.apache.logging.log4j.Level.INFO);
+        try {
+            action.run();
+        }
+        finally {
+            logger.setLevel(previousLevel != null ? previousLevel : org.apache.logging.log4j.Level.ERROR);
+            logger.removeAppender(appender);
+        }
+        return appender.messages();
+    }
+
+    @Test
+    void enumeratesCompilersThroughTheContextAndLogsThemOnce() {
+        FixtureCompiler avro = new FixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE);
+        // a different class for the JSON flavor — the enumerator de-duplicates by class, so distinct flavors need distinct classes
+        FixtureCompilerB json = new FixtureCompilerB("JSON", TreeType.Jackson2.INSTANCE);
+        // the runtime reports a class under both its simple and its fully qualified name — it must be used once
+        Map<String, SchemaCompiler> byName = new HashMap<>();
+        byName.put("FixtureCompiler", avro);
+        byName.put(FixtureCompiler.class.getName(), avro);
+        byName.put("json", json);
+        List<String> logs = capturedLogs(() -> {
+            try (var client = factory.create(config(DUMMY.toString()), fakeContext(byName))) {
+                Assertions.assertThat(client).isNotNull();
+            }
+        });
+        String avroDescribe = FixtureCompiler.class.getName() + " (code source:";
+        List<String> avroLines = logs.stream().filter(line -> line.contains(avroDescribe)).toList();
+        Assertions.assertThat(avroLines).hasSize(1); // one line per distinct class — the double name is de-duplicated
+        Assertions.assertThat(avroLines.get(0))
+                .contains("AVRO").contains("avro-generic").contains("code source:");
+        Assertions.assertThat(logs.stream().filter(line -> line.contains("jackson2")).toList())
+                .hasSize(1)
+                .first()
+                .satisfies(line -> Assertions.assertThat(line).contains("JSON").contains("code source:"));
+    }
+
+    @Test
+    void duplicateCapabilityFailsStartupNamingBothClassesAndCodeSources() {
+        FixtureCompiler first = new FixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE);
+        FixtureCompilerB second = new FixtureCompilerB("AVRO", TreeType.AvroGeneric.INSTANCE);
+        Map<String, SchemaCompiler> byName = new HashMap<>();
+        byName.put("first", first);
+        byName.put("second", second);
+        Assertions.assertThatThrownBy(() -> factory.create(config(DUMMY.toString()), fakeContext(byName)))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining(FixtureCompiler.class.getName())
+                .hasMessageContaining(FixtureCompilerB.class.getName())
+                .hasMessageContaining("code source");
+    }
+
+    @Test
+    void noCompilersRegisteredCreatesClientAndLogsDiagnostic() {
+        List<String> logs = capturedLogs(() -> {
+            try (var client = factory.create(config(DUMMY.toString()), NO_PLUGINS)) {
+                Assertions.assertThat(client).isNotNull();
+            }
+        });
+        Assertions.assertThat(logs.stream().filter(line -> line.contains("no schema compilers are registered")).toList())
+                .hasSize(1);
+    }
 
     private SchemaRegistryClientFactory.Config config(String url) {
         return new SchemaRegistryClientFactory.Config(url, null, null, null, null);

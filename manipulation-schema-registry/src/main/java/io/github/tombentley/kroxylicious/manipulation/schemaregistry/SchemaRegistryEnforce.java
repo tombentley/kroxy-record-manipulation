@@ -13,18 +13,18 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.function.Supplier;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.validate.AvroValidation;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.validate.JsonValidation;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaEntry;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.validate.SchemaValidation;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
@@ -92,7 +92,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
  * bound); ordering of fields is all that matters. A payload whose decode leaves bytes unread fails the check
  * (conformance, not success). JSON payloads are parsed as strict UTF-8 with trailing tokens and duplicate keys
  * rejected and validated in memory. Both checks delegate to the shared validation helpers in
- * {@code manipulation-framing-confluent}, so this plugin and every other framing consumer apply the same rules.
+ * {@code manipulation-format-avro-generic} and {@code manipulation-format-json-jackson2}, so this plugin and every other framing consumer apply the same rules.
  * Tombstone records (absent member) pass through per the {@code onAbsentMember} policy; note that an absent
  * value is the only member absence the filter can deliver, and both key and value are checked independently.
  * Avro also offers its own JVM-global system properties ({@code org.apache.avro.limits.*}) for limiting string,
@@ -168,7 +168,7 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
 
         long avroMaxItems = config.avroMaxDecodedItems() != null
                 ? config.avroMaxDecodedItems()
-                : SchemaValidation.DEFAULT_MAX_AVRO_ITEMS;
+                : AvroValidation.DEFAULT_MAX_AVRO_ITEMS;
 
         final SchemaRegistryClient client;
         try {
@@ -254,30 +254,16 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     }
 
     private static void checkAvro(String what, SchemaEntry entry, ByteBuffer payload, long avroMaxItems) {
-        List<String> problems = conformanceProblems(what, entry, () -> SchemaValidation.validateAvro(entry, payload, avroMaxItems));
+        List<String> problems = AvroValidation.validateAvro(entry, payload, avroMaxItems);
         if (!problems.isEmpty()) {
             throw new PermanentTransformException(what + " " + String.join("; ", problems));
         }
     }
 
     private static void checkJson(String what, SchemaEntry entry, ByteBuffer payload) {
-        List<String> problems = conformanceProblems(what, entry, () -> SchemaValidation.validateJson(entry, payload));
+        List<String> problems = JsonValidation.validateJson(entry, payload);
         if (!problems.isEmpty()) {
             throw new PermanentTransformException(what + " " + String.join("; ", problems));
-        }
-    }
-
-    private static List<String> conformanceProblems(String what, SchemaEntry entry,
-                                                    Supplier<List<String>> validate) {
-        try {
-            return validate.get();
-        }
-        catch (IllegalArgumentException e) {
-            // a custom compiler handed back an artifact of the wrong kind: a usage failure — categorised
-            // permanent, with the member attribution, rather than escaping as an uncategorised unchecked
-            throw new PermanentTransformException(what + " references schema id " + entry.schemaId()
-                    + " of type " + entry.rawSchemaType() + ", which did not compile to a usable artifact: "
-                    + e.getMessage(), e);
         }
     }
 

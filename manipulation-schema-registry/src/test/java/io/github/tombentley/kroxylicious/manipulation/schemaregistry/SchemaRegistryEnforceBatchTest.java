@@ -57,7 +57,7 @@ class SchemaRegistryEnforceBatchTest {
     void setUp() {
         registry = MockRegistry.start();
         client = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30));
+                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), TestSupport.compilers());
         registry.register(1, TestSupport.AVRO_SCHEMA, "AVRO");
         registry.register(2, TestSupport.JSON_SCHEMA, "JSON");
     }

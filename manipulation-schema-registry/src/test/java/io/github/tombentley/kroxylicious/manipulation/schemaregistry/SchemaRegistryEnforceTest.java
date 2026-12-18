@@ -40,7 +40,7 @@ class SchemaRegistryEnforceTest {
     void setUp() {
         registry = MockRegistry.start();
         client = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30));
+                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), TestSupport.compilers());
         registry.register(1, TestSupport.AVRO_SCHEMA, "AVRO");
         registry.register(2, TestSupport.JSON_SCHEMA, "JSON");
         registry.register(3, "syntax = \"proto3\";", "PROTOBUF");
@@ -359,7 +359,7 @@ class SchemaRegistryEnforceTest {
         }
         try (SchemaRegistryClient unreachable = new SchemaRegistryClient(
                 java.net.URI.create("http://127.0.0.1:" + closedPort), null,
-                java.time.Duration.ofSeconds(1), 16, java.time.Duration.ofSeconds(30))) {
+                java.time.Duration.ofSeconds(1), 16, java.time.Duration.ofSeconds(30), TestSupport.compilers())) {
             RecordTransform transform = configure(config("recordValue"), unreachable);
             TransformException failure = transformFailure(transform,
                     input0(null, TestSupport.framed(1, TestSupport.avroWidget("gadget", 1))));
@@ -373,7 +373,7 @@ class SchemaRegistryEnforceTest {
         registry.registerHang(31, 10_000);
         try (SchemaRegistryClient impatient = new SchemaRegistryClient(
                 java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofMillis(300), 16, java.time.Duration.ofSeconds(30))) {
+                java.time.Duration.ofMillis(300), 16, java.time.Duration.ofSeconds(30), TestSupport.compilers())) {
             RecordTransform transform = configure(config("recordValue"), impatient);
             TransformException failure = transformFailure(transform,
                     input0(null, TestSupport.framed(31, TestSupport.avroWidget("gadget", 1))));
@@ -398,7 +398,8 @@ class SchemaRegistryEnforceTest {
         TransformException failure = transformFailure(transform,
                 input0(null, TestSupport.framed(33, TestSupport.avroWidget("gadget", 1))));
         Assertions.assertThat(failure).isInstanceOf(PermanentTransformException.class);
-        Assertions.assertThat(failure.getMessage()).contains("33").contains("Avro");
+        // the failure names the flavor that failed to compile at fetch time (the recorded cause carries the detail)
+        Assertions.assertThat(failure.getMessage()).contains("33").contains("avro-generic");
     }
 
     @Test
@@ -431,7 +432,7 @@ class SchemaRegistryEnforceTest {
         registry.register(43, TestSupport.AVRO_SCHEMA, "AVRO");
         try (SchemaRegistryClient small = new SchemaRegistryClient(
                 java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 2, java.time.Duration.ofSeconds(30))) {
+                java.time.Duration.ofSeconds(2), 2, java.time.Duration.ofSeconds(30), TestSupport.compilers())) {
             RecordTransform transform = configure(config("recordValue"), small);
             // fill the cache with one positive entry and one poison entry; both count toward the bound
             assertValid(transform, null, TestSupport.framed(41, TestSupport.avroWidget("a", 1)));
@@ -453,7 +454,7 @@ class SchemaRegistryEnforceTest {
     void negativeCacheTtlZeroDisablesNegativeCaching() {
         try (SchemaRegistryClient zeroTtl = new SchemaRegistryClient(
                 java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 16, java.time.Duration.ZERO)) {
+                java.time.Duration.ofSeconds(2), 16, java.time.Duration.ZERO, TestSupport.compilers())) {
             RecordTransform transform = configure(config("recordValue"), zeroTtl);
             TransformException first = transformFailure(transform,
                     input0(null, TestSupport.framed(77, TestSupport.avroWidget("gadget", 1))));
@@ -469,7 +470,7 @@ class SchemaRegistryEnforceTest {
     void expiredNegativeEntryIsRefetched() throws Exception {
         try (SchemaRegistryClient shortTtl = new SchemaRegistryClient(
                 java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 16, java.time.Duration.ofMillis(50))) {
+                java.time.Duration.ofSeconds(2), 16, java.time.Duration.ofMillis(50), TestSupport.compilers())) {
             RecordTransform transform = configure(config("recordValue"), shortTtl);
             transformFailure(transform,
                     input0(null, TestSupport.framed(78, TestSupport.avroWidget("gadget", 1))));

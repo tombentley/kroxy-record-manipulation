@@ -20,13 +20,18 @@
     <artifactId>manipulation-framing-confluent</artifactId>
 
     <name>Record Manipulation — Confluent Framing</name>
-    <description>Confluent framing-family library: magic-byte wire framing, compile-time registry schema infrastructure and shared validation helpers and failure types. Not a plugin and not part of the frozen SPI.</description>
+    <description>Confluent framing-family library: magic-byte wire framing and the schema-registry client/cache. The registry model it speaks (schema ids, tree types, compilers, entries, failure types) lives in manipulation-schema-model. Not a plugin and not part of the frozen SPI.</description>
 
     <dependencies>
-        <!-- The exception cases the failure model is built on (PermanentTransformException / TemporaryTransformException) -->
+        <!-- The failure model the failure types layer on (PermanentTransformException / TemporaryTransformException) -->
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-spi</artifactId>
+        </dependency>
+        <!-- The schema model: SchemaCompilers, SchemaEntry, SchemaId, TreeType, compiler and entry types -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-schema-model</artifactId>
         </dependency>
         <!-- The proxy already runs Jackson 2; provided so the proxy's versions win. Consumers that do not run
              on the proxy (tests, embedding) resolve it transitively from here or from their own tree. -->
@@ -38,23 +43,6 @@
         <dependency>
             <groupId>com.github.spotbugs</groupId>
             <artifactId>spotbugs-annotations</artifactId>
-        </dependency>
-
-        <!-- Not on the proxy classpath; co-install these jars with this module -->
-        <dependency>
-            <groupId>org.apache.avro</groupId>
-            <artifactId>avro</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.networknt</groupId>
-            <artifactId>json-schema-validator</artifactId>
-            <exclusions>
-                <!-- a mis-scoped test reporter that drags a surefire tree-reporter onto the runtime classpath -->
-                <exclusion>
-                    <groupId>me.fabriciorby</groupId>
-                    <artifactId>maven-surefire-junit5-tree-reporter</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
 
         <dependency>

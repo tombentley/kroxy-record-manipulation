@@ -14,12 +14,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.ServiceLoader;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,9 +30,14 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.RegistryUnavailableException;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.exception.SchemaNotFoundException;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryUnavailableException;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.SchemaNotFoundException;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -48,21 +52,23 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * on the registry.</p>
  *
  * <p>Schema ids are immutable in the registry, so successfully fetched schemas are cached without a
- * time-to-live, bounded by {@code maxCacheEntries} (least-recently-used eviction). Failures to find a
- * schema are cached for {@code negativeCacheTtl} so that records referencing an unknown id do not
- * hammer the registry once per record. Registry-<em>content</em> failures — a 2xx body that is not JSON or
- * carries no textual {@code schema} member, an unparseable or uncompilable schema, or a non-404 4xx — are
- * cached for the same {@code negativeCacheTtl} as <em>poison</em> entries for the same reason: a hot topic
- * referencing a broken-but-immutable id must not re-fetch and re-compile per record. Positive, in-flight,
- * negative and poison entries all count toward {@code maxCacheEntries}; set {@code negativeCacheTtl} to
- * {@code 0s} to disable both negative and poison caching. Transport failures (an unreachable registry, a 5xx)
- * are never cached.</p>
+ * time-to-live, bounded by {@code maxCacheEntries} (least-recently-used eviction). Failures of a whole fetch —
+ * a 2xx body that is not JSON or carries no textual {@code schema} member, an unparseable body, or a non-404
+ * 4xx — are cached for {@code negativeCacheTtl} as <em>poison</em> entries for the same reason: a hot topic
+ * referencing a broken-but-immutable id must not re-fetch per record. At fetch time the schema is compiled
+ * <em>once per loaded compiler for the raw type</em>; the per-flavor outcomes are recorded on the entry — a
+ * flavor that failed to compile is <em>recorded as failed</em> (as a {@link RegistryContentException}), so its
+ * consumers get a permanent failure naming the flavor at {@code compiledAs} while other flavors of the same id
+ * are served normally. The entry is cached once, by id; compile failures are therefore poison-cached per
+ * (id, flavor) inside it — re-fetches never recompile. Positive, in-flight, negative and poison entries all
+ * count toward {@code maxCacheEntries}; set {@code negativeCacheTtl} to {@code 0s} to disable both negative
+ * and poison caching. Transport failures (an unreachable registry, a 5xx) are never cached.</p>
  *
- * <p>Compilation happens at fetch time, not at record time: the compiler for the registry-reported raw schema
- * type is resolved from the registered {@link SchemaCompiler}s (the built-ins {@link AvroSchemaCompiler} and
- * {@link JsonSchemaCompiler} ship with this module, plus any {@code SchemaCompiler} on the classpath made
- * discoverable through {@code META-INF/services}). A raw type with no compiler yields an entry with no
- * compiled artifact — every consumer fails it permanently, naming the raw type.</p>
+ * <p>The compilers are supplied by the caller as a resolved {@link SchemaCompilers} — the client performs no
+ * discovery (the named-service factory enumerates the runtime's plugin registry and passes the result in).
+ * A raw type with no loaded compiler yields an {@link SchemaEntry#unsupported unsupported} entry — every
+ * consumer fails it permanently, naming the raw type. The wire id stays an {@code int} on every API; typed
+ * ids ({@link ContentId}) are minted at the fetch seam and carried by the entry.</p>
  *
  * <p>Instances are thread-safe. Obtain one through the {@code SchemaRegistryClientFactory} named service,
  * or create one directly in tests. Closing the client shuts down its fetch executor; in-flight fetches run
@@ -84,7 +90,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
     private final Duration requestTimeout;
     private final int maxCacheEntries;
     private final Duration negativeCacheTtl;
-    private final List<SchemaCompiler> compilers;
+    private final SchemaCompilers compilers;
     private final Object cacheLock = new Object();
     private final LinkedHashMap<Integer, CacheEntry> cache;
     private final ExecutorService fetchExecutor;
@@ -96,11 +102,15 @@ public final class SchemaRegistryClient implements AutoCloseable {
      * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}; null when no auth is used
      * @param requestTimeout the per-request timeout; the connect timeout is derived from it
      * @param maxCacheEntries the maximum number of cached entries (positive, in-flight, negative and poison), evicting least-recently-used first
-     * @param negativeCacheTtl how long to cache "schema id not registered" (404) and registry-content failures;
-     *        {@code Duration.ZERO} disables both
+     * @param negativeCacheTtl how long to cache "schema id not registered" (404) and whole-fetch registry-content
+     *        failures; {@code Duration.ZERO} disables both. Per-flavor compile failures are recorded on the entry
+     *        and cached positively with it (no TTL)
+     * @param compilers the resolved compiler set — e.g. from enumerating the runtime's plugin registry with
+     *        {@link SchemaCompilers#of}; never null
+     * @throws NullPointerException if {@code compilers} is null
      */
     public SchemaRegistryClient(URI baseUrl, String basicAuthUserInfo, Duration requestTimeout, int maxCacheEntries,
-                                Duration negativeCacheTtl) {
+                                Duration negativeCacheTtl, SchemaCompilers compilers) {
         this.http = HttpClient.newBuilder()
                 .connectTimeout(requestTimeout)
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -112,7 +122,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
         this.requestTimeout = requestTimeout;
         this.maxCacheEntries = maxCacheEntries;
         this.negativeCacheTtl = negativeCacheTtl;
-        this.compilers = loadCompilers();
+        this.compilers = Objects.requireNonNull(compilers, "compilers must not be null");
         this.cache = new LinkedHashMap<>(16, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<Integer, CacheEntry> eldest) {
@@ -128,7 +138,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
      * stage is already complete; otherwise it is completed by the fetch. Concurrent callers for one uncached
      * id are coalesced — exactly one HTTP request is made, no matter how many records reference the id.
      *
-     * @param schemaId the registry schema id carried by the record framing
+     * @param schemaId the registry schema id carried by the record framing (the wire int32)
      * @return a stage completing with the entry (never null)
      * @throws SchemaNotFoundException if the registry has no schema with that id (permanent)
      * @throws RegistryUnavailableException if the registry cannot be reached or answers transiently — a 5xx, a network failure (temporary)
@@ -148,7 +158,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
                 if (cached.untilEpochMs() > System.currentTimeMillis()) {
                     return CompletableFuture.failedFuture(cached.poison() != null
                             ? cached.poison()
-                            : new SchemaNotFoundException(schemaId));
+                            : new SchemaNotFoundException(new ContentId(schemaId)));
                 }
                 cache.remove(schemaId);
             }
@@ -176,7 +186,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
             // a compiler can die in ways RuntimeException alone misses (e.g. a JSON schema nested ~1000 levels
             // deep blows the stack); the future must never be left to hang, and any non-transport failure is
             // bad content — negatively cache it rather than re-fetch and re-compile per record
-            failAndEvict(schemaId, future, asRegistryFailure(schemaId, e));
+            failAndEvict(schemaId, future, asRegistryFailure(new ContentId(schemaId), e));
             return;
         }
         synchronized (cacheLock) {
@@ -194,7 +204,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
      * passes through unchanged; anything else (including an error such as {@link StackOverflowError}) is a
      * registry-<em>content</em> failure — deterministic for this immutable id — and is poison-cached.
      */
-    private static RuntimeException asRegistryFailure(int schemaId, Throwable e) {
+    private static RuntimeException asRegistryFailure(ContentId id, Throwable e) {
         if (e instanceof SchemaNotFoundException || e instanceof RegistryUnavailableException
                 || e instanceof RegistryContentException) {
             // all three extend RuntimeException; a non-transport content failure keeps its own categorisation
@@ -202,7 +212,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
         }
         String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
         return new RegistryContentException(
-                "schema id " + schemaId + " could not be fetched or compiled: " + detail, e);
+                "schema " + id.describe() + " could not be fetched or compiled: " + detail, e);
     }
 
     private void failAndEvict(int schemaId, CompletableFuture<SchemaEntry> future, RuntimeException error) {
@@ -234,6 +244,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
     }
 
     private SchemaEntry fetch(int schemaId) {
+        ContentId id = new ContentId(schemaId);
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + "/schemas/ids/" + schemaId))
                 .timeout(requestTimeout)
                 .header("Accept", V1_JSON)
@@ -254,7 +265,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
         }
         int status = response.statusCode();
         if (status == 404) {
-            throw new SchemaNotFoundException(schemaId);
+            throw new SchemaNotFoundException(id);
         }
         if (status >= 400 && status < 500) {
             // Non-404 4xx (e.g. 400/401/403): deterministic until the registry, its config or the
@@ -266,7 +277,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
             throw new RegistryUnavailableException(
                     "schema registry returned HTTP " + status + " for schema id " + schemaId);
         }
-        return parse(schemaId, response.body());
+        return parse(id, response.body());
     }
 
     private long expiry() {
@@ -281,57 +292,53 @@ public final class SchemaRegistryClient implements AutoCloseable {
         };
     }
 
-    private SchemaEntry parse(int schemaId, String body) {
+    private SchemaEntry parse(ContentId id, String body) {
         final JsonNode root;
         try {
             root = MAPPER.readTree(body);
         }
         catch (IOException | UncheckedIOException e) {
-            throw new RegistryContentException("schema registry returned a body that is not JSON for schema id "
-                    + schemaId + ": " + e.getMessage(), e);
+            throw new RegistryContentException("schema registry returned a body that is not JSON for schema "
+                    + id.describe() + ": " + e.getMessage(), e);
         }
         JsonNode schemaNode = root == null ? null : root.get("schema");
         if (schemaNode == null || !schemaNode.isTextual()) {
             throw new RegistryContentException(
-                    "schema registry returned no 'schema' string for schema id " + schemaId);
+                    "schema registry returned no 'schema' string for schema " + id.describe());
         }
         JsonNode typeNode = root.get("schemaType");
         // registries predating schemaType omit it; such schemas can only be Avro. The raw type is carried
         // verbatim in the entry; compilers are matched case-insensitively.
         String rawType = typeNode == null || typeNode.isNull() ? "AVRO" : typeNode.asText().trim();
         String schemaString = schemaNode.asText();
-        SchemaCompiler compiler = compilers.stream()
-                .filter(c -> c.rawSchemaType().equalsIgnoreCase(rawType))
-                .findFirst()
-                .orElse(null);
-        if (compiler == null) {
-            return SchemaEntry.unsupported(schemaId, rawType);
+        List<SchemaCompiler> flavors = compilers.forRawType(rawType);
+        if (flavors.isEmpty()) {
+            return SchemaEntry.unsupported(id, rawType);
         }
-        try {
-            return SchemaEntry.compiled(schemaId, rawType, compiler.compile(schemaId, schemaString));
-        }
-        catch (RuntimeException | StackOverflowError e) {
-            // any compiler misbehaviour is bad content for this immutable id — poison-cache it, never re-fetch
-            String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-            throw new RegistryContentException(
-                    "schema id " + schemaId + " is not a compilable " + rawType + " schema: " + detail, e);
-        }
-    }
-
-    /**
-     * Built-in compilers always win their own raw type; classpath registrants (via {@code META-INF/services})
-     * add the rest. Order does not matter beyond that: the first match on a raw type is used.
-     */
-    private static List<SchemaCompiler> loadCompilers() {
-        List<SchemaCompiler> compilers = new ArrayList<>(List.of(new AvroSchemaCompiler(), new JsonSchemaCompiler()));
-        ServiceLoader.load(SchemaCompiler.class).forEach(compiler -> {
-            boolean alreadyKnown = compilers.stream()
-                    .anyMatch(existing -> existing.rawSchemaType().equalsIgnoreCase(compiler.rawSchemaType()));
-            if (!alreadyKnown) {
-                compilers.add(compiler);
+        // compile once per loaded compiler for the raw type (§1.8): every flavor from this single fetch,
+        // each with its own outcome recorded on the entry — one flavor failing never affects another's
+        Map<TreeType, Object> artifacts = new LinkedHashMap<>();
+        Map<TreeType, RegistryContentException> failures = new LinkedHashMap<>();
+        for (SchemaCompiler compiler : flavors) {
+            try {
+                // Objects.requireNonNull rather than an explicit null check: a broken plugin may return null
+                // despite the non-null contract; the NPE falls into the catch and is recorded as a flavor failure
+                Object artifact = Objects.requireNonNull(compiler.compile(id, schemaString),
+                        "schema compiler " + SchemaCompilers.describe(compiler) + " returned null for flavor "
+                                + compiler.treeType().name());
+                artifacts.put(compiler.treeType(), artifact);
             }
-        });
-        return List.copyOf(compilers);
+            catch (RuntimeException | StackOverflowError e) {
+                // any compiler misbehaviour is bad content for this immutable id and this flavor — record it
+                // as failed, never recompile for this id again; other flavors are served normally
+                String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                failures.put(compiler.treeType(), new RegistryContentException(
+                        "schema " + id.describe() + " (type " + rawType + ") is not compilable for flavor "
+                                + compiler.treeType().name() + ": " + detail,
+                        e));
+            }
+        }
+        return SchemaEntry.of(id, rawType, artifacts, failures);
     }
 
     /** Visible for testing: the number of entries currently held (positive, in-flight, negative and poison). */

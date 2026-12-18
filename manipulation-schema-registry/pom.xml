@@ -63,21 +63,21 @@
             <artifactId>spotbugs-annotations</artifactId>
         </dependency>
 
-        <!-- Not on the proxy classpath; co-install these jars with this module -->
+        <!-- The schema model: compilers, entries, tree types and the shared failure types -->
         <dependency>
-            <groupId>org.apache.avro</groupId>
-            <artifactId>avro</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-schema-model</artifactId>
+        </dependency>
+        <!-- The built-in schema compilers and validation helpers are NOT on the proxy classpath; co-install
+             these jars (and their dependencies) with this module. They are compile-time dependencies of the
+             enforcer's tests and of deployments that validate Avro/JSON. -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-format-avro-generic</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.networknt</groupId>
-            <artifactId>json-schema-validator</artifactId>
-            <exclusions>
-                <!-- a mis-scoped test reporter that drags a surefire tree-reporter onto the runtime classpath -->
-                <exclusion>
-                    <groupId>me.fabriciorby</groupId>
-                    <artifactId>maven-surefire-junit5-tree-reporter</artifactId>
-                </exclusion>
-            </exclusions>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-format-json-jackson2</artifactId>
         </dependency>
 
         <dependency>
@@ -88,6 +88,17 @@
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Route slf4j to log4j2 in tests so the factory's startup log can be captured (ListAppender) -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-slf4j2-impl</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Test harness only: the pipeline-level batch and binding tests drive the filter in-VM. The

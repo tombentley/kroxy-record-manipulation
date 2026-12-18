@@ -22,6 +22,8 @@ import org.apache.avro.io.EncoderFactory;
 
 import io.kroxylicious.identity.Subject;
 
+import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
@@ -62,6 +64,12 @@ final class TestSupport {
     }
 
     private TestSupport() {
+    }
+
+    /** The real built-in compilers (Avro via avro-generic, JSON via jackson2), resolved as the proxy would enumerate them. */
+    static io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers compilers() {
+        return io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers
+                .of(java.util.List.of(new AvroSchemaCompiler(), new JsonSchemaCompiler()));
     }
 
     /** Prepends the Confluent wire framing (magic byte + big-endian schema id) to a payload. */

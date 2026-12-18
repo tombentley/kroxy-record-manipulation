@@ -173,12 +173,23 @@ public final class SchemaCompilers {
         return value;
     }
 
-    private static String describe(Class<?> type) {
-        return type.getName() + " (code source: " + codeSourceOf(type) + ")";
+    /**
+     * One-line human description of a compiler: its class and its code source — e.g.
+     * {@code com.acme.JsonSchemaCompiler (code source: file:/opt/proxy/lib/acme.jar)}. Used by this class's
+     * diagnostics and by enumerating sites (the registry client's startup log) so both name a compiler the
+     * same way. Never carries control characters beyond what a class name or a code-source URL can carry;
+     * intended for logs and failure messages.
+     * @param compiler the compiler to describe (never null)
+     * @return the description (never null)
+     * @throws NullPointerException if {@code compiler} is null
+     */
+    public static String describe(SchemaCompiler compiler) {
+        Objects.requireNonNull(compiler, "compiler must not be null");
+        return describe(compiler.getClass());
     }
 
-    private static String describe(SchemaCompiler compiler) {
-        return describe(compiler.getClass());
+    private static String describe(Class<?> type) {
+        return type.getName() + " (code source: " + codeSourceOf(type) + ")";
     }
 
     private static String codeSourceOf(Class<?> type) {

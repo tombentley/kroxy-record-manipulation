@@ -1,0 +1,36 @@
+/*
+ * Copyright Record Manipulation Contributors.
+ *
+ * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package io.github.tombentley.kroxylicious.manipulation.format.avro.generic;
+
+import java.util.ServiceLoader;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
+
+import org.junit.jupiter.api.Test;
+
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The jar's service registration must list the compiler shipped here: a typo in the services file would
+ * otherwise surface as a compiler that silently never resolves at the proxy. Other jars on the test classpath
+ * may register their own compilers; the assertion is scoped to this module's packages.
+ */
+class ServiceRegistrationTest {
+
+    @Test
+    void theServicesFileListsTheShippedSchemaCompiler() {
+        ServiceLoader<SchemaCompiler> loader = ServiceLoader.load(SchemaCompiler.class);
+
+        assertThat(StreamSupport.stream(loader.spliterator(), false)
+                .map(service -> service.getClass().getName())
+                .filter(name -> name.startsWith("io.github.tombentley.kroxylicious.manipulation.format.avro.generic."))
+                .collect(Collectors.toSet()))
+                .containsExactlyInAnyOrder(AvroSchemaCompiler.class.getName());
+    }
+}

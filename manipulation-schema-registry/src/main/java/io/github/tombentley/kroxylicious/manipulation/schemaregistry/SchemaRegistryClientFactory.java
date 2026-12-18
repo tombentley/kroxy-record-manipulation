@@ -9,7 +9,11 @@ package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -17,8 +21,12 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
 import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
+
+import static org.slf4j.LoggerFactory.getLogger;
 
 /**
  * Named service factory for the schema registry client shared by the enforcement plugin's instances.
@@ -44,9 +52,19 @@ import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitial
  *
  * <p>Custom TLS trust stores are not a configuration surface; use the proxy's JVM SSL configuration
  * (for example {@code -Djavax.net.ssl.trustStore}) when the registry's certificate is not publicly trusted.</p>
+ *
+ * <p>The factory enumerates the schema compilers the proxy runtime has discovered (plugin type
+ * {@link SchemaCompiler}) and hands the resolved set to the client — the client itself performs no discovery.
+ * A class reported under more than one name (simple and fully qualified) is used once; an enumerated compiler
+ * with no bound configuration is used on its built-in defaults. The resolved map is logged at startup, one
+ * line per flavor loaded: raw type → tree-type token → class → code source. Two loaded compilers providing
+ * the same (raw type, tree type) capability fail startup, naming both classes and code sources; likewise two
+ * loaded compilers reporting the same tree-type token from different classes.</p>
  */
 @Plugin(configType = SchemaRegistryClientFactory.Config.class)
 public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaRegistryClientFactory.Config, SchemaRegistryClient> {
+
+    private static final org.slf4j.Logger LOG = getLogger(SchemaRegistryClientFactory.class);
 
     private static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(2);
     private static final int DEFAULT_MAX_CACHE_ENTRIES = 1024;
@@ -70,7 +88,8 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
      * @param maxCacheEntries optional maximum number of cached entries — schemas and known-bad ids — evicting least-recently-used first (default 1024)
      * @param negativeCacheTtl optional duration to cache "schema id not registered" (404) and registry-content
      *        (unparseable/uncompilable) responses as known-bad ids (default 30s; 0s disables); both count
-     *        toward {@code maxCacheEntries}
+     *        toward {@code maxCacheEntries}; a per-flavor compile failure is recorded on the positively cached
+     *        entry (no TTL) — re-fetches never recompile a recorded failure
      */
     public record Config(@JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String url,
                          @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String basicAuthUserInfo,
@@ -79,8 +98,10 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
                          @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Duration negativeCacheTtl) {}
 
     /**
-     * Creates the shared client. The initialization context is unused at present; it is carried by the SPI
-     * contract and will be used when schema-compiler plugin discovery lands.
+     * Creates the shared client. Schema compilers are enumerated through the initialization context — the
+     * runtime's plugin registry, valid only for the duration of this call — de-duplicated by class, and
+     * validated (a duplicate capability fails creation, naming both classes and code sources). The resolved
+     * map is logged at startup, one line per flavor.
      *
      * @param config the service's configuration
      * @param context the initialization context for this call; valid only for the duration of this call
@@ -89,6 +110,7 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
     @Override
     public SchemaRegistryClient create(Config config, ServiceInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
+        Objects.requireNonNull(context, "context must not be null");
         URI uri = parseUrl(config.url());
         if (config.basicAuthUserInfo() != null && config.basicAuthUserInfo().isBlank()) {
             throw new PluginConfigurationException("basicAuthUserInfo must not be blank; use \"user:password\"");
@@ -107,7 +129,43 @@ public final class SchemaRegistryClientFactory implements ServiceFactory<SchemaR
             throw new PluginConfigurationException("negativeCacheTtl must be zero (disabled) or positive");
         }
         rejectSubMillisecondPrecision(negativeCacheTtl, "negativeCacheTtl");
-        return new SchemaRegistryClient(uri, config.basicAuthUserInfo(), requestTimeout, maxCacheEntries, negativeCacheTtl);
+        SchemaCompilers compilers = enumerateCompilers(context);
+        return new SchemaRegistryClient(uri, config.basicAuthUserInfo(), requestTimeout, maxCacheEntries,
+                negativeCacheTtl, compilers);
+    }
+
+    private static SchemaCompilers enumerateCompilers(ServiceInitializationContext context) {
+        List<SchemaCompiler> found = new ArrayList<>();
+        Set<Class<?>> seen = new HashSet<>();
+        for (String name : context.pluginImplementationNames(SchemaCompiler.class)) {
+            SchemaCompiler compiler = context.pluginInstance(SchemaCompiler.class, name);
+            if (compiler == null) {
+                throw new PluginConfigurationException(
+                        "the runtime's plugin registry reported the schema compiler '" + name + "' but resolved no instance for it");
+            }
+            // the runtime reports a class under both its simple and its fully qualified name — use it once
+            if (seen.add(compiler.getClass())) {
+                found.add(compiler);
+            }
+        }
+        final SchemaCompilers resolved;
+        try {
+            resolved = SchemaCompilers.of(found);
+        }
+        catch (IllegalStateException e) {
+            // duplicate capability or shared tree-type token — fail startup, naming the offenders (and their classes and code sources)
+            throw new PluginConfigurationException(e.getMessage(), e);
+        }
+        if (resolved.all().isEmpty()) {
+            LOG.info("no schema compilers are registered; every fetched schema will be unsupported");
+            return resolved;
+        }
+        for (SchemaCompiler compiler : resolved.all()) {
+            // raw type → token → class → code source
+            LOG.info("schema compiler loaded: {} → {} → {}", compiler.rawSchemaType(),
+                    compiler.treeType().name(), SchemaCompilers.describe(compiler));
+        }
+        return resolved;
     }
 
     private static void rejectSubMillisecondPrecision(Duration duration, String key) {

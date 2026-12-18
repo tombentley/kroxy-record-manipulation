@@ -98,6 +98,13 @@ class SchemaCompilersTest {
     }
 
     @Test
+    void describeNamesClassAndCodeSource() {
+        String describe = SchemaCompilers.describe(new FixtureCompiler("AVRO", AVRO_GENERIC));
+        assertThat(describe).contains(FixtureCompiler.class.getName()).contains("code source");
+        assertThatThrownBy(() -> SchemaCompilers.describe(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
     void nullElementsAreRejected() {
         assertThatThrownBy(() -> SchemaCompilers.of(List.of(new FixtureCompiler("AVRO", AVRO_GENERIC), null)))
                 .isInstanceOf(NullPointerException.class);

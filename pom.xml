@@ -51,6 +51,7 @@
         <module>manipulation-filter</module>
         <module>manipulation-plugins</module>
         <module>manipulation-format-json-jackson2</module>
+        <module>manipulation-format-avro-generic</module>
         <module>manipulation-schema-model</module>
         <module>manipulation-framing-confluent</module>
         <module>manipulation-schema-registry</module>
@@ -100,9 +101,9 @@
         <jackson.version>2.22.3</jackson.version>
         <!-- Jayway JsonPath, used by manipulation-format-json-jackson2 to evaluate the configured paths -->
         <json-path.version>2.9.0</json-path.version>
-        <!-- org.apache.avro, used by manipulation-framing-confluent to decode-validate Avro payloads -->
+        <!-- org.apache.avro, used by manipulation-format-avro-generic to decode-validate Avro payloads -->
         <avro.version>1.12.2</avro.version>
-        <!-- networknt json-schema-validator, used by manipulation-framing-confluent to compile and evaluate JSON Schemas -->
+        <!-- networknt json-schema-validator, used by manipulation-format-json-jackson2 to compile and evaluate JSON Schemas -->
         <json-schema-validator.version>1.5.9</json-schema-validator.version>
         <!-- zjsonpatch, RFC 6902 JSON Patch for manipulation-format-json-jackson2 (JsonApplyPatch) -->
         <zjsonpatch.version>0.4.16</zjsonpatch.version>
@@ -291,6 +292,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-format-json-jackson2</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>manipulation-format-avro-generic</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
