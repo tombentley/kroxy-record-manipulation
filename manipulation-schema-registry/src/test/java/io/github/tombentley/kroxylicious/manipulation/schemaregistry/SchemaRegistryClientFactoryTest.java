@@ -149,7 +149,7 @@ class SchemaRegistryClientFactoryTest {
     }
 
     private SchemaRegistryClientFactory.Config config(String url) {
-        return new SchemaRegistryClientFactory.Config(url, null, null, null, null);
+        return new SchemaRegistryClientFactory.Config(url, null, null, null, null, null);
     }
 
     @Test
@@ -210,7 +210,7 @@ class SchemaRegistryClientFactoryTest {
 
     @Test
     void rejectsBlankBasicAuthUserInfo() {
-        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), "   ", null, null, null);
+        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), "   ", null, null, null, null);
         Assertions.assertThatThrownBy(() -> factory.create(config, NO_PLUGINS))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("basicAuthUserInfo");
@@ -218,11 +218,11 @@ class SchemaRegistryClientFactoryTest {
 
     @Test
     void rejectsNonPositiveRequestTimeout() {
-        var zero = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, Duration.ZERO, null, null);
+        var zero = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, Duration.ZERO, null, null, null);
         Assertions.assertThatThrownBy(() -> factory.create(zero, NO_PLUGINS))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("requestTimeout");
-        var negative = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, Duration.ofMillis(-1), null, null);
+        var negative = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, Duration.ofMillis(-1), null, null, null);
         Assertions.assertThatThrownBy(() -> factory.create(negative, NO_PLUGINS))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("requestTimeout");
@@ -231,7 +231,7 @@ class SchemaRegistryClientFactoryTest {
     @Test
     void rejectsSubMillisecondRequestTimeout() {
         var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, Duration.ofNanos(1_500_000 - 1), null,
-                null);
+                null, null);
         Assertions.assertThatThrownBy(() -> factory.create(config, NO_PLUGINS))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("sub-millisecond");
@@ -239,7 +239,7 @@ class SchemaRegistryClientFactoryTest {
 
     @Test
     void rejectsNegativeNegativeCacheTtl() {
-        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, null, Duration.ofMillis(-1));
+        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, null, Duration.ofMillis(-1), null);
         Assertions.assertThatThrownBy(() -> factory.create(config, NO_PLUGINS))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("negativeCacheTtl");
@@ -247,7 +247,7 @@ class SchemaRegistryClientFactoryTest {
 
     @Test
     void rejectsSubMillisecondNegativeCacheTtl() {
-        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, null, Duration.ofNanos(1));
+        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, null, Duration.ofNanos(1), null);
         Assertions.assertThatThrownBy(() -> factory.create(config, NO_PLUGINS))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("sub-millisecond");
@@ -256,16 +256,206 @@ class SchemaRegistryClientFactoryTest {
     @Test
     void zeroNegativeCacheTtlDisablesNegativeCaching() {
         try (var client = factory.create(
-                new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, null, Duration.ZERO), NO_PLUGINS)) {
+                new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, null, Duration.ZERO, null), NO_PLUGINS)) {
             Assertions.assertThat(client).isNotNull();
         }
     }
 
     @Test
     void rejectsMaxCacheEntriesBelowOne() {
-        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, 0, null);
+        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, 0, null, null);
         Assertions.assertThatThrownBy(() -> factory.create(config, NO_PLUGINS))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("maxCacheEntries");
+    }
+
+    private SchemaRegistryClientFactory.Config config(String url, List<SchemaRegistryClientFactory.CompilerDefault> compilerDefaults) {
+        return new SchemaRegistryClientFactory.Config(url, null, null, null, null, compilerDefaults);
+    }
+
+    /** Reports both the simple and the fully qualified name for the given compiler, as the runtime does. */
+    private static Map<String, SchemaCompiler> byName(SchemaCompiler compiler) {
+        Map<String, SchemaCompiler> byName = new HashMap<>();
+        byName.put(compiler.getClass().getSimpleName(), compiler);
+        byName.put(compiler.getClass().getName(), compiler);
+        return byName;
+    }
+
+    @Test
+    void boundWiringIsInitializedExactlyOnceAndWiredInstanceIsUsed() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE);
+        Map<String, SchemaCompiler> byName = byName(avro);
+        Object boundConfig = Map.of("preFlightWalk", false);
+        List<String> logs = capturedLogs(() -> {
+            try (var client = factory.create(config(DUMMY.toString(),
+                    List.of(new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", boundConfig))),
+                    fakeContext(byName))) {
+                Assertions.assertThat(avro.initializeCalls.get()).isEqualTo(1);
+                Assertions.assertThat(avro.createCalls.get()).isEqualTo(1);
+                // the wiring is exposed to steps keyed by every reported name of the bound compiler
+                Assertions.assertThat(client.compilerWiring("RecordingFixtureCompiler")).isSameAs(boundConfig);
+                Assertions.assertThat(client.compilerWiring(RecordingFixtureCompiler.class.getName())).isSameAs(boundConfig);
+                Assertions.assertThat(client.compilerWiring("NoSuchCompiler")).isNull();
+                // the created (wired) instance is the one resolved into the client, not the enumerated singleton —
+                // visible here because the wired instance is a distinct class
+                Assertions.assertThat(client).isNotNull();
+            }
+        });
+        Assertions.assertThat(logs)
+                .filteredOn(line -> line.contains("AVRO") && line.contains("wiring:"))
+                .singleElement()
+                .satisfies(line -> {
+                    Assertions.assertThat(line).contains("WiredRecordingFixtureCompiler")
+                            .contains("wiring: filter-wide (compilerDefaults entry 'RecordingFixtureCompiler')");
+                });
+    }
+
+    @Test
+    void unboundCompilerIsUsedAsIsAndNeverInitialized() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE);
+        List<String> logs = capturedLogs(() -> {
+            try (var client = factory.create(config(DUMMY.toString()), fakeContext(byName(avro)))) {
+                Assertions.assertThat(client.compilerWiring("RecordingFixtureCompiler")).isNull();
+                Assertions.assertThat(client.compilerWiring(RecordingFixtureCompiler.class.getName())).isNull();
+            }
+        });
+        Assertions.assertThat(avro.initializeCalls.get()).isZero();
+        Assertions.assertThat(avro.createCalls.get()).isZero();
+        Assertions.assertThat(logs)
+                .filteredOn(line -> line.contains("AVRO") && line.contains("wiring:"))
+                .singleElement()
+                .satisfies(line -> Assertions.assertThat(line).contains("wiring: default"));
+    }
+
+    @Test
+    void mixedWiringsLogEachScopeWithItsWiring() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE);
+        // a different class for the JSON flavor — the enumerator de-duplicates by class
+        FixtureCompilerB json = new FixtureCompilerB("JSON", TreeType.Jackson2.INSTANCE);
+        Map<String, SchemaCompiler> context = new HashMap<>(byName(avro));
+        context.put("FixtureCompilerB", json);
+        context.put(FixtureCompilerB.class.getName(), json);
+        List<String> logs = capturedLogs(() -> {
+            try (var client = factory.create(config(DUMMY.toString(),
+                    List.of(new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", Map.of("k", "v")))),
+                    fakeContext(context))) {
+                Assertions.assertThat(client.compilerWiring("RecordingFixtureCompiler")).isNotNull();
+                Assertions.assertThat(client.compilerWiring("FixtureCompilerB")).isNull();
+            }
+        });
+        Assertions.assertThat(logs.stream().filter(line -> line.contains("wiring:")).toList())
+                .anySatisfy(line -> Assertions.assertThat(line).contains("AVRO").contains("wiring: filter-wide"))
+                .anySatisfy(line -> Assertions.assertThat(line).contains("JSON").contains("wiring: default"));
+    }
+
+    @Test
+    void unknownEntryNameFailsStartupNamingEntryAndLoadedNames() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE);
+        var config = config(DUMMY.toString(), List.of(new SchemaRegistryClientFactory.CompilerDefault("NoSuchCompiler",
+                Map.of())));
+        Assertions.assertThatThrownBy(() -> factory.create(config, fakeContext(byName(avro))))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("NoSuchCompiler")
+                .hasMessageContaining("RecordingFixtureCompiler")
+                .hasMessageContaining("loaded schema compilers");
+    }
+
+    @Test
+    void unknownEntryNameWithNothingLoadedFailsStartupNamingNoneLoaded() {
+        var config = config(DUMMY.toString(), List.of(new SchemaRegistryClientFactory.CompilerDefault("NoSuchCompiler",
+                Map.of())));
+        Assertions.assertThatThrownBy(() -> factory.create(config, NO_PLUGINS))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("NoSuchCompiler")
+                .hasMessageContaining("<none>");
+    }
+
+    @Test
+    void duplicateEntryForTheSameCompilerFailsStartup() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE);
+        var config = config(DUMMY.toString(), List.of(
+                new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", Map.of("a", 1)),
+                new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", Map.of("b", 2))));
+        Assertions.assertThatThrownBy(() -> factory.create(config, fakeContext(byName(avro))))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("duplicate")
+                .hasMessageContaining("RecordingFixtureCompiler")
+                .hasMessageContaining("loaded schema compilers");
+    }
+
+    @Test
+    void duplicateEntryAcrossSpellingsOfTheSameCompilerFailsStartup() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE);
+        var config = config(DUMMY.toString(), List.of(
+                new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", Map.of("a", 1)),
+                new SchemaRegistryClientFactory.CompilerDefault(RecordingFixtureCompiler.class.getName(), Map.of("a", 1))));
+        Assertions.assertThatThrownBy(() -> factory.create(config, fakeContext(byName(avro))))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("duplicate");
+    }
+
+    @Test
+    void failingInitializeFailsStartupNamingTheEntry() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE,
+                "preFlightWalk must be a boolean", null, false);
+        var config = config(DUMMY.toString(), List.of(
+                new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", Map.of("preFlightWalk", "yes"))));
+        Assertions.assertThatThrownBy(() -> factory.create(config, fakeContext(byName(avro))))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("RecordingFixtureCompiler")
+                .hasMessageContaining("preFlightWalk must be a boolean");
+    }
+
+    @Test
+    void failingCreateFailsStartupNamingTheEntry() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE,
+                null, "cannot build", false);
+        var config = config(DUMMY.toString(), List.of(
+                new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", Map.of())));
+        Assertions.assertThatThrownBy(() -> factory.create(config, fakeContext(byName(avro))))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("RecordingFixtureCompiler")
+                .hasMessageContaining("cannot build");
+    }
+
+    @Test
+    void nullWiringTokenFailsStartupNamingTheEntry() {
+        RecordingFixtureCompiler avro = new RecordingFixtureCompiler("AVRO", TreeType.AvroGeneric.INSTANCE,
+                null, null, true);
+        var config = config(DUMMY.toString(), List.of(
+                new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", Map.of())));
+        Assertions.assertThatThrownBy(() -> factory.create(config, fakeContext(byName(avro))))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("RecordingFixtureCompiler")
+                .hasMessageContaining("null wiring token");
+    }
+
+    @Test
+    void compilerDefaultsListIsDefensivelyCopiedAndNullEntriesRejected() {
+        java.util.List<SchemaRegistryClientFactory.CompilerDefault> mutable = new java.util.ArrayList<>();
+        mutable.add(new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler", Map.of()));
+        var config = new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, null, null, mutable);
+        mutable.clear();
+        Assertions.assertThat(config.compilerDefaults()).hasSize(1);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> config.compilerDefaults().add(
+                new SchemaRegistryClientFactory.CompilerDefault("Other", Map.of())))
+                .isInstanceOf(UnsupportedOperationException.class);
+        Assertions.assertThatThrownBy(() -> {
+            java.util.List<SchemaRegistryClientFactory.CompilerDefault> withNull = new java.util.ArrayList<>();
+            withNull.add(null);
+            new SchemaRegistryClientFactory.Config(DUMMY.toString(), null, null, null, null, withNull);
+        }).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void compilerDefaultRequiresPluginAndConfig() {
+        Assertions.assertThatThrownBy(() -> new SchemaRegistryClientFactory.CompilerDefault(null, Map.of()))
+                .isInstanceOf(NullPointerException.class);
+        Assertions.assertThatThrownBy(() -> new SchemaRegistryClientFactory.CompilerDefault("", Map.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        Assertions.assertThatThrownBy(() -> new SchemaRegistryClientFactory.CompilerDefault("SomePlugin", null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("SomePlugin")
+                .hasMessageContaining("config: {}");
     }
 }

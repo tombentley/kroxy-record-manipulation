@@ -16,7 +16,8 @@
  *       the record rather than propagating it.</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.schemaregistry.SchemaRegistryClientFactory} —
  *       the named service that creates the {@code SchemaRegistryClient} the plugin consumes: URL handling,
- *       HTTP Basic credentials and cache tuning, all validated at startup.</li>
+ *       HTTP Basic credentials, cache tuning and filter-wide compiler wirings ({@code compilerDefaults}),
+ *       all validated at startup.</li>
  * </ul>
  *
  * <p>Contract notes for Proxy Users and plugin developers:</p>
@@ -31,6 +32,16 @@
  *       strictness).</li>
  *   <li>The schema-registry client is a named service shared per filter definition: one HTTP cache, one
  *       compile path, one set of failure types, shared by every step that resolves the service.</li>
+ *   <li>Filter-wide compiler wirings bind on the service's own configuration ({@code compilerDefaults}),
+ *       strictly, at configuration-parse time. At creation, every entry is validated against the loaded
+ *       compilers — an entry naming no loaded compiler, or two entries resolving to the same compiler, fails
+ *       startup naming the entry and the loaded names — and each bound wiring is initialised exactly once
+ *       before first use: {@code initialize(config)} produces the opaque, value-equal wiring token,
+ *       {@code create(token)} the compiling instance; the enumerated instance is never used for work. The
+ *       client holds the wirings read-only and exposes each bound configuration to steps
+ *       ({@code SchemaRegistryClient.compilerWiring(String)}, keyed by every name the runtime reported for
+ *       the bound compiler); the tokens never leave the client. An enumerated compiler with no bound entry
+ *       is used as-is — initialisation is not called.</li>
  * </ul>
  *
  * <p>This module is internal to the project: it may change in any release. It is not covered by the

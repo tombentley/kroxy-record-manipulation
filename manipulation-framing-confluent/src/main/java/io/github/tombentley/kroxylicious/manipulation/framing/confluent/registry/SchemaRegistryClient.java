@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,6 +71,14 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * consumer fails it permanently, naming the raw type. The wire id stays an {@code int} on every API; typed
  * ids ({@link ContentId}) are minted at the fetch seam and carried by the entry.</p>
  *
+ * <p>The client also holds the filter-wide <em>compiler wirings</em> — the bound configuration behind the
+ * compilers bound at the enumerating site — read-only, keyed by every implementation name the runtime
+ * reported for the bound compiler (simple and fully qualified spellings resolve the same entry).
+ * {@link #compilerWiring(String)} exposes the bound configuration object to steps that build on the
+ * wiring (for example to translate it to {@code ParseOptions.formatLimits}); the wiring tokens themselves
+ * never leave this class. An unbound compiler runs on its built-in defaults — it is never initialised and
+ * {@link #compilerWiring(String)} returns null for it.</p>
+ *
  * <p>Instances are thread-safe. Obtain one through the {@code SchemaRegistryClientFactory} named service,
  * or create one directly in tests. Closing the client shuts down its fetch executor; in-flight fetches run
  * to completion and their stages are completed, but no new fetches are accepted.</p>
@@ -91,12 +100,14 @@ public final class SchemaRegistryClient implements AutoCloseable {
     private final int maxCacheEntries;
     private final Duration negativeCacheTtl;
     private final SchemaCompilers compilers;
+    private final Map<String, Object> compilerWirings;
     private final Object cacheLock = new Object();
     private final LinkedHashMap<Integer, CacheEntry> cache;
     private final ExecutorService fetchExecutor;
 
     /**
-     * Creates a client.
+     * Creates a client with no compiler wirings — every supplied compiler runs on its built-in defaults.
+     * Equivalent to passing an empty wirings map to the full constructor.
      * @param baseUrl the base URL of the registry, e.g. {@code https://kafka-schema-registry.example.com};
      *        a base path is preserved (e.g. {@code https://host/apis/ccompat/v7})
      * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}; null when no auth is used
@@ -111,6 +122,30 @@ public final class SchemaRegistryClient implements AutoCloseable {
      */
     public SchemaRegistryClient(URI baseUrl, String basicAuthUserInfo, Duration requestTimeout, int maxCacheEntries,
                                 Duration negativeCacheTtl, SchemaCompilers compilers) {
+        this(baseUrl, basicAuthUserInfo, requestTimeout, maxCacheEntries, negativeCacheTtl, compilers, Map.of());
+    }
+
+    /**
+     * Creates a client.
+     * @param baseUrl the base URL of the registry, e.g. {@code https://kafka-schema-registry.example.com};
+     *        a base path is preserved (e.g. {@code https://host/apis/ccompat/v7})
+     * @param basicAuthUserInfo optional HTTP Basic credentials as {@code user:password}; null when no auth is used
+     * @param requestTimeout the per-request timeout; the connect timeout is derived from it
+     * @param maxCacheEntries the maximum number of cached entries (positive, in-flight, negative and poison), evicting least-recently-used first
+     * @param negativeCacheTtl how long to cache "schema id not registered" (404) and whole-fetch registry-content
+     *        failures; {@code Duration.ZERO} disables both. Per-flavor compile failures are recorded on the entry
+     *        and cached positively with it (no TTL)
+     * @param compilers the resolved compiler set — e.g. from enumerating the runtime's plugin registry with
+     *        {@link SchemaCompilers#of}; never null. For each bound wiring the resolved set must carry the
+     *        instance the wiring's create phase produced, never the enumerated (factory) instance
+     * @param compilerWirings the filter-wide compiler wirings, keyed by plugin implementation name — every name
+     *        the runtime reported for a bound compiler (simple and fully qualified spellings resolve the same
+     *        entry); the values are the configuration objects the proxy's parser produced for the entries.
+     *        Defensively copied; never mutated by this class. Pass an empty map when no wirings are bound
+     * @throws NullPointerException if {@code compilers} or {@code compilerWirings}, a wiring key or a wiring value is null
+     */
+    public SchemaRegistryClient(URI baseUrl, String basicAuthUserInfo, Duration requestTimeout, int maxCacheEntries,
+                                Duration negativeCacheTtl, SchemaCompilers compilers, Map<String, ?> compilerWirings) {
         this.http = HttpClient.newBuilder()
                 .connectTimeout(requestTimeout)
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -123,6 +158,14 @@ public final class SchemaRegistryClient implements AutoCloseable {
         this.maxCacheEntries = maxCacheEntries;
         this.negativeCacheTtl = negativeCacheTtl;
         this.compilers = Objects.requireNonNull(compilers, "compilers must not be null");
+        Objects.requireNonNull(compilerWirings, "compilerWirings must not be null");
+        Map<String, Object> wirings = new HashMap<>();
+        for (Map.Entry<String, ?> wiring : compilerWirings.entrySet()) {
+            String key = Objects.requireNonNull(wiring.getKey(), "compiler wiring keys must not be null");
+            Object value = Objects.requireNonNull(wiring.getValue(), "compiler wirings must not map to null: " + key);
+            wirings.put(key, value);
+        }
+        this.compilerWirings = Map.copyOf(wirings);
         this.cache = new LinkedHashMap<>(16, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<Integer, CacheEntry> eldest) {
@@ -130,6 +173,27 @@ public final class SchemaRegistryClient implements AutoCloseable {
             }
         };
         this.fetchExecutor = Executors.newCachedThreadPool(fetchThreadFactory());
+    }
+
+    /**
+     * Returns the filter-wide compiler wiring bound under the given plugin implementation name — the
+     * configuration object the proxy's parser produced for the {@code compilerDefaults} entry — or null
+     * when no wiring was bound for that name.
+     *
+     * <p>Keyed by every implementation name the runtime reported for the bound compiler, so the simple and
+     * the fully qualified spelling of the same plugin resolve the same wiring. The returned object is the
+     * one the configuration parser produced; treat it as read-only. The wiring identity itself — the token
+     * the compiler's {@code initialize} phase produced — deliberately never leaves the client.</p>
+     *
+     * @param pluginName the plugin implementation name, as reported by the runtime (never null)
+     * @return the bound configuration object for the wiring, or null when none was bound (the compiler runs
+     *         on its built-in defaults)
+     * @throws NullPointerException if {@code pluginName} is null
+     */
+    @Nullable
+    public Object compilerWiring(String pluginName) {
+        Objects.requireNonNull(pluginName, "pluginName must not be null");
+        return compilerWirings.get(pluginName);
     }
 
     /**

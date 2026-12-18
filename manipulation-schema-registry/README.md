@@ -15,8 +15,11 @@ Two things:
   per filter definition, shared by every step that names the service. At creation it enumerates the schema
   compilers the proxy runtime has discovered (`SchemaCompiler` plugin type) through the initialization context,
   de-duplicated by class, validates the set (a duplicate (raw type, tree type) capability fails startup naming
-  both classes and code sources), and logs the resolved map at startup — one line per flavor loaded:
-  raw type → tree-type token → class → code source.
+  both classes and code sources), wires the filter-wide `compilerDefaults` bound in its own configuration
+  (each bound wiring is initialised exactly once — `initialize(config)` → opaque, value-equal token →
+  `create(token)` — before the client is returned; the enumerated instance is never used for work) and logs the
+  resolved map at startup — one line per flavor loaded: raw type → tree-type token → class → code source →
+  wiring (`default`, or the `compilerDefaults` entry that wired it).
 
 ## Public API
 
@@ -31,7 +34,7 @@ outside this repository consumes their Java types. Class javadocs carry the conf
 | FR-SR-01 | Each configured `recordMembers` (list; default `[recordValue]`; `recordKey`/`recordValue` only — `headersWithKey` rejected at configuration time) must carry the Confluent framing, the id must be registered, the payload must conform (Avro decode / JSON Schema); never edits the record. | `SchemaRegistryEnforce`; `SchemaRegistryEnforceTest` |
 | FR-SR-02 | Absent members follow `onAbsentMember` (`skip` default / `fail`). | `SchemaRegistryEnforce.Config`; `tombstoneValueWithOnAbsentMemberFailIsRejected` (`manipulation-it`) |
 | FR-SR-03 | Framing absence, non-conformance, 404 (its own type, `SchemaNotFoundException`, so a miss is distinguishable from an outage), other 4xx, unusable content and unsupported type are permanent; unreachable/timeout/5xx temporary. | `schema.model.exception` (`manipulation-schema-model`); `SchemaRegistryEnforceTest` failure-arms |
-| FR-SR-04 | `SchemaRegistryClientFactory` provides the client as a named service: `url` (base path preserved, query/fragment/userinfo rejected), `basicAuthUserInfo`, `requestTimeout` (2s), `maxCacheEntries` (1024), `negativeCacheTtl` (30s); it enumerates `SchemaCompiler` plugins through the initialization context (de-duplicated by class), validates them as a configuration and logs the resolved map at startup. | `SchemaRegistryClientFactory`; `SchemaRegistryClientFactoryTest` |
+| FR-SR-04 | `SchemaRegistryClientFactory` provides the client as a named service: `url` (base path preserved, query/fragment/userinfo rejected), `basicAuthUserInfo`, `requestTimeout` (2s), `maxCacheEntries` (1024), `negativeCacheTtl` (30s); it enumerates `SchemaCompiler` plugins through the initialization context (de-duplicated by class), validates them as a configuration, logs the resolved map at startup; optional filter-wide `compilerDefaults` (`{plugin, config}` list, strictly bound at parse time): entries naming no loaded compiler or two entries resolving to the same compiler fail startup naming the entry and the loaded names; each bound wiring is initialised exactly once before first use (`initialize(config)` → opaque, value-equal wiring token → `create(token)`); the client holds the wirings read-only and exposes each bound configuration to steps (`SchemaRegistryClient.compilerWiring(String)`, keyed by every name the runtime reported for the bound compiler); unbound compilers run on built-in defaults, are never initialised, and are logged as `wiring: default`. | `SchemaRegistryClientFactory`; `SchemaRegistryClientFactoryTest`, `SchemaRegistryClientBindingTest` |
 | UC-3 | Reject produced records that are not framed / schema-conformant. | `SchemaRegistryEnforceIT` (`manipulation-it`); `demo/schema-registry-enforce/` |
 | NFR-SEC-01 | Enforcement never triggers outbound requests beyond the configured registry host; registry auth is HTTP Basic; TLS trust from JVM properties. | `JsonSchemaCompiler` (disallow-remote loader, `manipulation-format-json-jackson2`); `SchemaRegistryClientFactory` javadoc |
 | FR-PLG-05-adjacent | Tombstone (absent member) handling is per member; a record whose **value** is a tombstone can still fail on its **key**. | `SchemaRegistryEnforce` javadoc |
@@ -75,6 +78,21 @@ a strict `fail` is available for key checks.
   configuration runs on its built-in defaults and is never initialized; unconfigured deployments pay nothing.
   The resolved map (raw type → token → class → code source) is logged at startup, so a Proxy User can see
   exactly which flavor of each format will compile registry schemas.
+- **Filter-wide compiler wirings bind at the service** (the `KmsService`/ADR 0021 pattern). `compilerDefaults`
+  is a `{plugin, config}` list on the service's own configuration; `plugin` names the SchemaCompiler
+  implementation and `config` binds strictly against that plugin's `@Plugin(configType = …)` at parse time —
+  an unknown implementation name, an unknown key or a missing `config` fails the configuration parse before
+  this factory runs. At creation the factory validates every entry against the loaded compilers (an entry
+  naming no loaded compiler, or two entries resolving to the same compiler, fails startup naming the entry and
+  the loaded names) and initialises each bound wiring exactly once, in configured order — `initialize(config)`
+  produces the opaque, value-equal wiring token, `create(token)` the compiling instance; the enumerated
+  (factory) instance is never used for work. The client holds the wirings read-only, keyed by every name the
+  runtime reported for the bound compiler (simple and fully qualified spellings resolve the same entry), and
+  exposes each bound configuration to steps (`compilerWiring(String)`) so a payload-scope step can translate
+  the wiring to `ParseOptions.formatLimits`; the tokens never leave the client. Step-scope replacement is the
+  consuming step's concern (same-named entries replace wholesale, never field-wise) and changes nothing here.
+  A lone third-party compiler replacing the shipped one for its flavor remains covered by the classpath-ownership
+  accepted risk (stated under the framing module's threat model).
 - **Fail closed everywhere.** Framing absence → permanent; non-conformance → permanent; registry unreachable →
   temporary; wrong-type compiled artifact → permanent (`compiledAs` throws `RegistryContentException`);
   `onAbsentMember: fail` for strict shops; `skip` for mixed traffic. The plugin never edits.
