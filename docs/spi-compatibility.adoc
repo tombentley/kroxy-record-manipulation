@@ -45,7 +45,8 @@ payload- and record-scope contracts; freezing those without freezing `manipulati
 would freeze nothing.
 
 No other module in this repository is covered by this policy. The filter itself, the built-in
-plugins, the budget module, the JSON format module and the integration-test machinery are
+plugins, the budget module, the format modules, `manipulation-framing-confluent`,
+`manipulation-schema-model`, `manipulation-schema-registry` and the integration-test machinery are
 internal to the project: they may change in any release, including in ways that break plugins
 built against them. (The built-in plugins are configured, not linked against; nothing outside
 this repository consumes their Java types.) Both covered modules are published under the
@@ -69,7 +70,11 @@ in a release.
   permitted by `StepOutcome`. `TransformException` is sealed over exactly
   the two cases `PermanentTransformException` and `TemporaryTransformException`: the root's
   permitted set is fixed for the SPI major, subclassing a case is additive (MINOR), and
-  adding a third case is MAJOR-only.
+  adding a third case is MAJOR-only. `Payload` is sealed over exactly `Null`, `Empty` and
+  `Present`, and `Result<T>` over exactly `Value`, `Problems` and `Clear`: no permitted case is
+  added within an SPI major, so exhaustive `switch` expressions over them remain valid.
+  The permitted cases are final (`Value`/`Problems` are records); their components do not
+  change shape within a major.
 * `CodecTag` is frozen from the freezing release: its `codec` attribute is a
   `Class<? extends PayloadCodec<?>>`, compared by identity (`==`) — the class *is* the
   identity. Changing that attribute to a string or any other type, or introducing an
@@ -141,8 +146,9 @@ All of the following are additive, and require only a MINOR bump:
 
 Caveats, by construction:
 
-* *Sealed hierarchies are exempt from the above.* `StepOutcome` and its implementations, and
-  the `TransformException` root and its two cases, are fixed for the lifetime of an SPI major
+* *Sealed hierarchies are exempt from the above.* `StepOutcome` and its implementations, the
+  `TransformException` root and its two cases, `Payload` and its three cases, and `Result` and
+  its three cases, are fixed for the lifetime of an SPI major
   version; no permitted implementation is added, no `permits` clause is widened, within a
   major. Subclassing a non-sealed case (`PermanentTransformException` or
   `TemporaryTransformException`) is additive and requires only a MINOR bump.
@@ -235,9 +241,10 @@ The gate is a floor, not a ceiling. It cannot see:
   (interface-implementation regressions) are called out above as our responsibility.
 * *javadoc accuracy.* The reference and contract pages can drift from the code without a
   red build; review catches that.
-* *Non-covered modules.* Changes in `manipulation-filter`, `manipulation-plugins`,
-  `manipulation-format-json-jackson2`, `manipulation-framing-confluent` and the rest are
-  unrestricted by the gate.
+* *Non-covered modules.* Changes in `manipulation-filter`, `manipulation-plugins`, the format
+  modules (`manipulation-format-json-jackson2`, `manipulation-format-avro-generic`),
+  `manipulation-framing-confluent`, `manipulation-schema-model`, `manipulation-schema-registry`
+  and the rest are unrestricted by the gate.
 
 [#running-the-gate-locally]
 == Running the gate locally
@@ -299,6 +306,53 @@ A major release may break the covered API. When it does:
 
 Anything less explicit is treated as an accident, not a decision.
 
+[#pre-freeze-changes]
+== Pre-freeze changes, recorded once
+
+Both plans that shaped the covered packages executed before any release was cut, under a
+POC regime: nothing below was a break of a promise in force. They are recorded here as
+one section because together they are the delta between the packages as originally
+conceived and the packages as they exist — not as a changelog, and not as a promise.
+The javadoc is the contract; where this section and the javadoc differ, the javadoc
+wins.
+
+The *payload member presence* change (sealed cases, unified `Result`, gate plugins):
+
+* `spi.payload.Payload` is sealed over `Null`, `Empty` and `Present`. Presence is
+  payload structure; validity stays in `Result`. `Null` is the absent case (a tombstone,
+  a keyless record, a null-valued header occurrence); `Empty` is the zero-byte case;
+  `Present` carries a non-empty remaining buffer by construction. `Null` and `Empty` are
+  singletons; `Payload.ofBytes(ByteBuffer)` normalises (zero-remaining ⇒ `Empty`), so
+  call sites that do not care about presence keep their meaning.
+* `spi.payload.Result<T>` is sealed over `Value`, `Problems` and `Clear`. `Clear`
+  ("ensure the member is absent") is the non-failure, non-success outcome; `Chain`
+  short-circuits remaining children on it without attribution. Parsers never produce it.
+* `PayloadTransform.apply` now returns `CompletionStage<Result<Payload>>`. The "absent
+  members are skipped" special case is gone — absence is the member's case, visible to
+  the stage itself. Passthrough-on-`Null` is the default outcome, reached by plugin
+  composition (the presence gates `FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`
+  live in `manipulation-plugins`, which is not covered by this policy).
+* `ApplyTo`'s `onAbsentMember` key is removed. Presence policy is no longer part of the
+  member grammar or the bridge; `ApplyTo` branches kind-aware once, at the write-back.
+* The `PayloadCodec` contract now requires `Present`/`Empty` input and rejects `Null`.
+  A contract refinement, not a signature change.
+
+The *format extraction* change (payload-scope validation vocabulary):
+
+* New types in `spi.payload`: `PayloadParser<T>` — the one head operation, parse and
+  check in a single artifact; never throws for non-conformance; problems are data; never
+  returns `Result.Clear` — `ValidationProblem` (bounded, control-character-escaped
+  problem data) and `ParseOptions` (`maxProblems` clamped to `1..ParseOptions.MAX_PROBLEMS`;
+  namespaced `formatLimits`, `0` disables; nothing else may reach an artifact's `parse`).
+* New type in `spi.error`: `SchemaConformanceException` — the permanent failure for
+  non-conformance, carrying the capped, defensive-copied problem list. A payload fault is
+  not a registry fault: it never poisons a registry cache entry.
+
+Neither set is in force as a compatibility promise yet — the freezing release has not
+been designated (<<freezing-release>>). Both are upstream of the freeze and inside the
+silence of it: when the freezing release is designated, the covered surface is simply
+what these modules then export, and <<versioning-rules>> applies from there.
+
 [#for-plugin-developers]
 == For plugin developers
 
@@ -311,7 +365,8 @@ What you may rely on:
 * Sealed `StepOutcome` staying closed within an SPI major; your exhaustive `switch` keeps
   compiling and linking. The sealed `TransformException` hierarchy staying closed the same
   way: `PermanentTransformException` and `TemporaryTransformException` are the only cases,
-  and you may subclass either for your own structure.
+  and you may subclass either for your own structure. `Payload` and `Result` staying closed
+  the same way: `Null`, `Empty`, `Present`; and `Value`, `Problems`, `Clear`.
 * `CodecTag` keeping its shape: a `Class` attribute for codec identity (compared by `==`)
   and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
 * The named-service contract — `io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:

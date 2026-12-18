@@ -42,6 +42,10 @@ include::_modules/con-chain-links.adoc[leveloffset=+2]
 include::_modules/con-numbers-in-trees.adoc[leveloffset=+2]
 include::_modules/con-codec-development.adoc[leveloffset=+2]
 
+== Registry-compiled parsers
+
+include::_modules/con-registry-compiled-parsers.adoc[leveloffset=+2]
+
 include::_modules/ref-configuration-surface.adoc[leveloffset=+1]
 include::_modules/ref-member-targets-config.adoc[leveloffset=+1]
 include::_modules/con-testing-your-plugin.adoc[leveloffset=+1]
@@ -67,5 +71,7 @@ include::_modules/con-stability.adoc[leveloffset=+1]
   (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
   (`manipulation-format-json-jackson2`, payload scope), `FailOnNull`, `RemoveMemberOnNull`
   and `SynthesizeIfNull` (`manipulation-plugins`, the presence gates — the minimal
-  presence-aware payload plugins), `ApplyTo` (`manipulation-filter`, the framework's own
+  presence-aware payload plugins), `SchemaRegistryValidate`
+  (`manipulation-schema-registry`, payload scope — the worked example of a step that
+  consumes a registry-compiled parser), `ApplyTo` (`manipulation-filter`, the framework's own
   cross-scope bridge)
