@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -20,14 +21,17 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.validate.AvroValidation;
-import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.validate.JsonValidation;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
@@ -261,9 +265,16 @@ public final class SchemaRegistryEnforce implements RecordTransformService<Schem
     }
 
     private static void checkJson(String what, SchemaEntry entry, ByteBuffer payload) {
-        List<String> problems = JsonValidation.validateJson(entry, payload);
-        if (!problems.isEmpty()) {
-            throw new PermanentTransformException(what + " " + String.join("; ", problems));
+        // the JSON artifact carries synthesized problems (keyword + bounded RFC 6901 locator); no payload
+        // content reaches the exception message; the schema id is registry metadata, safe to name
+        PayloadParser<?> parser = entry.compiledAs(PayloadParser.class, TreeType.Jackson2.INSTANCE);
+        Result<?> result = parser.parse(payload, ParseOptions.DEFAULT);
+        if (result instanceof Result.Problems<?> problems) {
+            String detail = problems.problems().stream()
+                    .map(problem -> problem.code() + " at " + problem.locator() + ": " + problem.message())
+                    .collect(Collectors.joining("; "));
+            throw new PermanentTransformException(
+                    what + " does not conform to JSON schema " + entry.schemaId().describe() + ": " + detail);
         }
     }
 

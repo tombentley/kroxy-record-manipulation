@@ -20,7 +20,7 @@
     <artifactId>manipulation-format-json-jackson2</artifactId>
 
     <name>Record Manipulation — JSON Format (Jackson 2)</name>
-    <description>L2 JSON (Jackson 2) payload codec and operations such as JsonRemoveProperties and JsonApplyPatch.</description>
+    <description>L2 JSON (Jackson 2) payload codec, the built-in JSON schema compiler and its PayloadParser artifact, and operations such as JsonRemoveProperties and JsonApplyPatch.</description>
 
     <dependencies>
         <dependency>

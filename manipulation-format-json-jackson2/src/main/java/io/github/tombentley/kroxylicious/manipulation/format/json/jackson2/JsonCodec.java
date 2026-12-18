@@ -8,9 +8,6 @@ package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -39,9 +36,6 @@ public final class JsonCodec implements PayloadCodec<JsonNode> {
 
     private static final CodecTag TAG = new CodecTag(JsonCodec.class, null);
     private static final ObjectMapper DEFAULT_MAPPER = FeatureConfigurations.strictMapper(null, null);
-    private static final byte UTF8_BOM_0 = (byte) 0xEF;
-    private static final byte UTF8_BOM_1 = (byte) 0xBB;
-    private static final byte UTF8_BOM_2 = (byte) 0xBF;
 
     private final ObjectMapper mapper;
 
@@ -72,7 +66,7 @@ public final class JsonCodec implements PayloadCodec<JsonNode> {
     public JsonNode read(ByteBuffer bytes) {
         byte[] remaining = new byte[bytes.remaining()];
         bytes.duplicate().get(remaining);
-        String document = decodeUtf8(remaining);
+        String document = FeatureConfigurations.decodeUtf8(remaining);
         try {
             JsonNode tree = mapper.readTree(document);
             if (tree == null || tree.isMissingNode()) {
@@ -84,24 +78,6 @@ public final class JsonCodec implements PayloadCodec<JsonNode> {
         catch (IOException e) {
             String detail = e instanceof JsonProcessingException jpe ? jpe.getOriginalMessage() : e.getMessage();
             throw new IllegalArgumentException("payload is not JSON: " + detail, e);
-        }
-    }
-
-    /**
-     * Strictly decodes UTF-8, tolerating a single leading BOM. Anything else — invalid byte sequences, or any
-     * other encoding — fails the payload.
-     */
-    private static String decodeUtf8(byte[] bytes) {
-        int offset = bytes.length >= 3 && bytes[0] == UTF8_BOM_0 && bytes[1] == UTF8_BOM_1 && bytes[2] == UTF8_BOM_2 ? 3 : 0;
-        try {
-            return StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes, offset, bytes.length - offset))
-                    .toString();
-        }
-        catch (CharacterCodingException e) {
-            throw new IllegalArgumentException("payload is not JSON: not valid UTF-8 (" + e.getMessage() + ")", e);
         }
     }
 

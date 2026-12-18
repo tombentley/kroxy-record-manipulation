@@ -103,7 +103,9 @@ a strict `fail` is available for key checks.
 - **Enforcement is by id.** No subject resolution, no topic awareness, no header ids — documented limitations, not
   oversights.
 - **Enforcer never parses a payload twice for its own purposes** — framing + conformance delegate to the shared
-  `AvroValidation` / `JsonValidation` helpers (in `manipulation-format-avro-generic` / `manipulation-format-json-jackson2`), so plugins and codecs share one rulebook.
+  `AvroValidation` helper (in `manipulation-format-avro-generic`) and the JSON compiler's `JsonSchemaParser`
+  artifact (in `manipulation-format-json-jackson2`) — the same strict mapper as the codec, so plugins and codecs
+  share one rulebook.
 
 ## Using it
 
@@ -117,5 +119,5 @@ Behaviour of the failure split and the cache is documented in `manipulation-fram
 - [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the Proxy User's reference
 - `manipulation-framing-confluent` — the wire framing and the registry client/cache
 - `manipulation-schema-model` — the registry model: ids, tree types, the compiler SPI, entries, failure types
-- `manipulation-format-json-jackson2` / `manipulation-format-avro-generic` — the built-in compilers and validation helpers
+- `manipulation-format-json-jackson2` / `manipulation-format-avro-generic` — the built-in compilers
 - `manipulation-spi` — the failure model

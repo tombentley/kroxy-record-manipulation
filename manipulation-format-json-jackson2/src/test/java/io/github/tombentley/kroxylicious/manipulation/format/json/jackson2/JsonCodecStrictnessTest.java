@@ -127,4 +127,38 @@ class JsonCodecStrictnessTest {
         JsonCodec explicit = new JsonCodec(null, null);
         assertThat(explicit.read(utf8("{\"n\": 1e2}")).get("n").isBigDecimal()).isTrue();
     }
+
+    @Test
+    void nestingDepthLimitIsPinned() {
+        assertThat(codec.read(utf8("[".repeat(256) + "]".repeat(256))).isArray()).isTrue();
+        assertThatThrownBy(() -> codec.read(utf8("[".repeat(257) + "]".repeat(257))))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void documentLengthLimitIsPinned() {
+        assertThatThrownBy(() -> codec.read(utf8("[" + "1,".repeat(6_000_000) + "1]")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void stringLengthLimitIsPinned() {
+        assertThat(codec.read(utf8("{\"s\":\"" + "a".repeat(1_000_000) + "\"}")).get("s").asText()).hasSize(1_000_000);
+        assertThatThrownBy(() -> codec.read(utf8("{\"s\":\"" + "a".repeat(1_000_001) + "\"}")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void numberLengthLimitIsPinned() {
+        assertThat(codec.read(utf8("{\"n\":" + "1".repeat(1000) + "}")).get("n").decimalValue()).isNotNull();
+        assertThatThrownBy(() -> codec.read(utf8("{\"n\":" + "1".repeat(1001) + "}")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void nameLengthLimitIsPinned() {
+        assertThat(codec.read(utf8("{\"" + "n".repeat(50_000) + "\":1}")).size()).isEqualTo(1);
+        assertThatThrownBy(() -> codec.read(utf8("{\"" + "n".repeat(50_001) + "\":1}")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

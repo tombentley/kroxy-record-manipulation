@@ -8,11 +8,10 @@ package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
 
 import org.junit.jupiter.api.Test;
 
-import com.networknt.schema.JsonSchema;
-
 import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.ContentId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,14 +39,14 @@ class JsonSchemaCompilerTest {
         for (String dialect : dialects) {
             Object artifact = new JsonSchemaCompiler().compile(new ContentId(21),
                     "{ \"$schema\": \"" + dialect + "\", \"type\": \"object\" }");
-            assertThat(artifact).as(dialect).isInstanceOf(JsonSchema.class);
+            assertThat(artifact).as(dialect).isInstanceOf(PayloadParser.class);
         }
     }
 
     @Test
     void defaultsTo2020WhenSchemaKeywordAbsent() {
         Object artifact = new JsonSchemaCompiler().compile(new ContentId(22), "{ \"type\": \"object\" }");
-        assertThat(artifact).isInstanceOf(JsonSchema.class);
+        assertThat(artifact).isInstanceOf(PayloadParser.class);
     }
 
     @Test
@@ -56,7 +55,7 @@ class JsonSchemaCompilerTest {
                 "{ \"$schema\": \"http://json-schema.org/draft-03/schema#\", \"type\": \"object\" }"))
                 .isInstanceOf(RegistryContentException.class)
                 .hasMessageContaining("ContentId(23)")
-                .hasMessageContaining("unrecognizable schema");
+                .hasMessageContaining("not a compilable JSON Schema document");
     }
 
     @Test
@@ -100,7 +99,7 @@ class JsonSchemaCompilerTest {
             Object artifact = new JsonSchemaCompiler().compile(new ContentId(29),
                     "{ \"type\": \"object\", \"properties\": { "
                             + "\"a\": { \"$ref\": \"" + remote.baseUrl() + "/remote.json\" } } }");
-            assertThat(artifact).isInstanceOf(JsonSchema.class);
+            assertThat(artifact).isInstanceOf(PayloadParser.class);
             assertThat(remote.hitCount()).isZero();
         }
     }

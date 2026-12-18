@@ -103,8 +103,8 @@
         <json-path.version>2.9.0</json-path.version>
         <!-- org.apache.avro, used by manipulation-format-avro-generic to decode-validate Avro payloads -->
         <avro.version>1.12.2</avro.version>
-        <!-- networknt json-schema-validator, used by manipulation-format-json-jackson2 to compile and evaluate JSON Schemas -->
-        <json-schema-validator.version>1.5.9</json-schema-validator.version>
+        <!-- networknt json-schema-validator 2.x, used by manipulation-format-json-jackson2 to compile and evaluate JSON Schemas (2.0.8 is the latest 2.x; the 3.x line targets Jackson 3 / Java 17 and is not adopted) -->
+        <json-schema-validator.version>2.0.8</json-schema-validator.version>
         <!-- zjsonpatch, RFC 6902 JSON Patch for manipulation-format-json-jackson2 (JsonApplyPatch) -->
         <zjsonpatch.version>0.4.16</zjsonpatch.version>
         <slf4j.version>2.0.20</slf4j.version>

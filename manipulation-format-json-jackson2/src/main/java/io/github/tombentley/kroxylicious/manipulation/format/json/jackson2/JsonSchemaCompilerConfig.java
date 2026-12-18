@@ -7,11 +7,9 @@
 package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
 
 /**
- * Configuration for the {@code JSON} schema compiler. Deliberately empty for now — the compiler honours no
- * switches. The record exists because the proxy's plugin framework binds every {@code @Plugin} against its
- * {@code configType}; an empty block binds an empty record.
- *
- * <p>Transitional: nothing binds against it yet, and an unconfigured compiler — every compiler today — is
- * used as-is without initialization.</p>
+ * Configuration for the {@code JSON} schema compiler. Deliberately empty — the compiler honours no switches.
+ * The record exists because the proxy's plugin framework binds every {@code @Plugin} against its
+ * {@code configType}; an empty block binds an empty record. An unconfigured compiler — every compiler today —
+ * is used as-is without initialization.
  */
 public record JsonSchemaCompilerConfig() {}
