@@ -24,8 +24,8 @@ Targets are validated at bind time: unknown spellings, a `recordMembers` list th
 empty, and malformed header names all fail startup before any record is processed.
 
 The same grammar is used by the built-in plugins that accept member targets — `ApplyTo`
-(`recordMember`, singular) and `SchemaRegistryEnforce` (`recordMembers`, a list, restricted
-to `recordKey` and `recordValue`).
+(`recordMember`, singular). `SchemaRegistryValidate` accepts no member key of its own: it
+validates whichever member its enclosing `ApplyTo` targets.
 
 == Presence of the targeted member
 

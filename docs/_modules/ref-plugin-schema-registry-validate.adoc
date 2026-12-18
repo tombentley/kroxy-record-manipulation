@@ -6,12 +6,14 @@
 
 :_mod-docs-content-type: REFERENCE
 
-[#schema-registry-enforce]
-= SchemaRegistryEnforce
+[#schema-registry-validate]
+= SchemaRegistryValidate
 
 [role="_abstract"]
-The built-in record-scope `SchemaRegistryEnforce` step enforces that records carry
-Confluent Schema Registry-framed payloads that conform to the registered schema.
+The built-in payload-scope `SchemaRegistryValidate` step enforces that records carry
+Confluent Schema Registry-framed payloads that conform to the registered schema. It is
+nested in an `ApplyTo` step targeting the record's key and/or value — one `ApplyTo` per
+member.
 
 Typical use is an `INTO_CLUSTER` manipulation with `onError: { policy: respond }`
 (or `fail`): non-conforming records are rejected instead of written to the cluster. Used
@@ -33,17 +35,20 @@ manipulations:
   - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
     then:
       steps:
-        - plugin: SchemaRegistryEnforce
+        - plugin: ApplyTo
           config:
-            service: registry              # required; name of the named service above
-            recordMembers: [recordValue]   # optional; subset of [recordKey, recordValue] (default [recordValue])
-            onAbsentMember: skip           # optional; skip (default) | fail
-            avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
+            recordMember: recordValue   # one ApplyTo per member — add a second for recordKey
+            via:
+              plugin: SchemaRegistryValidate
+              config:
+                service: registry              # required; name of the named service above
+                avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
+                treeType: avro-generic         # optional; pin the flavor (see below)
 ----
 
 == What is checked
 
-Per configured member:
+Per targeted member — the `ApplyTo`'s `recordMember`, one member per step:
 
 * The member carries the Confluent wire framing (one magic byte `0x00`, a big-endian
   32-bit schema id, then the payload).
@@ -54,7 +59,7 @@ Per configured member:
   most `avroMaxDecodedItems` array/map elements in total (`0` disables the bound). For
   `JSON` it is parsed (as strict UTF-8, trailing tokens and duplicate keys rejected) and
   validated against the schema (the dialect named by the schema's `$schema` keyword is
-  honoured — drafts 4, 6, 7, 2019-09 and 2020-12 — defaulting to 2020-12).
+  honoured — defaulting to 2020-12).
 * Avro additionally offers JVM-global system properties (`org.apache.avro.limits.*`)
   for bounding string, bytes, and collection sizes — an optional second rail those who
   want defence in depth can set, in addition to or instead of `avroMaxDecodedItems`.
@@ -81,17 +86,50 @@ the item walk and the decompressed-bytes budget.
 
 * JSON schemas served by the registry may not use remote `$ref`s (an absolute IRI, e.g.
   `https://…`): they are never fetched — not at compile time, not at validation time.
-  A schema with a remote ref fails validation as a permanent failure whose message says
-  the schema is "not allowed to be loaded" (naming the schema id); no outbound request
-  is ever made, so a registry-served document cannot make the proxy call an arbitrary
-  URL. Local refs (`#/$defs/…`) are unaffected. This is deliberate; there is no opt-in
-  allow-list for remote refs at present.
+  A schema with a remote ref fails as a permanent failure naming the schema id; no
+  outbound request is ever made, so a registry-served document cannot make the proxy
+  call an arbitrary URL. Local refs (`#/$defs/…`) are unaffected. This is deliberate;
+  there is no opt-in allow-list for remote refs at present.
+
+== Presence of the member
+
+The plugin sees the member's presence case and acts on it:
+
+* **absent** (`Payload.Null` — a tombstone, a keyless record): passes through
+  reference-identical, without inspection or framing — tombstones pass by default. To
+  fail them, prepend a `FailOnNull` gate in a `Chain` nested in the `ApplyTo`'s `via:`
+  — see <<presence-gates>>;
+* **zero-byte** (`Payload.Empty` — the member exists but carries no bytes): not
+  conformant — fails permanently with a `SchemaConformanceException`;
+* **present**: checked as above.
+
+The plugin never produces `Result.Clear`; clearing a member is the pipeline's decision,
+not this step's.
+
+== Choosing the flavor (`treeType`)
+
+Validation runs against one flavor of the registered schema — one compiler's compiled
+artifact. Absent `treeType`, the only compiler loaded for the raw schema type is used; if
+a raw type has more than one loaded compiler, configuration fails at startup naming the
+candidates (the Proxy User names the flavor or removes one from the classpath). Present,
+`treeType` pins the flavor by token (matched case-insensitively, e.g. `avro-generic`,
+`jackson2`): an unknown token fails configuration listing the supported names; a token
+reported by more than one loaded compiler fails configuration naming the candidates; a raw
+type whose compiled artifacts carry no flavor for the pinned token fails its members
+permanently at record time. The pin is global — it does not fall back per raw type.
+
+`avroMaxDecodedItems` becomes `formatLimits["avro.maxDeclaredItems"]` on the parse call.
+Set with no loaded `AVRO` schema compiler declaring the key, configuration fails naming
+the loaded compilers. Filter-wide compiler wirings bound on the registry service
+(`compilerDefaults`) are consumed by this step: a filter-wide `preFlightWalk: false` on
+`AvroSchemaCompiler` turns the pre-flight walk off for scopes that bind nothing
+themselves; an unconfigured compiler runs on its built-in default — the walk is on.
 
 == Caching
 
 Schemas are fetched once per id and cached for the life of the service: the single
-entry cached per id bundles the schema and its compiled validator (the Avro `Schema` or
-the compiled JSON Schema), so per-record cost is one validation, never a fetch or a
+entry cached per id bundles the schema and its compiled validator(s) — the Avro `Schema`
+or the compiled JSON Schema — so per-record cost is one validation, never a fetch or a
 compile. Fetched ids are immutable, so positive entries carry no time-to-live, bounded
 by `maxCacheEntries` (least-recently-used eviction). Two failure kinds are cached for
 `negativeCacheTtl` so records referencing a known-bad id do not hit the registry once
@@ -122,19 +160,20 @@ rejected at startup.
 
 == Behaviour and failure categories
 
-The step never rewrites the record; on success it keeps it unchanged.
+The step never rewrites the record; on success it keeps it unchanged (the member is
+returned reference-identical — no copy, re-encode or write).
 
 [cols="2,3",options="header"]
 |===
 | Cause | Category
 
 | Missing or unsupported framing (`not in Confluent wire format`) | Permanent
-| Non-conformance to the registered schema | Permanent
+| Non-conformance to the registered schema | Permanent (`SchemaConformanceException`)
 | Schema id not registered (HTTP 404) | Permanent
 | A non-404 4xx (e.g. 400/401/403) | Permanent
 | A schema the registry serves that cannot be used — a 2xx body that is not JSON or carries no textual `schema` member, an unparseable or uncompilable schema, an unrecognised `$schema`, a schema with a remote `$ref` | Permanent
 | Unsupported schema type (e.g. `PROTOBUF`) | Permanent
-| `onAbsentMember: fail` and an absent member | Permanent
+| An empty (zero-byte) member | Permanent (`SchemaConformanceException`)
 | The registry being unreachable, a timeout, or a 5xx | Temporary
 |===
 
@@ -143,20 +182,46 @@ that rejects the request because of bad credentials or a misconfigured client
 (401/403) surfaces as `INVALID_RECORD`, not as retriable. Temporary failures surface as
 retriable `UNKNOWN_SERVER_ERROR`; the record is not at fault when the registry is down.
 Permanent failures caused by a broken registry-served schema are poison-cached for
-`negativeCacheTtl` (see above).
+`negativeCacheTtl` (see above). Non-conformance is never cached — a payload problem is
+attributable to the record, never to the schema id. Failure messages carry no payload
+content: the `recordErrors` entry and the logs carry a problem code (a token) and a
+bounded, escaped locator — never the payload's bytes or values.
+
+This plugin is a payload-scope step: its failures are ordinary pipeline failures,
+wrapped for attribution (plugin and member named) by the enclosing `ApplyTo`. An
+`OnError` step with `on: permanent` absorbs the permanent ones; a temporary failure
+(the registry being unreachable, a 5xx) is not absorbed and is left to the configured
+error policy.
+
+== Migrating from SchemaRegistryEnforce
+
+`SchemaRegistryEnforce` (the former record-scope step) is removed. The replacements,
+spelled as gates and steps — there is no auto-conversion of old configuration:
+
+[cols="1,2",options="header"]
+|===
+| Old | New
+
+| `recordMembers: [recordValue]` | one `ApplyTo` targeting `recordValue` with `SchemaRegistryValidate` nested in `via:`
+| `recordMembers: [recordKey, recordValue]` | two `ApplyTo` steps — one per member — each with `SchemaRegistryValidate` nested in `via:`
+| `onAbsentMember: skip` (the default) | nothing — absent members pass through by default
+| `onAbsentMember: fail` | prepend `FailOnNull` in a `Chain`: `Chain[FailOnNull, SchemaRegistryValidate]`
+| `onAbsentMember: fail`, key target | the same, in the `ApplyTo` targeting `recordKey`
+|===
+
+A stale `recordMembers`, `members` or `onAbsentMember` key is not silently accepted: it
+fails configuration binding as an unknown key — the loud backstop for configurations
+written against the old plugin. A *valid* configuration with no `FailOnNull` gate passes
+tombstoned members silently — the behaviour change to note when migrating produce flows
+that must not write tombstones.
 
 == Notes and limitations
 
-* Enforcement is by schema id only; the plugin does not check that a schema is
+* Validation is by schema id only; the plugin does not check that a schema is
   registered under the topic's subject — that would need an extra registry call per id,
   and is tracked in the project's issue tracker.
-* This plugin is a record-scope step. The payload-scope nesting seam — an `ApplyTo`
-  step preserving a temporary categorisation across the seam — never applies to it; its
-  failures are ordinary pipeline failures. An `OnError` step with `on: permanent`
-  absorbs the permanent ones; a temporary failure (the registry being unreachable, a
-  5xx) is not absorbed and is left to the configured error policy.
-* Tombstones (absent member) pass through with `onAbsentMember: skip` (the default);
-  with `onAbsentMember: fail` they fail the record permanently.
+* Key and value are validated by separate `ApplyTo` steps. A failure of the first aborts
+  the record before the second runs.
 * `basicAuthUserInfo` is the only auth surface; custom TLS trust stores use the proxy
   JVM's SSL configuration (e.g. `-Djavax.net.ssl.trustStore`), not plugin configuration.
   `basicAuthUserInfo` is stored in the proxy configuration in plaintext — there is no
@@ -167,7 +232,8 @@ Permanent failures caused by a broken registry-served schema are poison-cached f
   Only the magic-byte payload framing (one `0x00` byte, a big-endian 32-bit id, then
   the payload) is read. Header framing is tracked in the project's issue tracker — the
   filter can see the record context it needs, but the header-framing classes have not
-  landed. For the same reason, `recordMembers: [headersWithKey(<name>)]` is rejected at
-  startup.
+  landed. For the same reason there is no `headersWithKey` member target for this step.
 * `PROTOBUF` schema types are currently unsupported and fail the step permanently, by
   design (fail-closed).
+* Tombstones (absent members) pass through by default; to fail them, prepend a
+  `FailOnNull` gate in the pipeline (see <<presence-gates>>). Zero-byte members fail.

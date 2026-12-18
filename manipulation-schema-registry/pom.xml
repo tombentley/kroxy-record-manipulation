@@ -19,8 +19,8 @@
 
     <artifactId>manipulation-schema-registry</artifactId>
 
-    <name>Record Manipulation — Schema Registry Enforcement</name>
-    <description>Record-scope plugin enforcing Confluent Schema Registry framing and schema conformance (Avro and JSON Schema) on records in flight.</description>
+    <name>Record Manipulation — Schema Registry Validation</name>
+    <description>Payload-scope plugin enforcing Confluent Schema Registry framing and schema conformance (Avro and JSON Schema) on record members in flight.</description>
 
     <dependencies>
         <dependency>
@@ -99,6 +99,13 @@
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-slf4j2-impl</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Test harness only: the payload-scope gate plugins for the Chain[FailOnNull, SchemaRegistryValidate]
+             composition test (the real gate and the real chain, wired through the real bridge shape). -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-plugins</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Test harness only: the pipeline-level batch and binding tests drive the filter in-VM. The

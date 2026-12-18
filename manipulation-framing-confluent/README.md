@@ -13,7 +13,7 @@ are supplied to the client as a resolved `SchemaCompilers` by the caller (the na
 Deliberately **not** in it: the registry *model* — typed schema ids, tree types, the compiler SPI, the
 per-flavor container, the shared failure types — lives in `manipulation-schema-model`; the built-in
 compilers (Avro, JSON Schema) live in the format modules (`manipulation-format-avro-generic`,
-`manipulation-format-json-jackson2`); the validation helpers live with their formats; the enforcer lives
+`manipulation-format-json-jackson2`); the validation helpers live with their formats; the validation plugin lives
 in `manipulation-schema-registry`. No codecs (they belong to format modules, `format → framing` never the
 reverse), no header-carried schema id (lands when a consumer exists), no Confluent-specific registry API
 (Apicurio ccompat is the same `/schemas/ids/{id}` surface — configuration only), and no AWS Glue (a
@@ -38,9 +38,9 @@ Javadoc is the contract — the two packages document it: `framing` (the envelop
 | FR-SR-04 | `SchemaRegistryClientFactory` (plugin module) supplies the client as a named service; this module implements it. Base-path URLs preserved; auth is HTTP Basic only; TLS trust from JVM properties. | `SchemaRegistryClient`; factory config javadoc (`manipulation-schema-registry`) |
 | NFR-PERF-02 | Registry fetch and compile run on an internal executor, never the calling thread; the calling thread is never blocked. | `SchemaRegistryClient`; `schemaForIdAsync` |
 | NFR-SEC-01 (collaborates) | Registry-served schemas never trigger outbound requests from this module; auth is HTTP Basic; TLS trust from JVM properties. The compilers (the network-activity-capable party) enforce their own no-remote-`$ref` rule — see the format modules' READMEs. | `SchemaRegistryClient`; `JsonSchemaCompiler` (`manipulation-format-json-jackson2`) |
-| UC-3 | Registry-framed, schema-conformant enforcement (enforcer lives in `manipulation-schema-registry`). | `SchemaRegistryEnforceIT` |
+| UC-3 | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-schema-registry`). | `SchemaRegistryValidateIT` |
 
-Collaborates on: FR-SR-01/02 (the enforcer consumes everything here), FR-SR-06 (dialect rules live with
+Collaborates on: FR-SR-01/02 (the validation plugin consumes everything here), FR-SR-06 (dialect rules live with
 `JsonSchemaCompiler`, `manipulation-format-json-jackson2`), NFR-DEP-01.
 
 ## Threat model
@@ -60,7 +60,7 @@ parsed — and the payload bytes flowing through.
 | Registry "id looks valid but content is for a different type" (type confusion) | `SchemaEntry` is an open container: `compiledAs(Class<T>, TreeType)` throws `RegistryContentException` naming the flavor — wrong-kind and failed-flavor reads fail closed |
 | Cache growth (registry flooding with distinct ids) | LRU bound (`maxCacheEntries`, default 1024) covers positive, in-flight, negative and poison entries alike |
 | Registry impersonation (DNS/host spoofing of `url`) | http/https scheme + explicit host required; userinfo, query and fragment rejected at bind time; base path preserved (e.g. Apicurio ccompat) — the client trusts the JVM's TLS stack, nothing else |
-| Framed-but-huge payload carried into Avro decode | Payload must decode to exhaustion (see `AvroSchemaParser`, `manipulation-format-avro-generic`); the pre-flight walk allocates nothing proportional to declared giant structures — the enforcer-side `avroMaxDecodedItems` bounds declared element counts |
+| Framed-but-huge payload carried into Avro decode | Payload must decode to exhaustion (see `AvroSchemaParser`, `manipulation-format-avro-generic`); the pre-flight walk allocates nothing proportional to declared giant structures — the validation-side `avroMaxDecodedItems` bounds declared element counts |
 
 **Not a boundary:** no integrity of the schema content beyond "this parses as this type" — a *valid* but
 attacker-chosen schema is still a valid schema. **Not a boundary:** the registry URL is Proxy User-chosen; pointing
@@ -104,7 +104,7 @@ for the co-install list). `jackson-databind` is `provided`; the proxy supplies i
 
 ## See also
 
-- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the enforcer section (what Proxy Users see)
-- `manipulation-schema-registry` — the enforcer plugin and the named service factory
+- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the SchemaRegistryValidate section (what Proxy Users see)
+- `manipulation-schema-registry` — the validation plugin and the named service factory
 - `manipulation-schema-model` — the registry model: ids, tree types, compilers, entries, failure types
 - `manipulation-spi` — the failure model these exceptions subclass

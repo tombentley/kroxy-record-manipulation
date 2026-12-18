@@ -32,8 +32,8 @@ The refusals, in one place:
   payload framing (one `0x00` byte, a big-endian 32-bit id, then the payload) is read.
   Header framing is tracked in the project's issue tracker — the filter can see the record
   context it needs, but the header-framing classes have not landed. For the same reason,
-  `recordMembers: [headersWithKey(<name>)]` is rejected at startup by
-  `SchemaRegistryEnforce`.
+  `SchemaRegistryValidate` reads only the magic-byte payload framing and fails members
+  whose id arrives in a header permanently.
 * *`PROTOBUF` schema types are unsupported* and fail the step permanently, by design.
 * *Topic-id resolution failure leaves the topic untouched.* If the proxy cannot resolve
   the name for a topic id, the topic matches no manipulation; the failure is counted

@@ -47,7 +47,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * End to end, against a real (in-VM) Kafka cluster and a real in-process Kroxylicious proxy: the schema
- * registry enforcement step enforces Confluent wire framing and schema conformance on records in flight.
+ * registry validation step enforces Confluent wire framing and schema conformance on records in flight.
+ * The plugin is payload-scope, nested in an {@code ApplyTo} step targeting the record's value (or key).
  * Valid records are produced and readable; non-conforming records are short-circuited with a KIP-467
  * response and never reach the broker; a registry outage surfaces as a retriable
  * {@code UNKNOWN_SERVER_ERROR}.
@@ -61,10 +62,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <em>header</em> (Confluent's header framing) is rejected — under {@code respond} with
  * {@code INVALID_RECORD}, under {@code fail} with a dropped connection — never forwarded;
  * header framing is not supported.</p>
+ *
+ * <p>Tombstones (absent members) pass through by default; a {@code Chain[FailOnNull, SchemaRegistryValidate]}
+ * — the fail-closed spelling — rejects them under {@code respond} with {@code INVALID_RECORD}, before the
+ * validator (or its registry) ever sees the member.</p>
  */
 @ExtendWith(KafkaClusterExtension.class)
 @Tag("integration")
-class SchemaRegistryEnforceIT extends BaseIT {
+class SchemaRegistryValidateIT extends BaseIT {
 
     private static final Map<String, Object> NO_RETRY_PRODUCER = Map.of(
             ProducerConfig.RETRIES_CONFIG, 0,
@@ -127,12 +132,39 @@ class SchemaRegistryEnforceIT extends BaseIT {
         return out.toByteArray();
     }
 
-    private NamedFilterDefinition enforcerFilter(String topic) {
-        return enforcerFilterWith(topic, Map.of("service", "registry"), "respond");
+    private NamedFilterDefinition validationFilter(String topic) {
+        return validationFilterWith(topic, List.of("recordValue"), "respond");
     }
 
-    private NamedFilterDefinition enforcerFilterWith(String topic, Map<String, Object> stepConfig, String onErrorPolicy) {
-        var config = Map.of(
+    private NamedFilterDefinition validationFilterWith(String topic, List<String> recordMembers, String onErrorPolicy) {
+        List<Map<String, Object>> steps = recordMembers.stream()
+                .map(member -> Map.<String, Object> of(
+                        "plugin", "ApplyTo",
+                        "config", Map.of(
+                                "recordMember", member,
+                                "via", Map.of(
+                                        "plugin", "SchemaRegistryValidate",
+                                        "config", Map.of("service", "registry")))))
+                .toList();
+        return manipulationFilter(config(topic, steps, onErrorPolicy));
+    }
+
+    /** The fail-closed spelling: a FailOnNull gate precedes the validator in the same Chain. */
+    private NamedFilterDefinition gatedValidationFilter(String topic, String onErrorPolicy) {
+        List<Map<String, Object>> steps = List.of(Map.of(
+                "plugin", "ApplyTo",
+                "config", Map.of(
+                        "recordMember", "recordValue",
+                        "via", Map.of(
+                                "plugin", "Chain",
+                                "config", Map.of("steps", List.of(
+                                        Map.of("plugin", "FailOnNull"),
+                                        Map.of("plugin", "SchemaRegistryValidate", "config", Map.of("service", "registry"))))))));
+        return manipulationFilter(config(topic, steps, onErrorPolicy));
+    }
+
+    private Map<String, Object> config(String topic, List<Map<String, Object>> steps, String onErrorPolicy) {
+        return Map.of(
                 "onError", Map.of("policy", onErrorPolicy),
                 "services", List.of(Map.of(
                         "name", "registry",
@@ -140,11 +172,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
                         "config", Map.of("url", registry.baseUrl()))),
                 "manipulations", List.of(Map.of(
                         "when", intoCluster(topic),
-                        "then", Map.of(
-                                "steps", List.of(Map.of(
-                                        "plugin", "SchemaRegistryEnforce",
-                                        "config", stepConfig))))));
-        return manipulationFilter(config);
+                        "then", Map.of("steps", steps))));
     }
 
     private static ProducerRecord<String, byte[]> headerFramedRecord(String topic) {
@@ -177,7 +205,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void validAvroRecordIsProducedAndReadable(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -198,7 +226,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void nonConformingAvroRecordIsRejectedWithInvalidRecord(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -221,7 +249,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void validJsonRecordIsProducedAndReadable(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -242,7 +270,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void nonConformingJsonRecordIsRejectedWithInvalidRecord(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -263,7 +291,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void unknownSchemaIdIsRejectedWithInvalidRecord(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -284,7 +312,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void unsupportedSchemaTypeIsRejectedWithInvalidRecord(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -304,7 +332,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
     @Test
     void registryOutageYieldsUnknownServerError(KafkaCluster cluster, Topic topic) {
         registry.registerRaw(4, 500, "{\"error_code\":500}");
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -325,7 +353,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void tombstoneValueIsProduced(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -340,9 +368,8 @@ class SchemaRegistryEnforceIT extends BaseIT {
     }
 
     @Test
-    void tombstoneValueWithOnAbsentMemberFailIsRejected(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilterWith(topic.name(),
-                Map.of("service", "registry", "onAbsentMember", "fail"), "respond");
+    void tombstoneValueWithFailOnNullGateIsRejected(KafkaCluster cluster, Topic topic) {
+        var filter = gatedValidationFilter(topic.name(), "respond");
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -361,9 +388,8 @@ class SchemaRegistryEnforceIT extends BaseIT {
     }
 
     @Test
-    void recordMembersKeyChecksTheKeyAndLeavesTheValueAlone(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilterWith(topic.name(),
-                Map.of("service", "registry", "recordMembers", List.of("recordKey")), "respond");
+    void keyAndValueAreValidatedIndependentlyThroughSeparateApplyToSteps(KafkaCluster cluster, Topic topic) {
+        var filter = validationFilterWith(topic.name(), List.of("recordKey", "recordValue"), "respond");
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -371,17 +397,26 @@ class SchemaRegistryEnforceIT extends BaseIT {
         try (var tester = kroxyliciousTester(config);
                 var producer = tester.producer(Serdes.ByteArray(), Serdes.ByteArray(), NO_RETRY_PRODUCER)) {
 
-            // a conforming key passes, even though the value carries no framing at all
+            // both framed and conforming: passes
             assertThat(producer.send(new ProducerRecord<>(topic.name(),
                     framed(1, avroWidget("gadget", 7)),
-                    "not a framed value".getBytes(StandardCharsets.UTF_8))))
+                    framed(1, avroWidget("gadget", 9)))))
                     .succeedsWithin(Duration.ofSeconds(5));
 
-            // an unframed key is rejected, even though the value would frame fine
+            // a non-conforming value is rejected even though the key is conforming
             var rejected = producer.send(new ProducerRecord<>(topic.name(),
+                    framed(1, avroWidget("gadget", 7)),
+                    "not a framed value".getBytes(StandardCharsets.UTF_8)));
+            assertThat(rejected)
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableThat()
+                    .withCauseInstanceOf(InvalidRecordException.class);
+
+            // a non-conforming key is rejected even though the value would frame fine
+            var keyRejected = producer.send(new ProducerRecord<>(topic.name(),
                     "not a framed key".getBytes(StandardCharsets.UTF_8),
                     framed(1, avroWidget("gadget", 7))));
-            assertThat(rejected)
+            assertThat(keyRejected)
                     .failsWithin(Duration.ofSeconds(5))
                     .withThrowableThat()
                     .withCauseInstanceOf(InvalidRecordException.class);
@@ -393,7 +428,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void mixedBatchIsShortCircuitedAndNothingReachesTheBroker(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -438,7 +473,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void headerFramedRecordIsRejectedWithInvalidRecord(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilter(topic.name());
+        var filter = validationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -458,7 +493,7 @@ class SchemaRegistryEnforceIT extends BaseIT {
 
     @Test
     void headerFramedRecordWithOnErrorFailClosesTheConnection(KafkaCluster cluster, Topic topic) {
-        var filter = enforcerFilterWith(topic.name(), Map.of("service", "registry"), "fail");
+        var filter = validationFilterWith(topic.name(), List.of("recordValue"), "fail");
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());

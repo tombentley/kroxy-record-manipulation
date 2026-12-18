@@ -77,7 +77,8 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * {@link #compilerWiring(String)} exposes the bound configuration object to steps that build on the
  * wiring (for example to translate it to {@code ParseOptions.formatLimits}); the wiring tokens themselves
  * never leave this class. An unbound compiler runs on its built-in defaults — it is never initialised and
- * {@link #compilerWiring(String)} returns null for it.</p>
+ * {@link #compilerWiring(String)} returns null for it. {@link #compilers()} exposes the resolved compiler
+ * set itself, read-only, for consumers that must reason about the loaded flavors at configuration time.</p>
  *
  * <p>Instances are thread-safe. Obtain one through the {@code SchemaRegistryClientFactory} named service,
  * or create one directly in tests. Closing the client shuts down its fetch executor; in-flight fetches run
@@ -173,6 +174,18 @@ public final class SchemaRegistryClient implements AutoCloseable {
             }
         };
         this.fetchExecutor = Executors.newCachedThreadPool(fetchThreadFactory());
+    }
+
+    /**
+     * The resolved compiler set this client was created with — the loaded compilers — for consumers that
+     * must reason about them at configuration time (for example a payload-scope step checking a format-limit
+     * key or selecting a flavor). The set is fixed for this client's life; the returned resolver is immutable
+     * and safe to share.
+     *
+     * @return the resolved set (never null)
+     */
+    public SchemaCompilers compilers() {
+        return compilers;
     }
 
     /**

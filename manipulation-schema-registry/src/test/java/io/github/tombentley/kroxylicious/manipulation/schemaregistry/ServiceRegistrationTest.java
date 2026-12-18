@@ -12,7 +12,7 @@ import java.util.stream.StreamSupport;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
 
 /**
@@ -21,12 +21,12 @@ import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory
 class ServiceRegistrationTest {
 
     @Test
-    void registersRecordTransformService() {
+    void registersPayloadTransformService() {
         var providers = StreamSupport.stream(
-                ServiceLoader.load(RecordTransformService.class).spliterator(), false)
+                ServiceLoader.load(PayloadTransformService.class).spliterator(), false)
                 .map(p -> p.getClass().getSimpleName())
                 .toList();
-        Assertions.assertThat(providers).contains("SchemaRegistryEnforce");
+        Assertions.assertThat(providers).contains("SchemaRegistryValidate");
     }
 
     @Test

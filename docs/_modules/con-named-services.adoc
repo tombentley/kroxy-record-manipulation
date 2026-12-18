@@ -12,7 +12,7 @@
 [role="_abstract"]
 A named service is a shared object, created once at startup from configuration, that one
 or more steps in the filter definition use — for example the schema registry client shared
-by the `SchemaRegistryEnforce` steps.
+by the `SchemaRegistryValidate` steps.
 
 Named services are configured in the filter definition's `services` block and referenced
 from plugins by name:
@@ -29,8 +29,8 @@ include::../_snippets/snip-services-yaml.adoc[]
   they never construct it themselves. Two manipulations that both reference `registry`
   share one client, one cache and one lifecycle.
 * *Individual services are documented with their types.* The one named service this
-  release ships is `SchemaRegistryClientFactory`, consumed by `SchemaRegistryEnforce`; see
-  <<schema-registry-enforce>>.
+  release ships is `SchemaRegistryClientFactory`, consumed by `SchemaRegistryValidate`; see
+  <<schema-registry-validate>>.
 
 // Reused-in: modules/proc-writing-a-named-service.adoc (developer guide) shares the
 // services YAML example through _snippets/snip-services-yaml.adoc.

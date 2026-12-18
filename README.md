@@ -25,7 +25,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and Avro decode-validation helpers (transitional) |
 | `manipulation-schema-model` | The schema model a registry serves: typed schema ids, tree types, the compiler SPI and the compiled-schema container (library, not a plugin) |
 | `manipulation-framing-confluent` | Confluent framing-family library: wire framing and the registry client/cache (not a plugin) |
-| `manipulation-schema-registry` | Confluent Schema Registry enforcement: rejects records whose key or value is not framed and conforming (Avro and JSON Schema) |
+| `manipulation-schema-registry` | Confluent Schema Registry validation: rejects record members whose payloads are not framed and conforming (Avro and JSON Schema) |
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
 

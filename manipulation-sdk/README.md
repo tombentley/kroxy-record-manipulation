@@ -6,7 +6,7 @@ record a step applies to.
 ## What this module does
 
 `manipulation-sdk` carries the shared vocabulary that `manipulation-filter` and the built-in plugins
-(`ApplyTo`, `SchemaRegistryEnforce`) bind their `recordMember(s)` configuration keys to. Third-party plugins
+(`ApplyTo`) bind their `recordMember(s)` configuration keys to. Third-party plugins
 that target record members reuse the same grammar instead of inventing their own spellings, so a configuration
 means the same thing everywhere.
 
@@ -26,7 +26,7 @@ Javadoc is the contract — see the package documentation for the full grammar.
 | Serves | Requirement (as built) | Evidence |
 |---|---|---|
 | FR-PLG-01 | `ApplyTo.recordMember` binds to `RecordMemberTarget` (exactly one target). | `ApplyToConfig` (`manipulation-filter`); `ApplyToTest` |
-| FR-SR-01 | `SchemaRegistryEnforce.recordMembers` binds `List<RecordMemberTarget>` (subset of `recordKey`/`recordValue`, headers rejected at configure time). | `SchemaRegistryEnforce` (`manipulation-schema-registry`) |
+| FR-SR-01 | `SchemaRegistryValidate` binds no member target of its own — it validates whichever member its enclosing `ApplyTo` step targets; the `recordMembers` spelling is retired. | `SchemaRegistryValidate` (`manipulation-schema-registry`) |
 | FR-CFG-05 | Unknown keywords, empty `recordMembers`, blank/paren-laden header names and unknown keys fail at configuration time. | `RecordMemberTarget`; binding tests in `manipulation-filter` |
 
 ## Threat model
@@ -42,12 +42,13 @@ network data; the worst it does is get rejected.
 | Header-name confusion (null-valued vs absent) | Deliberate: `headersWithKey(x)` selects *every* header with the name, including null-valued ones — documented as such |
 
 **Not a boundary:** this module does not validate *which* members a plugin may target — each consumer applies
-its own restriction (e.g. the enforcer rejects `headersWithKey`) at configuration time.
+its own restriction (e.g. the validation plugin accepts no member key at all, validating only what its
+enclosing `ApplyTo` step targets) at configuration time.
 
 ## Architecture and decisions
 
 - **One shared type, not a per-plugin parser.** `RecordMemberTarget` was placed in `manipulation-sdk` (chosen
-  over a new leaf module) so both the filter and the schema-registry plugin bind to it; the SPI-compatibility
+  over a new leaf module) so both the filter and the built-in plugins bind to it; the SPI-compatibility
   gate does not cover it, so it can evolve pre-1.0 without MAJOR ceremony.
 - **Two-level grammar.** A generic `IDENT` / `IDENT(args)` envelope parsed once, plus a per-function rule table
   (`recordKey`/`recordValue`: zero args; `headersWithKey`: exactly one non-empty, case-sensitive, parenthesis-free

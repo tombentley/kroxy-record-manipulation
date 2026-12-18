@@ -9,7 +9,7 @@ This module owns no production code — there is no `src/main`. It exists to pro
 and a real proxy, the claims the unit suites make about failure semantics, ordering, budgets and enforcement: that
 a `fail` policy closes the connection and forwards nothing; that fetch/share-fetch responses carry records with
 garbage excised or passthrough applied; that a throttled budget manifests as paused reads rather than OOM; that
-the enforcer rejects non-conformant records with `INVALID_RECORD` naming the guilty batch.
+the validation plugin (nested in `ApplyTo`) rejects non-conformant records with `INVALID_RECORD` naming the guilty batch.
 
 ## Public API
 
@@ -26,7 +26,7 @@ Owns none; provides the evidence for them. The ITs pin the externally visible co
 | `FetchSideIT` — drop/passthrough/respond arms on fetch; guilty partitions only | FR-ERR-04, UC-6 |
 | `OrderingIT` — batches emitted in wire order despite scrambled completion | FR-ENG-04 |
 | `BudgetThrottleIT` — over-subscription throttles via paused reads; never drops | FR-RES-01/02, NFR-RES-01 |
-| `SchemaRegistryEnforceIT` — rejects bad records (`INVALID_RECORD` + `recordErrors`); registry outage yields `UNKNOWN_SERVER_ERROR`; tombstone policy; header-framed records fail closed | FR-SR-01…04, FR-ERR-03/04, UC-3 |
+| `SchemaRegistryValidateIT` — rejects bad records (`INVALID_RECORD` + `recordErrors`); registry outage yields `UNKNOWN_SERVER_ERROR`; tombstone default and `FailOnNull` gate; header-framed records fail closed; key and value validated independently through separate `ApplyTo` steps | FR-SR-01…04, FR-ERR-03/04, UC-3 |
 | `ApplyToPresenceIT` — a tombstone transits byte-identical by default; a `FailOnNull` gate fails it permanently; a `RemoveMemberOnNull` gate clears every occurrence of the named header (valued and null-valued) and a zero-byte value to a tombstone; a `SynthesizeIfNull` gate's bytes are transformed by the downstream stage | FR-PLG-01, FR-ERR-03 |
 | `MultiManipulationIT` — a failing manipulation with `passthrough` contributes nothing; earlier manipulations' edits stand; later manipulations apply on the raw record (#25) | FR-PIPE-01, FR-CFG-04, FR-ERR-04 |
 | `JsonMaskIT` — property removal end-to-end | UC-1, FR-PLG-04 |
