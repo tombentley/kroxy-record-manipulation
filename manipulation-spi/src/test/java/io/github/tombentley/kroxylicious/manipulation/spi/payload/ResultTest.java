@@ -56,6 +56,20 @@ class ResultTest {
     }
 
     @Test
+    void problemsCapTheListAtTheAbsoluteCeiling() {
+        List<ValidationProblem> many = new ArrayList<>();
+        for (int i = 0; i < ParseOptions.MAX_PROBLEMS + 2; i++) {
+            many.add(new ValidationProblem("code" + i, "/" + i, "problem " + i));
+        }
+        Result.Problems<Object> problems = new Result.Problems<>(many);
+        assertThat(problems.problems()).hasSize(ParseOptions.MAX_PROBLEMS);
+        // The cap keeps the first in encounter order.
+        for (int i = 0; i < ParseOptions.MAX_PROBLEMS; i++) {
+            assertThat(problems.problems().get(i).message()).isEqualTo("problem " + i);
+        }
+    }
+
+    @Test
     void problemsDefensiveCopiesTheList() {
         List<ValidationProblem> source = new ArrayList<>();
         source.add(PROBLEM);

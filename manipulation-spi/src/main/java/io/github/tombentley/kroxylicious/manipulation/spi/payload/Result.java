@@ -22,6 +22,9 @@ import java.util.stream.Collectors;
  *       argument returned reference-identical means "no change"; for a {@link Payload.Null} argument that is the
  *       passthrough default, and the record goes on unchanged.</li>
  *   <li>{@link Problems} — the member failed, as data: a non-empty, bounded list of {@link ValidationProblem}s.
+ *       The list is defensive-copied at construction and capped at {@link ParseOptions#MAX_PROBLEMS} — the
+ *       absolute ceiling; a caller handing in more gets the first {@code MAX_PROBLEMS} in encounter order
+ *       (artifacts sort by (locator, code) before constructing, so the cap is deterministic there).
  *       Not an exception, but the bridging machinery maps it to a permanent, stage-attributed failure exactly as
  *       it maps a thrown {@link io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException}.
  *       A stage signals permanent vs temporary failure by throwing; {@code Problems} is the channel for
@@ -48,7 +51,7 @@ public sealed interface Result<T> permits Result.Value, Result.Problems, Result.
 
     /**
      * Returns a {@link Problems} carrying the given problems.
-     * @param problems the problems found (never null, never empty)
+     * @param problems the problems found (never null, never empty; capped at {@link ParseOptions#MAX_PROBLEMS})
      * @param <T> the payload type
      * @return the problems result
      */
@@ -93,24 +96,30 @@ public sealed interface Result<T> permits Result.Value, Result.Problems, Result.
 
     /**
      * The failure-as-data case: one or more problems with the member's payload. The list is defensive-copied at
-     * construction and is never empty — a result with no problems is a {@link Value}. The bridging machinery maps
-     * this to a permanent, stage-attributed failure; a {@code Problems} outcome is never temporary, never a client
-     * retry signal, and never a no-op.
-     * @param problems the problems found (never null, never empty; defensively copied)
+     * construction and capped at {@link ParseOptions#MAX_PROBLEMS} (the absolute ceiling), keeping the first in
+     * encounter order — artifacts sort by (locator, code) before constructing, so the cap is deterministic. It is
+     * never empty — a result with no problems is a {@link Value}. The bridging machinery maps this to a permanent,
+     * stage-attributed failure; a {@code Problems} outcome is never temporary, never a client retry signal, and
+     * never a no-op.
+     * @param problems the problems found (never null, never empty; defensively copied; capped at {@link ParseOptions#MAX_PROBLEMS})
      * @param <T> the payload type
      */
     record Problems<T>(List<ValidationProblem> problems) implements Result<T> {
 
         /**
-         * Rejects nulls and the empty list; defensive-copies the list.
+         * Rejects nulls and the empty list; defensive-copies the list and caps it at {@link ParseOptions#MAX_PROBLEMS}.
          * @param problems the problems found (never null, never empty)
          */
         public Problems {
             Objects.requireNonNull(problems, "problems must not be null");
-            problems = List.copyOf(problems);
-            if (problems.isEmpty()) {
+            List<ValidationProblem> copy = List.copyOf(problems);
+            if (copy.isEmpty()) {
                 throw new IllegalArgumentException("problems must not be empty; a result with no problems is a Result.Value");
             }
+            if (copy.size() > ParseOptions.MAX_PROBLEMS) {
+                copy = List.copyOf(copy.subList(0, ParseOptions.MAX_PROBLEMS));
+            }
+            problems = copy;
         }
 
         @Override

@@ -54,7 +54,18 @@
  *       kind-aware by the bridging machinery — {@code clearKey()} / {@code clearValue()} for key and value,
  *       {@code removeAll(name)} — valued and null-valued occurrences — for a header target).
  *       {@code Problems} from the parse-and-check artifacts ({@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem})
- *       never carries a temporary failure signal.</li>
+ *       never carries a temporary failure signal. Problems are bounded and control-character-escaped at
+ *       construction, and the list is capped at {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions#MAX_PROBLEMS}.</li>
+ *   <li><b>Parse and check.</b> A parse-and-check artifact is a
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser}: one object owning
+ *       parse and schema check — validation <em>is</em> parsing — built by a format compiler, never wired
+ *       per record. {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions} carries
+ *       only {@code maxProblems} (clamped {@code 1..MAX_PROBLEMS}) and namespaced {@code formatLimits};
+ *       nothing else reaches the parse. {@code ValidationProblem} components are truncated (64 / 256 / 512)
+ *       and control-character-escaped (a backslash-u-hex sequence); that is escaping, not redaction —
+ *       payload-derived content reaches logs and {@code recordErrors} bounded and escaped. Locators are
+ *       opaque to the engine (RFC 6901 for JSON, {@code /} for Avro) and {@code code} is a token, never a
+ *       metrics label.</li>
  *   <li><b>The zero-marshalling rule.</b> {@code context.read(p, codec)} reuses the tree {@code p} already
  *       carries iff the codec's tag has the same codec class (compared with {@code ==}) and schema key as the
  *       tag the tree was written with and the codec's tree type fits the tree; otherwise the payload is

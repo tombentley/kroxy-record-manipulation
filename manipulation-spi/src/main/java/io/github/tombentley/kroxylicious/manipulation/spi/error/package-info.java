@@ -22,6 +22,10 @@
  * model lives in its own package rather than inside either scope. Never catch or rely on exception types that
  * flow across a step boundary; never rely on message text. The specific stack and attribution wrapping applied
  * across the boundary is unspecified beyond the categorisation.</p>
+ *
+ * <p>{@link io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException} belongs here
+ * for the same reason: a payload-scope, permanent (never a registry fault) outcome of the parse-and-check
+ * channel — {@code spi.payload}'s vocabulary mapped to the one failure taxonomy both scopes share.</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)
