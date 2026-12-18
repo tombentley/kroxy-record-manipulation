@@ -70,7 +70,7 @@ handed, and any data sourced from them.
 |---|---|
 | Plugin reads record bytes and treats attacker-controlled payload as structured input | Contract, not enforcement: javadoc directs plugins to parse with strict codecs; wire buffers are read-only views |
 | Plugin leaks a payload/tree past its record | Not enforced — *no mitigation*; documented validity window; retention reads garbage (memory-safe, silently wrong) |
-| Failure messages embed payload bytes, then land in logs | The SPI's own problem fragments are bounded (64 / 256 / 512), control-character-escaped and capped in count, but **not redacted** — payload-derived content reaches logs and `recordErrors` bounded and escaped; plugins own their messages; see the plugin-developer guide |
+| Failure messages embed payload content, then land in logs — or back in the produce client's `recordErrors` | Accepted residual risk, **documented**: `ValidationProblem` bounds (64 / 256 / 512), escapes (no log forging) and caps the fragments, but does not redact — what is in them is record content. Artifacts must synthesize messages (keyword + static description), never relay validator/decoder text; the bounded RFC 6901 `locator` (property names) is the irreducible payload-derived surface. See [plugin-developer-guide](../docs/plugin-developer-guide.adoc) ("What a failure message may not contain") |
 | A presence-aware plugin creates, rewrites or deletes a member (synthesize from `Null`, `Result.Clear` a present member) | By design — presence handling is the plugin's job; classpath ownership is the accepted risk (see Architecture and decisions) |
 
 **Not a boundary:** plugins can do anything to the records they are handed (that is their purpose). The SPI's job

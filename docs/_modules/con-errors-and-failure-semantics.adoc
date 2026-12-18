@@ -49,3 +49,43 @@ block, or is absorbed by the block's `onError` policy (`fail`, `drop`, `respond`
 is how you decline to absorb, and completing `recover` with a `StepEdit` is how you
 absorb. The full policy matrix, what the client observes, and how to operate it are
 documented in the Proxy User reference's error-handling section.
+
+== What a failure message may not contain
+
+[role="_abstract"]
+A failure message can end up anywhere the record goes — and one place you might not
+expect: in the bytes the proxy sends back to the produce client. This section is the
+rule for what may (and may not) go in it.
+
+Failure messages are not private. On produce flows under the `respond` policy, a
+permanent failure is answered with `INVALID_RECORD` and a `recordErrors` entry per
+affected record whose message is visible to produce v8+ clients (Java clients do not
+expose it, but the bytes are on the wire, and other protocol-aware tooling will see
+it). At the same time, messages land in proxy logs — which in most deployments ship
+to log aggregation systems with far wider read access and retention than either the
+produce path or the broker.
+
+*Never put record content in a failure message.* No bytes, no decoded values, no property
+values, nothing the record carries, and nothing derived from it: not even inside a
+"helpful" prefix such as `payload is not JSON: <detail>`. Decoders, parsers and
+validators routinely embed source text in their own messages (Jackson's original
+message carries literal token values; networknt's bundled messages carry payload values
+for discriminators and payload property names for `additionalProperties`,
+`unevaluatedProperties`, `notAllowed`, `propertyNames` and `dependentRequired`), so
+relaying a library's message verbatim is the usual way this rule gets broken — synthesize
+your message instead. A message describes *what was expected and where it failed*
+("value at `/properties/email` fails `pattern`"), never *what was found*.
+
+The SPI's own problem fragments —
+`io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem` — are
+bounded (64 / 256 / 512 UTF-16 units per component), control-character-escaped and
+capped in count, but **never redacted**: what is in them is record content, shown
+bounded and escaped, not removed. The same care applies to every `code`, `locator` and
+`message` you build yourself. `code` is a token, never a metrics label. `locator` (RFC
+6901 for JSON) is the one place record-derived text is legitimate: it is the property
+*names* on the path, and it is how a caller finds the failure without seeing any
+value — bounded, escaped, and unavoidable if the problem is to be actionable. Content
+in a `locator` is still content: don't widen it, and never put values in it.
+
+If you need to report a detail you cannot sanitise, report that it exists, not what
+it is.

@@ -35,6 +35,12 @@ import java.nio.ByteBuffer;
  *       A pipeline case-splits before invoking a parser (an absent member is not parsed at all), or decides
  *       zero bytes are not conformant by giving the parser an empty buffer — both are pipeline decisions, not
  *       this contract's.</li>
+ *   <li><b>Message content.</b> Implementations should synthesize problem messages from the constraint that
+ *       failed and a static description of it — never relay the underlying validator's or decoder's message
+ *       text, which routinely embeds payload content (literal token values; property names; discriminator
+ *       values). {@code code} is a token (e.g. the failing keyword), never a metrics label. The {@code locator}
+ *       is the irreducible payload-derived component — an RFC 6901 path carries property names — bounded
+ *       and escaped by {@link ValidationProblem}; nothing else payload-derived may appear.</li>
  *   <li><b>Thread-safety.</b> Artifacts are built at fetch or configure time and shared across records and
  *       threads; implementations must be thread-safe and must not carry per-call mutable state.</li>
  * </ul>
