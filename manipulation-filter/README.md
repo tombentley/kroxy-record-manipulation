@@ -1,7 +1,7 @@
 # manipulation-filter
 
 The Kroxylicious filter plugin itself: intercepts produce requests and fetch/share-fetch responses, selects which
-partitions each manipulation applies to, runs the record-axis pipeline, and owns selection, terminal error policy, the
+partitions each manipulation applies to, runs the record-axis pipeline, and owns selection, the block-scoped error policy, the
 inflight budget, services, metrics and the `ApplyTo` bridge.
 
 ## What this module does
@@ -12,8 +12,8 @@ immutable `CompiledManipulation`, creates the named services, resolves every con
 through the proxy's plugin framework, and wires their close order (steps, then services, reverse creation order).
 At run time it intercepts produce requests (`INTO_CLUSTER`) and fetch/share-fetch responses (`OUT_OF_CLUSTER`),
 resolves topic ids to names where needed, applies **all** matching manipulations in order (batch edits compose
-last-writer-wins per axis; step lists concatenate into one pipeline), transforms records through the engine,
-and writes back / forwards per the terminal error policy.
+last-writer-wins per axis; step lists concatenate into one pipeline, one implicit failure block per manipulation),
+transforms records through the engine, and writes back / forwards per the failing manipulation's `onError` policy.
 
 ## Public API
 
@@ -35,50 +35,46 @@ the wiring are internal and carry comments, not API commitments.
 | FR-CFG-02 | Manipulation selects by `direction`, optional `inTopic` (exactly one of `withName`/`withNameIn`/`withNameMatching`), optional `clientSubject.containsPrincipal` (`withType` + one name criterion); anonymous clients never match a principal criterion. | `When`, `TopicName`, `PrincipalMatch`, `SubjectMatch`; `principalMatcherIsTypeSensitive` |
 | UC-8 | Manipulations apply only to records from selected principals (e.g. only `app-*` producers), matched type-sensitively. | Owned via FR-CFG-02 above |
 | FR-CFG-03 | An unresolvable topic id leaves that topic untouched and counts `manipulation.name_mapping_failures{virtual_cluster,direction}`. | `RecordManipulationFilter` |
-| FR-CFG-04 | All matching manipulations apply in order: batch edits last-writer-wins per axis; steps concatenate into one pipeline. | `RecordManipulationFilter#batchTransformFor`, `#pipelineOf` |
+| FR-CFG-04 | All matching manipulations apply in order: batch edits last-writer-wins per axis; steps concatenate into one pipeline, one implicit block per manipulation. | `RecordManipulationFilter#batchTransformFor`, `#blocksOf` |
 | FR-CFG-05 | Startup fails on unknown keys (the proxy's strict parser rejects them), `drop` with `INTO_CLUSTER`, sub-millisecond `shiftTimestampBy`, `windowSize` < 1, unknown or unconfigurable plugins, payload-scope plugins named in `steps` (rejected by `@PluginImplName(RecordTransformService.class)`), and duplicate service names. | `RecordManipulation#initialize`, `validateErrorPolicy`; `RecordManipulationTest`, `RecordManipulationConfigBindingTest` |
-| FR-CFG-06 | Plugins are resolved by implementation name through the proxy's plugin framework at startup; `services` are created via `ServiceFactory` at startup and closed after the steps, in reverse order of creation. | `createServices`, `Init`; `PluginDiscoveryTest`, `InitTest` |
-| FR-PIPE-01 | Every step runs on every matched record, in order, even after an earlier failure, seeing the accumulated pending outcome. | `RecordFold`; `RecordFoldTest` |
+| FR-CFG-06 | Plugins are resolved by implementation name through the proxy's plugin framework at startup; `services` are created via `ServiceFactory` at startup — each `create` receiving a `ServiceInitializationContext` that delegates plugin discovery to the runtime (`ServiceInitializationContextImpl`) — and closed after the steps, in reverse order of creation. | `createServices`, `ServiceInitializationContextImpl`, `Init`; `PluginDiscoveryTest`, `InitTest`, `RecordManipulationTest` |
+| FR-PIPE-01 | While no failure is pending every step runs on every matched record, in order, seeing the edits accumulated before it; while a failure is standing a step's `recover` runs instead — the default leaves the failure standing — and `transform` is not invoked. A failure inside a manipulation's block skips the remainder of that block only; at the block's end an unabsorbed failure falls to that manipulation's `onError` (block scope). A drop edit ends the whole pipeline: later steps do not run. | `RecordFold`; `RecordFoldTest` |
 | FR-PIPE-02 | Edits compose key/value last-writer-wins, header patches in call order, later wholesale replacement superseding. | `RecordEdit#andThen` (`manipulation-records`) |
-| FR-PIPE-03 | A step returning `StepEdit` for an incoming `StepFailure` absorbs it (first absorber wins); unabsorbed failures reach the terminal policy. | `RecordFold`; `firstAbsorberWins` |
+| FR-PIPE-03 | A step whose `recover` completes normally while a failure is standing absorbs it (first absorber wins); a failure that survives its block falls to the block's `onError` catch — `passthrough` contributes nothing from that block and the pipeline proceeds on the record as of the block's start. | `RecordFold`; `firstAbsorberWins`, `aFailureInOneBlockSkipsOnlyThatBlockAndTheNextBlockAppliesToTheRawRecord` |
 | FR-PIPE-04 | A throw / exceptional stage / null result becomes a `StepFailure` with 0-based pipeline index and plugin name; non-`TransformException` causes are permanent. | `RecordFold`; `RecordFoldTest` |
-| FR-PIPE-05 | A drop on `INTO_CLUSTER` fails the record permanently — rejected at startup, and the pipeline rejects a produce-side `RecordEdit.drop()` if one is constructed anyway. | `validateErrorPolicy`; `RecordFold` |
-| FR-PIPE-06 | `StageInput` exposes topic, partition, subject, batch, wire record, pending outcome and `resolved()`, byte-identical to the encoder's output. | `StageInput`, `StageInputImpl`; `RecordEditParityTest` |
+| FR-PIPE-05 | A drop on `INTO_CLUSTER` fails the record permanently — rejected at startup, and the pipeline rejects a produce-side `RecordEdit.drop()` if one is constructed anyway. Any drop edit short-circuits the rest of the pipeline. | `validateErrorPolicy`; `RecordFold` |
+| FR-PIPE-06 | `StepInput` exposes topic, partition, subject, batch, wire record metadata and `resolved()` (total; throws only on an accumulated drop edit), byte-identical to the encoder's output. | `StepInput`, `StepInputImpl`; `RecordEditParityTest` |
 | FR-PIPE-07 | At most `windowSize` records per partition per transformation pass in flight; one slot per record across all steps. | `AsyncTransformDriver` (`manipulation-records`), `Init` |
-| FR-ERR-01 | The terminal policy is the failing step's manipulation's `onError`, else the filter-wide default (`fail`). | `RecordFold#policyOf` |
+| FR-ERR-01 | The policy in effect for a surviving failure is the failing step's manipulation's `onError` (its block's catch), else the filter-wide default (`fail`). | `RecordFold#policyOf` |
 | FR-ERR-02 | `fail` forwards nothing and writes back nothing; the proxy closes the connection. | `RecordManipulationFilter`; `FailClosedIT#failPolicyClosesTheConnectionAndForwardsNothing` |
 | FR-ERR-03 | Produce `respond` short-circuits the request: guilty partitions get `INVALID_RECORD` + `recordErrors` (permanent) or `UNKNOWN_SERVER_ERROR` (temporary); non-guilty partitions get `INVALID_RECORD` if any failure was permanent, else `UNKNOWN_SERVER_ERROR`. | `ProduceShortCircuit#build` |
-| FR-ERR-04 | Fetch/share-fetch `respond` rewrites only failed partitions (`records=null`, category error code); `drop` (fetch only) excises the record; `passthrough` forwards the untouched record, discarding earlier edits. | `RecordManipulationFilter#finishFetchStyleResponse`; `FetchSideIT` |
+| FR-ERR-04 | Fetch/share-fetch `respond` rewrites only failed partitions (`records=null`, category error code); `drop` (fetch only) excises the record; `passthrough` discards the failing manipulation's edits only (other manipulations still apply); with a single matching manipulation the untouched record is forwarded. | `RecordManipulationFilter#finishFetchStyleResponse`; `FetchSideIT`, `MultiManipulationIT` |
 | FR-ERR-05 | Failures not attributable to a step (decode caps, engine errors) always behave as `fail`. | `terminalPolicyOf` |
 | FR-ERR-06 | The permanent/temporary category survives step boundaries, `ApplyTo` and `Chain`, including subclasses. | `ApplyToTest`, `ChainTest` |
 | FR-RES-01 | An estimated charge per matched message (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating) is reserved from the filter definition's `InflightBudget` before processing and released after forwarding, on every path — a reservation, not a heap quota; unmatched messages are never charged. | `withBudget`, `MessageCharge`; `unmatchedMessageIsNotCharged` |
-| FR-PLG-01 | `ApplyTo` (record scope) applies one payload-scope `via` step to a `recordMember` with `onAbsentMember` `skip`/`fail`/`clear`. | `ApplyTo`, `ApplyToConfig` |
+| FR-PLG-01 | `ApplyTo` (record scope) applies one payload-scope `via` step to a `recordMember`; every targeted member transits the pipeline in all presence cases — absent (tombstone, keyless record, null-valued header occurrence) as `Payload.Null`, zero-byte as `Payload.Empty` — and the outcome is mapped kind-aware at the write-back: `Value(Present)` sets bytes, `Value(Empty)` sets a zero-byte member, `Value(Null)` leaves the member absent (drops the occurrence), `Clear` ensures the member is absent (`clearKey()`/`clearValue()`, `removeAll(name)` for a header target), `Problems` fails permanently, attributed to the nested plugin. | `ApplyTo`, `ApplyToConfig`; `ApplyToTest` |
 | NFR-SAFE-01 | Fail closed: nothing partly processed is emitted. | `RecordManipulationFilter`; `FailClosedIT` |
 | NFR-SAFE-02 | `passthrough` is opt-in, never default; configuration errors fail startup. | `ErrorPolicy` (`config`); `proxy-user-reference.adoc#startup-validation` |
 | NFR-PERF-01 | Steps do not block the assembly thread; stages may complete on any thread and are marshalled back to the assembly executor. | `RecordManipulationFilter`; `TransformOptions#executor` |
-| NFR-OBS-01 | Publishes `manipulation.records`, `manipulation.errors{policy,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags. | `ManipulationMetrics` |
-| NFR-OBS-02 | Every failure is logged at WARN with topic, partition, direction, policy, category, stepIndex and plugin. | `reportFailure` |
+| NFR-OBS-01 | Publishes `manipulation.records`, `manipulation.errors{policy,category}`, `manipulation.absorbed{absorber,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags. | `ManipulationMetrics` |
+| NFR-OBS-02 | Every failure is logged at WARN with topic, partition, direction, policy, category, stepIndex and plugin; every absorption is logged at WARN (once per failed block) with the origin attribution (stepIndex, plugin) and the absorber's attribution (policy, or absorber and absorberStepIndex). | `reportFailure`, the `FailureReporter` in `recordTransformFor` |
 
 ## Threat model
 
-**Trusted:** the Proxy User (configuration file, plugin selection, credentials in it) and the proxy runtime.
-**Semi-trusted:** plugin jars — in-process, full privileges; the filter cannot contain them. **Untrusted:** Kafka
-clients and brokers (messages, principals, topic ids), and everything downstream they touch.
+**Trusted:** the Proxy User (configuration file, plugin selection, credentials in it), the proxy runtime — and
+plugins, first- and third-party, anywhere on the classpath (the Proxy User owns the classpath; that ownership is
+the project's accepted top-level risk, see Architecture and decisions). **Untrusted:** Kafka clients and brokers
+(messages, principals, topic ids), and everything downstream they touch.
 
 | Threat | Mitigation |
 |---|---|
 | Hostile records (bombs, overlong batches) | Engine decode caps (`manipulation-records`) + estimated reservation gate before processing + window bound; failures fail closed |
 | Client floods proxy exhausting memory | `InflightBudget` admission pauses socket reads (deferred-stage); oversized messages admitted only when the pool is idle; never drops data to shed load |
 | Attacker triggers topic-id mapping failure to evade manipulation | Affected topics are left **untouched** (fail closed for enforcement is a Proxy User choice — silently applying was judged worse) and the counter `manipulation.name_mapping_failures` increments |
-| Plugin silently corrupts records (buggy step) | Pipeline attribution (step index + plugin name) in every failure log and metric label; terminal policy is explicit per manipulation; fail-closed default |
-| Client-facing error side channels (what may leak in `recordErrors`) | KIP-467 `recordErrors` carry the failure *message* for permanent failures — plugin developers must never embed record bytes in messages; Proxy User guidance documented in the plugin-developer guide |
-| Configuration injection / typo keys silently ignored | Strict bind: unknown keys fail startup; enums and durations parsed strictly; the filter refuses to run misconfigured |
+| Client-facing error side channels (what may leak in `recordErrors`) | KIP-467 `recordErrors` carry the failure *message* for permanent failures — record content (values, or property names via locators) must never appear in them; messages are logs-accessible too, so the same rule covers PII in logs; artifacts synthesize messages (keyword + location), and plugin authors must not relay validator/decoder text; see the plugin-developer guide, "What a failure message may not contain" |
 | Anonymous / unauthenticated clients matching principal filters | `clientSubject` never matches anonymous clients; absence means "all clients" explicitly |
-| Proxy User credentials in config (registry basic auth) | Plaintext in the file today — *no mitigation beyond file permissions*; documented loudly; Kroxylicious will gain a secret-resolution surface eventually |
-| Metric label cardinality (topic names as tags) | Deliberately absent: tags are `virtual_cluster`, `direction`, `policy`, `category` only |
-| Partially-transformed record forwarded on internal failure | Never: unattributable failures behave as `fail` (connection closed); fetch-side `respond` rewrites only guilty partitions and leaves siblings deliverable |
-| `drop` on produce excising a client-visible record silently | Forbidden: rejected at startup (config) and at the pipeline (belt and braces) |
-| `passthrough` masking data loss | Opt-in only; never the default; failures still logged and counted |
+| Metric label cardinality (topic names as tags) | Deliberately absent: tags are `virtual_cluster`, `direction`, `policy`, `category`, `absorber` only; `absorber` draws from configured names (plugin names, policy wire names), never record content |
+| A presence-aware plugin deletes, rewrites or synthesizes a member (`Result.Clear` a present member, `Value(Null)`, gates) | By design — presence handling is the plugin's job; classpath ownership is the accepted risk (see Architecture and decisions) |
 
 **Not a boundary:** plugins vs proxy — a plugin can do anything; the filter's job is narrowing *what the edit
 surface can express* (offsets/producer state are not editable), not sandboxing code.
@@ -87,10 +83,22 @@ failures (`UNKNOWN_SERVER_ERROR`) — the filter does not hide them.
 
 ## Architecture and decisions
 
+- **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted; vetting,
+  signing and distribution are deployment concerns, this module has no opinion. Untrusted inputs (records, registry
+  responses, schema text) keep their existing bounds. The same statement lives in `manipulation-spi`'s and
+  `manipulation-plugins`' architecture notes.
+- **Bugs are not adversaries.** A throwing/misbehaving step maps to a permanent, step-attributed failure (the
+  category channel is preserved verbatim); an unattributable failure, a produce-side `drop` or a misconfigured
+  knob fails closed loudly — at startup or by closing the connection, never silently. A failure record, partial
+  forward, or a swallowed `passthrough` is engineering behaviour with tests (`RecordFoldTest`, `FailClosedIT`,
+  `MultiManipulationIT`), not a threat mitigation. A misbehaving pipeline can stall or corrupt its own records —
+  bounded by `windowSize` and the budget — but the engine's invariants hold.
 - **Compile once, at startup.** `Manipulation` records → `CompiledManipulation`; nothing is re-parsed per record.
 - **Direct concatenation, no indirection layers.** All matching manipulations produce one batch transform (per
   `then.compressionType`/`then.shiftTimestampBy`, last-writer-wins per axis) and one record pipeline; per-record
-  steps see the accumulated outcome of everything before them.
+  steps see the accumulated outcome of everything before them. Each manipulation is an implicit failure block:
+  a failure skips only that block's remaining steps, and the block's `passthrough` catch discards only that
+  block's edits, so one manipulation's redaction survives another's failure (#25).
 - **`ApplyTo` is the one seam between scopes.** A record-scope step applies one payload-scope plugin to one member;
   nested failures keep their permanent/temporary category (`ApplyTo.viaFailure` preserves the case; anything else
   is permanent). Keeps configuration flat; chains nest one level (`Chain` refuses nesting at startup).

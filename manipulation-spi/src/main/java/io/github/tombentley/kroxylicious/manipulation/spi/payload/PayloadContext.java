@@ -35,6 +35,11 @@ public interface PayloadContext {
      * tree is returned as-is iff the tags match and the tree type fits; otherwise the payload is re-encoded
      * with its carrying codec (at most one encode) and parsed with this one.
      *
+     * <p>A {@link Payload.Empty} member is parsed as a zero-remaining buffer — the codec may accept or reject it
+     * as it sees fit. A {@link Payload.Null} member throws {@code IllegalStateException} and the codec is not
+     * invoked: a codec has nothing to chew on; case-split on {@code Payload.Null} first and pass the case
+     * through.</p>
+     *
      * <p>Reading takes ownership of the returned tree: {@code read} may return the very tree the payload carries.
      * A step that modifies the tree must return {@link #write(PayloadCodec, Object)} with the modified tree, and
      * the argument {@code payload} is then <em>spent</em> — it must not be returned, read again, or passed on.
@@ -46,6 +51,7 @@ public interface PayloadContext {
      * @param <T> the tree type
      * @return the tree, never null
      * @throws NullPointerException if {@code payload} or {@code codec} is null
+     * @throws IllegalStateException if {@code payload} is a {@link Payload.Null} (the codec is not invoked)
      * @throws RuntimeException if the payload cannot be parsed with this codec; the exception type is unspecified
      */
     <T> T read(Payload payload, PayloadCodec<T> codec);
@@ -110,7 +116,7 @@ public interface PayloadContext {
     }
 
     /**
-     * The record's headers, as accumulated as of this step — the same view {@code StageInput.resolved()} presents at
+     * The record's headers, as accumulated as of this step — the same view {@code StepInput.resolved()} presents at
      * record scope: edits from steps before this one are visible, edits from steps after it are not. A
      * null-valued header appears with a null {@link HeaderView#value()}. The list and the views' buffers are
      * valid only until the enclosing record's processing completes.

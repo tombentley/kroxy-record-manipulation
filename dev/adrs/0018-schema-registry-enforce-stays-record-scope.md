@@ -1,6 +1,6 @@
 # 0018. `SchemaRegistryEnforce` stays a record-scope plugin; recasting it is gated on benchmarks
 
-Status: Accepted
+Status: Superseded by 0023
 Date: 2026-12-17 (decided 2026-12-14 – 2026-12-15)
 Origin: `dev/plans/2026-12-schema-registry-enforcer-revised-spi.md` V-D1, V-D4, V-D6;
 `dev/plans/2026-12-schema-registry-enforcer.md` T5, T12 (deleted; see git history)

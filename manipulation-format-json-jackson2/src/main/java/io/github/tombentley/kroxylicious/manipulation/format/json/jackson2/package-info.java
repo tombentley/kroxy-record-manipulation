@@ -18,6 +18,15 @@
  * applies a configured <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch document — typically
  * nested under an {@code ApplyTo} record-scope step.</p>
  *
+ * <p>The same package also holds the built-in {@code JSON} schema compiler —
+ * {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaCompiler}, a
+ * {@code SchemaCompiler} plugin whose artifact is a {@code PayloadParser<JsonNode>} — and its artifact
+ * {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaParser}, one object
+ * owning strict parse and schema check on the one strict mapper this package builds (pinned
+ * {@code StreamReadConstraints}, shared with the codec — the two cannot drift). Non-conformance is data:
+ * problems carry a keyword code, an RFC 6901 locator, and a message synthesized from the keyword; never the
+ * validator's text, never payload content.</p>
+ *
  * <p>What a caller must know:</p>
  * <ul>
  *   <li>Trees read through {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec}

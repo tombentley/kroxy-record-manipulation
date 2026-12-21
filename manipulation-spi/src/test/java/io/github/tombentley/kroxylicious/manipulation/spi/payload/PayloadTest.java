@@ -31,6 +31,60 @@ class PayloadTest {
     }
 
     @Test
+    void ofBytesWithZeroRemainingYieldsTheEmptySingleton() {
+        assertThat(Payload.ofBytes(ByteBuffer.allocate(0))).isSameAs(Payload.Empty.INSTANCE);
+        assertThat(Payload.ofBytes(ByteBuffer.wrap(new byte[0]))).isSameAs(Payload.Empty.INSTANCE);
+    }
+
+    @Test
+    void ofBytesWithZeroRemainingAtTheCurrentPositionYieldsTheEmptySingleton() {
+        ByteBuffer source = ByteBuffer.wrap("hello".getBytes(StandardCharsets.UTF_8));
+        source.position(source.limit());
+        assertThat(Payload.ofBytes(source)).isSameAs(Payload.Empty.INSTANCE);
+    }
+
+    @Test
+    void ofBytesNonEmptyYieldsAPresentPayload() {
+        assertThat(Payload.ofBytes(ByteBuffer.wrap(HELLO))).isInstanceOf(Payload.Present.class);
+    }
+
+    @Test
+    void presentRejectsAZeroRemainingBuffer() {
+        assertThatThrownBy(() -> new Payload.Present(ByteBuffer.allocate(0)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void nullAndEmptyAreSingletons() {
+        assertThat(Payload.Null.INSTANCE).isSameAs(Payload.Null.INSTANCE);
+        assertThat(Payload.Empty.INSTANCE).isSameAs(Payload.Empty.INSTANCE);
+    }
+
+    @Test
+    void nullCarriesNoBytesAndNoTree() {
+        assertThatThrownBy(Payload.Null.INSTANCE::bytes).isInstanceOf(IllegalStateException.class);
+        ReverseStringCodec counting = ReverseStringCodec.jsonLike();
+        assertThatThrownBy(() -> Payload.Null.INSTANCE.as(counting)).isInstanceOf(IllegalStateException.class);
+        assertThat(counting.reads).isZero();
+    }
+
+    @Test
+    void emptyHandsOutFreshZeroRemainingReadOnlyBuffers() {
+        ByteBuffer first = Payload.Empty.INSTANCE.bytes();
+        ByteBuffer second = Payload.Empty.INSTANCE.bytes();
+        assertThat(first).isNotSameAs(second);
+        assertThat(first.remaining()).isZero();
+        assertThat(first.isReadOnly()).isTrue();
+    }
+
+    @Test
+    void emptyIsParsedAsAZeroRemainingBuffer() {
+        // a codec that accepts anything — even nothing — sees a zero-remaining buffer, not an exception
+        assertThat(context.read(Payload.Empty.INSTANCE, codec)).isEqualTo("");
+        assertThat(codec.reads).isEqualTo(1);
+    }
+
+    @Test
     void ofBytesExposesRemainingContentAsAReadOnlyView() {
         Payload payload = Payload.ofBytes(ByteBuffer.wrap(HELLO));
         ByteBuffer bytes = payload.bytes();

@@ -17,8 +17,15 @@ configured policies are.
 
 The `onError` policy in effect for a failure is the one configured on the manipulation
 the failing step was configured in, or the filter-wide default when the step carries
-none. `onError` is always a map with `policy` as the only discriminant; unknown keys,
-unknown policies and unknown values are rejected at startup.
+none. Error handling is **block-scoped**: each matching manipulation is an implicit
+block, the pipeline is a sequence of blocks in configured order, and the policy applies
+with block scope — to the failing manipulation, and only to it. `onError` is always a map
+with `policy` as the only discriminant; unknown keys, unknown policies and unknown values
+are rejected at startup.
+
+Under `fail` and `respond`, no later block runs; under `drop` the record is excised;
+under `passthrough` the failing block contributes nothing and the remaining blocks apply
+to the record as of the start of the failed one.
 
 [cols="1,2,2",options="header"]
 |===
@@ -37,42 +44,49 @@ unknown policies and unknown values are rejected at startup.
 | Each failed partition is rewritten in place with no records (`records=null`) and an error code: `INVALID_RECORD` for a permanent failure, `UNKNOWN_SERVER_ERROR` for a temporary failure. Sibling partitions deliver normally.
 
 | `passthrough`
-| The record is forwarded untouched; the failure is logged (WARN) and counted. Never the default.
-| The record is forwarded untouched; the failure is logged (WARN) and counted. Never the default.
+| This manipulation contributes nothing to the record: its edits are discarded, the failure is logged (WARN) and counted, and the remaining manipulations apply on the record as of the start of this one. Never the default. A single matching manipulation: the record is forwarded untouched.
+| This manipulation contributes nothing to the record: its edits are discarded, the failure is logged (WARN) and counted, and the remaining manipulations apply on the record as of the start of this one. Never the default. A single matching manipulation: the record is forwarded untouched.
 |===
 
 == Notes
 
-* The `OnError` plugin absorbs failures _before_ the terminal policy sees them (see
-  <<on-error>>); the first absorber in step order wins and the record proceeds down the
-  pipeline with the substitution applied. Failures absorbed by the terminal policy
-  (`passthrough`, `drop`) are logged and counted; failures absorbed by an `OnError` step
-  are visible to later steps as ordinary edits.
+* The `OnError` plugin absorbs failures inside the manipulation's block _before_ its
+  `onError` policy sees them (see <<on-error>>); the first absorber in step order wins
+  and the rest of the block proceeds down the pipeline with the substitution applied.
+  Failures absorbed by an `OnError` step are visible to later steps as ordinary edits,
+  and are logged at WARN (naming the absorbing step) and counted with
+  `manipulation.absorbed\{absorber,...\}`. Failures that survive the block are logged at
+  WARN and counted with `manipulation.errors\{policy,...\}` (and
+  `manipulation.absorbed\{absorber=passthrough|drop,...\}`), naming the `onError` policy
+  that absorbed them — once per failed block, so a record may be counted once per failed
+  manipulation.
 * `passthrough` is explicit opt-in; no path silently passes a failed record through.
 * Decode-time cap trips (see <<resource-control>>) are engine failures, never
   attributable to a step, and always behave as `fail` — even under `onError:
   passthrough`.
-* Every failure is logged at WARN with `topic`, `partition`, `direction`, `policy`,
-  `category` (`permanent` or `temporary`), `stepIndex` and `plugin`, and counted with
-  `manipulation.errors\{policy,category,...\}` (see <<metrics>>).
+* Every failure is logged at WARN and counted with
+  `manipulation.errors\{policy,category,...\}` (see <<metrics>>). Every absorption is
+  logged at WARN with `topic`, `partition`, `direction`, `category` (`permanent` or
+  `temporary`), the origin attribution (`stepIndex` and `plugin`) and the absorber's
+  attribution — `policy` for a block's `onError`-policy absorption, `absorber` and
+  `absorberStepIndex` for a step absorption — and counted with
+  `manipulation.absorbed\{absorber,category,...\}`.
 * Under `respond`, Java clients do not expose `recordErrors`; clients observe the
   partition error codes — `InvalidRecordException` (permanent) or `UnknownServerException`
   (temporary, retriable). Fetch-side, clients observe the partition error codes on the
   affected partitions; sibling partitions are unaffected.
 
-WARNING: `passthrough` discards the edits of _every_ manipulation, not just the failing
-one. When several manipulations match the same topic, their steps are combined into one
-pipeline and the failure of one manipulation's step short-circuits later steps of
-_other_ manipulations too: they observe the pending failure and pass it through without
-doing their work. `passthrough` then emits the record byte-for-byte — including any
-redaction, masking or signing another manipulation would have applied. The same happens
-when the other manipulation ran earlier in the pipeline: its already accumulated edits
-are discarded wholesale. If any manipulation in a matched set is configured with
-`passthrough`, treat it as disabling transformation for the whole record, including the
-redactions of manipulations you do not own. Prefer `fail` or `respond` (the default is
-`fail`), or `OnError` for a targeted repair; do not mix `passthrough` with redacting
-manipulations on the same topic. A safer, composition-friendly error model is planned —
-see #25.
+WARNING: `passthrough` discards the edits of the _failing_ manipulation only — never
+another manipulation's. Each matching manipulation is an implicit block: a failure inside
+a block skips the rest of that block and falls, at the block's end, to that
+manipulation's `onError`. Under `passthrough` the failed manipulation contributes nothing
+to the record — not even the edits it made before failing — and the pipeline proceeds on
+the record as of the start of the failed block, so manipulations earlier in the list keep
+their edits and manipulations later in the list still apply. If the failing manipulation
+was itself the one carrying a redaction, masking or signing, `passthrough` disables it —
+and the record reaches the client without it. Prefer `fail` or `respond` (the default is
+`fail`), or configure `OnError` inside the manipulation for a targeted repair, whenever
+the failing manipulation's edits must reach the client.
 
 == Example: degrade to a client-visible error instead of a connection drop
 

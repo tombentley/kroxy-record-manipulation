@@ -28,7 +28,11 @@ public interface PayloadCodec<T> {
     /**
      * Parses the given payload bytes into a tree. The buffer's remaining bytes are the payload, its position is
      * 0, its limit is the payload's size, and it is read-only. The codec may read and re-index the buffer
-     * freely; it must not modify its content.
+     * freely; it must not modify its content. The buffer may be zero-remaining — an {@link Payload.Empty}
+     * member is parsed as a zero-remaining buffer, and the codec may accept or reject it as it sees fit. An
+     * absent member never reaches this method: reading a {@link Payload.Null} member with a codec throws
+     * {@code IllegalStateException} from {@link Payload#as(PayloadCodec)} (and from
+     * {@link PayloadContext#read(Payload, PayloadCodec)}) before the codec is invoked.
      * @param bytes the payload bytes (never null)
      * @return the parsed tree (never null)
      * @throws RuntimeException on input this codec does not accept; the exception type and message are for the

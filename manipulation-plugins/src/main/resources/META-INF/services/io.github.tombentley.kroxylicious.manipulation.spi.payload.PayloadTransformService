@@ -1,1 +1,4 @@
 io.github.tombentley.kroxylicious.manipulation.plugins.Chain
+io.github.tombentley.kroxylicious.manipulation.plugins.FailOnNull
+io.github.tombentley.kroxylicious.manipulation.plugins.RemoveMemberOnNull
+io.github.tombentley.kroxylicious.manipulation.plugins.SynthesizeIfNull

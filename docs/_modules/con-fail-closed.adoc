@@ -16,9 +16,10 @@ drops an edit, and never passes a failed record through unless you opted in.
 
 The refusals, in one place:
 
-* *Nothing partial is ever emitted.* A failure anywhere in a record's pipeline fails the
-  whole partition atomically, or the record is absorbed by an explicit policy — see
-  <<error-handling>>.
+* *Nothing partial is ever emitted.* A failure anywhere in a record's pipeline either
+  fails the whole partition atomically, or the record is absorbed by an explicit policy —
+  and a failed manipulation contributes nothing to the record, partial edits included —
+  see <<error-handling>>.
 * *Batch edits are never silently dropped.* A batch that cannot be encoded with its edits
   applied (for example a legacy-format batch, magic < 2, carrying any non-keep edit) fails
   the transform; the engine does not understand the legacy format. Legacy batches whose
@@ -31,12 +32,17 @@ The refusals, in one place:
   payload framing (one `0x00` byte, a big-endian 32-bit id, then the payload) is read.
   Header framing is tracked in the project's issue tracker — the filter can see the record
   context it needs, but the header-framing classes have not landed. For the same reason,
-  `recordMembers: [headersWithKey(<name>)]` is rejected at startup by
-  `SchemaRegistryEnforce`.
+  `SchemaRegistryValidate` reads only the magic-byte payload framing and fails members
+  whose id arrives in a header permanently.
 * *`PROTOBUF` schema types are unsupported* and fail the step permanently, by design.
 * *Topic-id resolution failure leaves the topic untouched.* If the proxy cannot resolve
   the name for a topic id, the topic matches no manipulation; the failure is counted
   (`manipulation.name_mapping_failures`) and logged — see <<metrics>>.
+* *No invented policy for a member that is not there.* An absent targeted member
+  (a tombstone, a keyless record, a null-valued header occurrence) transits the pipeline
+  unchanged — not dropped, not defaulted, not failed. Failing closed on it is opt-in, by
+  composing the `FailOnNull` gate in the pipeline — see <<apply-to>> and
+  <<presence-gates>>.
 * *`passthrough` is never the default.* No path silently passes a failed record through;
   it is explicit opt-in — see <<error-handling>>.
 * *Unknown configuration fails startup*, before any record is processed — see

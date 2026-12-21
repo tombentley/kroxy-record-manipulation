@@ -1,0 +1,108 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#presence-gates]
+= Presence gates: FailOnNull, RemoveMemberOnNull, SynthesizeIfNull
+
+[role="_abstract"]
+The built-in presence gates are payload-scope steps that act on the presence case of the
+targeted member — absent (`Payload.Null`), zero-byte (`Payload.Empty`) or non-empty
+(`Payload.Present`) — and nothing else. They carry no value of their own: they pass most
+members through reference-identical, and they exist so a pipeline can say what should
+happen to the member that is not there, compositionally — by ordering them before the
+steps that must not see it. There is no conditional configuration grammar; gates are the
+grammar.
+
+All three are used as links in a `Chain` nested in an `ApplyTo` step's `via:` — usually
+prepended:
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: FailOnNull             # tombstones fail here, before the redactor runs
+          - plugin: JsonRemoveProperties
+            config: { remove: ["$.card.cvv"] }
+----
+
+* A member that is absent transits the pipeline as `Payload.Null` whether or not a gate is
+  configured — the gates do not create the case, they react to it. A member that is absent
+  and passes through every step unchanged is byte- and header-identical on the wire; this
+  is the default, not a failure mode.
+* The gates never fire on a `Payload.Present` member; a non-empty member always passes
+  through reference-identical. A zero-byte member (`Payload.Empty`) passes by default and
+  is matched only when the gate's `match` list names `empty`.
+* Both `FailOnNull` and `RemoveMemberOnNull` accept a `match` list naming which presence
+  cases they act on: the tokens `null` and `empty`, matched case-insensitively. Absent
+  means `[null]` (the absent member only). An unquoted YAML `null` in the list binds as
+  the `null` token, so `match: [null]` is the documented spelling of the default and
+  `match: [null, empty]` opts in to zero-byte members too. An empty list or an unknown
+  token fails startup.
+
+== FailOnNull
+
+Fails the matched members permanently: a `PermanentTransformException` naming the gate and
+the case it failed on. Under `respond` the partition is answered with `INVALID_RECORD` as
+usual; an `OnError` step with `on: permanent` can absorb it. When nested in a `Chain`, the
+chain wraps the failure with the chain-step attribution — `chain step <k> ('FailOnNull')
+failed: …` — and the enclosing `ApplyTo` adds the member context. Use it to make a
+fail-closed pipeline that must not see an absent member (non-null keys for a downstream
+validator, header values that are mandatory for the next consumer).
+
+== RemoveMemberOnNull
+
+Completes with `Result.Clear` — "ensure the targeted member is absent" — for a matched
+member; the enclosing `ApplyTo` maps that kind-aware: key → the record goes on without a
+key, value → a tombstone, `headersWithKey(<name>)` → every occurrence with the name is
+removed, **valued and null-valued**. Clearing an already-absent member is a no-op for the
+key and value; for a header target every occurrence with the name is still removed.
+`Clear` is not an error: it fails nothing, is attributed to no step, and short-circuits
+the remaining links of the chain — so the steps after the gate do not run for a cleared
+member. Use it to strip a null-valued header target, or to erase a member the pipeline
+decides must not survive.
+
+== SynthesizeIfNull
+
+Replaces a `Payload.Null` member with a `Payload.Present` carrying the configured bytes;
+downstream steps in the same pipeline see ordinary bytes, not a hole. Useful for test data
+generation and for backfilling a member that is only sometimes present.
+
+[source,yaml]
+----
+          - plugin: SynthesizeIfNull
+            config: { value: "not-available" }        # encoding defaults to utf8
+----
+
+* `value`: required; decoded with `encoding`. Must decode to at least one byte — a
+  zero-byte synthesis is rejected at startup (omit the gate to leave absent members
+  absent).
+* `encoding`: `utf8` (the default) takes `value` as the literal string, verbatim;
+  `base64` decodes the standard alphabet (padding required; surrounding whitespace
+  ignored); `hex` decodes pairs of hex digits, case-insensitive. An unknown encoding,
+  malformed input, or a zero-byte decode fails startup.
+* A member that exists — `Present` and `Empty` alike — passes through
+  reference-identical; the gate never fires on it.
+
+== Composing gates
+
+The common policies, spelled with gates:
+
+* **Fail closed on absent members** — prepend `FailOnNull` (or `Chain[FailOnNull, …]`);
+* **ensure a targeted member is gone** — prepend `RemoveMemberOnNull`; the steps after it
+  do not run for the member;
+* **backfill an absent member** — prepend `SynthesizeIfNull`; the steps after it see the
+  synthesized bytes;
+* **pass absent members through** — configure nothing (the default).
+
+Gates are deliberately minimal — one axis (presence), two outcomes — and they are the
+place to hang presence policy; more vocabulary is added only for demonstrated need.

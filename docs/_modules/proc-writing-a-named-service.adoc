@@ -25,7 +25,9 @@ resolved by plugins by name. This module shows how to write one.
 . Create the factory class. It implements `ServiceFactory<C, S extends AutoCloseable>`,
   where `C` is the configuration record for the service and `S` the service type, and
   it carries `@Plugin(configType = C.class)` naming the create config's type. A public
-  no-argument constructor is required:
+  no-argument constructor is required. `create` takes the service's configuration and a
+  `ServiceInitializationContext` — the runtime's view of its own plugin registry,
+  valid only for the duration of the call, on the startup thread; never retain it:
 +
 [source,java]
 ----
@@ -39,8 +41,9 @@ public final class RegistryFactory implements ServiceFactory<RegistryFactory.Con
     }
 
     @Override
-    public Registry create(Config config) {
+    public Registry create(Config config, ServiceInitializationContext context) {
         // Called once at startup, on the startup thread.
+        // context is valid only for the duration of this call — do not retain it.
         // Throw an unchecked exception (for example PluginConfigurationException) to
         // fail startup rather than to run misconfigured.
     }
@@ -63,6 +66,22 @@ include::../_snippets/snip-services-yaml.adoc[]
 ----
 Registry registry = context.serviceClient(Registry.class, "registry");
 ----
+
+The `ServiceInitializationContext` your `create` receives offers exactly two things,
+both delegated to the runtime — a service never runs its own `ServiceLoader`:
+
+* `pluginInstance(PluginClass.class, implementationName)` — the plugin instance the
+  runtime's registry holds (typically a shared, configuration-free provider singleton,
+  never a freshly configured instance). Your code owns it: close it if it is
+  `AutoCloseable`, and never use the shared instance for work — see
+  <<initializing-enumerated-plugins>> when it takes configuration.
+* `pluginImplementationNames(PluginClass.class)` — the implementation names registered
+  for the plugin type. A class may appear under more than one name (simple and fully
+  qualified); de-duplicate by class when you enumerate.
+
+A service is not a step, so the context exposes no `serviceClient`. Unknown names fail
+with an unchecked exception of unspecified type — the same wording as the other two
+initialization contexts.
 
 .Ownership and lifecycle rules
 

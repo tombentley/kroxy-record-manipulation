@@ -21,9 +21,10 @@ byte.
 Manipulations are configured as a list. When several manipulations match the same record,
 all of them apply, in configured order; see <<pipeline-composition>>.
 
-The filter never processes a record partially: a failure anywhere in a record's pipeline
-fails the whole partition atomically, or the record is absorbed by an explicit policy
-(see <<error-handling>>). Nothing partial is ever emitted.
+The filter never emits a partial edit set for a failed manipulation: a failure anywhere in
+a record's pipeline either fails the whole partition atomically, or is absorbed by an
+explicit policy — and a failed manipulation contributes nothing (see <<error-handling>>).
+Nothing partial is ever emitted.
 
 The filter is a normal Kroxylicious plugin loaded from jars on the proxy's classpath;
 no changes to Kroxylicious itself are required. See <<installing>>.

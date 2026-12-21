@@ -16,6 +16,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 /**
  * A payload-scope step that uppercases ASCII letters and leaves every other byte unchanged. Used to prove that
@@ -43,13 +44,17 @@ public final class UpperCasePayload implements PayloadTransformService<UpperCase
         return UpperCasePayload::upperCase;
     }
 
-    private static java.util.concurrent.CompletionStage<Payload> upperCase(Payload member, PayloadContext context) {
+    private static java.util.concurrent.CompletionStage<Result<Payload>> upperCase(Payload member, PayloadContext context) {
+        if (!(member instanceof Payload.Present)) {
+            // presence passthrough: a stage that does not opt in passes the case through unchanged
+            return CompletableFuture.completedFuture(Result.value(member));
+        }
         ByteBuffer bytes = member.bytes();
         byte[] out = new byte[bytes.remaining()];
         for (int i = 0; i < out.length; i++) {
             byte b = (byte) bytes.get();
             out[i] = b >= 'a' && b <= 'z' ? (byte) (b - 'a' + 'A') : b;
         }
-        return CompletableFuture.completedFuture(Payload.ofBytes(ByteBuffer.wrap(out)));
+        return CompletableFuture.completedFuture(Result.value(Payload.ofBytes(ByteBuffer.wrap(out))));
     }
 }

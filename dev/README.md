@@ -28,7 +28,10 @@ set live here too, e.g. `upgrading-kroxylicious.md` (how to bump the Kroxyliciou
 ## Plans
 
 Plan files are named `dev/plans/YYYY-MM-feature-name.md` (year-month of creation, then a short
-kebab-case name). Keep them to 1–2 pages:
+kebab-case name). Aim for **under 3,000 words** (`wc -w`
+over the whole file — headings, tables and code blocks count); **5,000 words is the absolute
+ceiling, exceptional cases only**. If an idea needs more than that, it is not one plan — split it
+into multiple plans that land independently. What to fill in:
 
 - **Goal and non-goals** — explicit non-goals keep the work bounded.
 - **Module impact** — which modules change, and any new dependencies or API-contract changes.

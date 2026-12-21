@@ -28,12 +28,15 @@ the member with a `PayloadCodec`, editing the tree, and writing it back.
 public PayloadTransform configure(Config config, PayloadInitializationContext context) {
     JsonCodec codec = new JsonCodec();   // a PayloadCodec<JsonNode>
     return (member, context) -> {
+        if (member instanceof Payload.Null) {
+            return CompletableFuture.completedFuture(Result.value(member));  // presence passthrough
+        }
         JsonNode tree = context.read(member, codec);
         boolean changed = /* edit tree in place; record whether anything changed */;
         if (!changed) {
-            return CompletableFuture.completedFuture(member);  // reference-identical: no change
+            return CompletableFuture.completedFuture(Result.value(member));  // reference-identical: no change
         }
-        return CompletableFuture.completedFuture(context.write(codec, tree));
+        return CompletableFuture.completedFuture(Result.value(context.write(codec, tree)));
     };
 }
 ----

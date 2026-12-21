@@ -13,23 +13,25 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformExcepti
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
- * A failed step outcome: why the record could not be processed, and where the failure originated.
+ * A report of why the record could not be processed, and where the failure originated.
+ *
+ * <p>This is a report, not an outcome: the machinery manufactures it when a step signals failure by throwing or
+ * by completing its stage exceptionally, and it is never something a step returns. The machinery reports it to
+ * each subsequent step as the argument of {@code RecordTransform#recover} — a step that does not override
+ * {@code recover} cannot see, attribute or erase the failure. A record that passes every step (or whose failures
+ * are never absorbed) is reported to the flow's terminal failure handling.</p>
  *
  * <p>The attribution is a guarantee: {@code stepIndex} is the 0-based position of the failing step in the
  * configured sequence of steps, and {@code pluginName} is the plugin name the failing step was configured with.
- * A {@code StepFailure} may be passed through from an earlier step unchanged; in that case the attribution
- * still names the step that originally failed, not any step that passed it on.</p>
- *
- * <p>Steps that do not absorb failures return an incoming {@code StepFailure} unchanged. The first step to
- * return a {@link StepEdit} instead absorbs the failure; a record that passes every step without absorption
- * is reported to the flow's terminal failure handling.</p>
+ * These are set when the failure is manufactured and never rewritten afterwards: an exception out of a
+ * {@code recover} does not displace the standing failure, and the first (earliest-origin) failure stands.</p>
  *
  * @param cause the failure (never null)
  * @param stepIndex the 0-based index of the failing step in the configured sequence (must be &ge; 0)
  * @param pluginName the plugin name the failing step was configured with (never null nor empty)
  */
 @SuppressFBWarnings("EI_EXPOSE_REP") // the cause IS the payload of the record, exactly like ResolvedRecord; see the class contract
-public record StepFailure(TransformException cause, int stepIndex, String pluginName) implements StepOutcome {
+public record StepFailure(TransformException cause, int stepIndex, String pluginName) {
 
     /**
      * Creates a step failure.

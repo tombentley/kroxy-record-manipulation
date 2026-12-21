@@ -24,5 +24,25 @@ Targets are validated at bind time: unknown spellings, a `recordMembers` list th
 empty, and malformed header names all fail startup before any record is processed.
 
 The same grammar is used by the built-in plugins that accept member targets — `ApplyTo`
-(`recordMember`, singular) and `SchemaRegistryEnforce` (`recordMembers`, a list, restricted
-to `recordKey` and `recordValue`).
+(`recordMember`, singular). `SchemaRegistryValidate` accepts no member key of its own: it
+validates whichever member its enclosing `ApplyTo` targets.
+
+== Presence of the targeted member
+
+A targeted member is in one of three presence cases, and `ApplyTo` flows it through the
+pipeline in all three, every occurrence for a duplicated header:
+
+* **absent** — a tombstone, a keyless record, a null-valued header occurrence. The member
+  carries no bytes; the step sees it as a `Payload.Null`;
+* **zero-byte** — the member exists but carries no bytes. The step sees it as a
+  `Payload.Empty`;
+* **present** — the member carries at least one byte. The step sees it as a
+  `Payload.Present`.
+
+What the pipeline does with the member is decided by the nested step, not by a key on the
+`ApplyTo` configuration — there is no `onAbsentMember` key. A step that does not opt in to
+presence handling passes the case through unchanged, so an absent member transits
+byte- and header-identical (the default; the former `skip` spelling, reached by composition
+rather than by a bridge short-circuit). Failing, clearing or synthesizing an absent member is
+opt-in, by composing a gate (`FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`) — see
+<<presence-gates>> and <<apply-to>>.

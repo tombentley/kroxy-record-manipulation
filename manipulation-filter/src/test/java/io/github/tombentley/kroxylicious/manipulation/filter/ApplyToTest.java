@@ -23,7 +23,6 @@ import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.kroxylicious.proxy.plugin.UnknownPluginInstanceException;
 
-import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Absent;
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig.Via;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
@@ -33,13 +32,15 @@ import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
@@ -52,7 +53,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Unit tests for the ApplyTo bridge: startup resolution of the nested payload-scope step (wrong-layer and
- * unknown plugins are rejected at startup), the absence policy for absent record members, the header exact-name
+ * unknown plugins are rejected at startup), the presence model for absent and zero-byte record members
+ * (they flow through the pipeline as {@code Payload.Null} / {@code Payload.Empty}), the header exact-name
  * target, identity short-circuiting, and failure wrapping with attribution. Plugin resolution is faked; the
  * end-to-end path through the filter is covered by {@code ApplyToBridgeFilterTest}.
  */
@@ -62,11 +64,11 @@ class ApplyToTest {
     private static final int PARTITION = 5;
     private static final Subject SUBJECT = Subject.anonymous();
 
-    private static final ApplyToConfig VALUE_UPPERCASE = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
+    private static final ApplyToConfig VALUE_UPPERCASE = new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
             new Via("UpperCasePayload", new UpperCasePayload.Config()));
 
-    private static TransformInitializationContext l2Context(Map<String, PayloadTransformService<?>> payloadPlugins) {
-        return new TransformInitializationContext() {
+    private static RecordInitializationContext l2Context(Map<String, PayloadTransformService<?>> payloadPlugins) {
+        return new RecordInitializationContext() {
             @Override
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
                 Object found = payloadPlugins.get(implementationName);
@@ -164,12 +166,8 @@ class ApplyToTest {
         return new String(out, StandardCharsets.UTF_8);
     }
 
-    private static StageInputImpl input(RecordView record, StepOutcome pending) {
-        return new StageInputImpl(null, record, pending, TOPIC, PARTITION, SUBJECT);
-    }
-
-    private static StepEdit keep() {
-        return new StepEdit(RecordEdit.keep());
+    private static StepInputImpl input(RecordView record, RecordEdit accumulated) {
+        return new StepInputImpl(null, record, accumulated, TOPIC, PARTITION, SUBJECT);
     }
 
     /** Joins a stage, surfacing the failure itself rather than the wrapper. */
@@ -210,7 +208,7 @@ class ApplyToTest {
 
     @Test
     void configureRejectsAnUnknownViaPluginAtStartup() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("NoSuchPlugin", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("NoSuchPlugin", java.util.Map.of()));
 
         assertThatThrownBy(() -> configure(config, payloadPlugins()))
                 .isInstanceOf(PluginConfigurationException.class)
@@ -223,7 +221,7 @@ class ApplyToTest {
         Map<String, PayloadTransformService<?>> onlyPayloadScope = payloadPlugins();
         // RecordingPlugin is not a PayloadTransformService, so it cannot be found through the L2 registry either;
         // even a direct hit as an L1 plugin does not make it legal in via
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("RecordingPlugin", new RecordingPlugin.Config("x")));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("RecordingPlugin", new RecordingPlugin.Config("x")));
 
         assertThatThrownBy(() -> new ApplyTo().configure(config, l2Context(onlyPayloadScope)))
                 .isInstanceOf(PluginConfigurationException.class)
@@ -241,7 +239,7 @@ class ApplyToTest {
         };
         Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
         plugins.put("ThrowingPayload", throwing);
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("ThrowingPayload", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("ThrowingPayload", java.util.Map.of()));
 
         assertThatThrownBy(() -> configure(config, plugins))
                 .isInstanceOf(PluginConfigurationException.class)
@@ -259,7 +257,7 @@ class ApplyToTest {
         };
         Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
         plugins.put("NullPayload", nullTransform);
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("NullPayload", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("NullPayload", java.util.Map.of()));
 
         assertThatThrownBy(() -> configure(config, plugins))
                 .isInstanceOf(PluginConfigurationException.class)
@@ -271,7 +269,7 @@ class ApplyToTest {
         var tracking = new TrackingPayloadTransformService();
         Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
         plugins.put("TrackingPayload", tracking);
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("TrackingPayload", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("TrackingPayload", java.util.Map.of()));
         ApplyTo plugin = new ApplyTo();
         RecordTransform transform = plugin.configure(config, l2Context(plugins));
 
@@ -280,95 +278,206 @@ class ApplyToTest {
         assertThat(tracking.closed).hasSize(1);
     }
 
-    // --- absence policy ---
+    // --- the presence model ---
 
     @Test
-    void absentValueSkipIsKeepByDefault() {
+    void absentValuePassesThroughByDefault() {
         RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
         RecordView record = record(bytes("k"), null, new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
     @Test
-    void absentValueFailFailsTheRecord() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), Absent.FAIL, new Via("UpperCasePayload", new UpperCasePayload.Config()));
-        RecordTransform transform = configure(config, payloadPlugins());
+    void absentValueFailingInsideTheViaFailsTheRecordWithAttribution() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("FailOnNullStub", failingNullPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("FailOnNullStub", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
         RecordView record = record(bytes("k"), null, new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
-                .isInstanceOf(TransformException.class)
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
+                .isInstanceOf(PermanentTransformException.class)
+                .hasMessageContaining("FailOnNullStub")
                 .hasMessageContaining("value")
-                .hasMessageContaining("onAbsentMember: fail");
+                .hasMessageContaining("absent");
     }
 
     @Test
     void absentValueClearIsKeep() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), Absent.CLEAR, new Via("UpperCasePayload", new UpperCasePayload.Config()));
-        RecordTransform transform = configure(config, payloadPlugins());
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("ClearPayload", clearPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("ClearPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
         RecordView record = record(bytes("k"), null, new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
     @Test
-    void absentKeySkipIsKeep() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordKey"), null, new Via("UpperCasePayload", new UpperCasePayload.Config()));
+    void absentKeyPassesThroughByDefault() {
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordKey"), new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(null, bytes("v"), new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
     @Test
-    void absentHeaderFailFailsTheRecord() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-absent)"), Absent.FAIL,
-                new Via("UpperCasePayload", new UpperCasePayload.Config()));
-        RecordTransform transform = configure(config, payloadPlugins());
-        RecordView record = record(bytes("k"), bytes("v"), new Header[]{ new RecordHeader("other", "x".getBytes(StandardCharsets.UTF_8)) });
+    void absentKeyClearIsKeep() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("ClearPayload", clearPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordKey"), new Via("ClearPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(null, bytes("v"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
-                .isInstanceOf(TransformException.class)
-                .hasMessageContaining("x-absent");
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+
+        assertThat(((StepEdit) out).edit().isKeep()).isTrue();
+    }
+
+    @Test
+    void absentHeaderWithNullValueFlowsThroughThePipelineAsNull() {
+        List<Payload> seen = new ArrayList<>();
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("RecorderPayload", recordingCasePlugin(seen));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), new Via("RecorderPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[]{
+                new RecordHeader("x-auth", null),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+
+        assertThat(seen).containsExactly(Payload.Null.INSTANCE);
+        assertThat(((StepEdit) out).edit().isKeep()).isTrue();
+        assertThat(resolve(out, record).headers()).extracting(HeaderView::name).containsExactly("x-auth");
+        assertThat(resolve(out, record).headers().get(0).value()).isNull();
     }
 
     @Test
     void absentHeaderClearRemovesEveryHeaderWithTheName() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), Absent.CLEAR,
-                new Via("UpperCasePayload", new UpperCasePayload.Config()));
-        RecordTransform transform = configure(config, payloadPlugins());
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("ClearPayload", clearPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), new Via("ClearPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{
                 new RecordHeader("x-auth", null),
                 new RecordHeader("other", "keep".getBytes(StandardCharsets.UTF_8)),
                 new RecordHeader("x-auth", null),
         });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(headerValues(resolve(out, record), "x-auth")).isEqualTo("");
         assertThat(resolve(out, record).headers()).extracting(HeaderView::name).containsExactly("other");
     }
 
     @Test
-    void headerWithNullValueIsTreatedAsAbsentForTransformationButKeptOnSkip() {
-        RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
+    void zeroByteHeaderOccurrenceFlowsAsEmptyNotNull() {
+        List<Payload> seen = new ArrayList<>();
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("RecorderPayload", recordingCasePlugin(seen));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-empty)"), new Via("RecorderPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[]{
+                new RecordHeader("x-empty", new byte[0]),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+
+        assertThat(seen).containsExactly(Payload.Empty.INSTANCE);
+        assertThat(((StepEdit) out).edit().isKeep()).isTrue();
+        assertThat(resolve(out, record).headers().get(0).value()).isNotNull();
+        assertThat(resolve(out, record).headers().get(0).value().remaining()).isZero();
+    }
+
+    @Test
+    void nullValuedHeaderOccurrenceSynthesizedByViaBecomesValued() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("SynthesizerPayload", synthesizingPlugin("backfill"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), new Via("SynthesizerPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[]{
+                new RecordHeader("x-auth", null),
+                new RecordHeader("x-keep", "keep".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).hasSize(2);
+        assertThat(read(resolved.headers().get(0).value().duplicate())).isEqualTo("backfill");
+        assertThat(read(resolved.headers().get(1).value().duplicate())).isEqualTo("keep");
+    }
+
+    @Test
+    void nullValuedOccurrenceIsKeptOnPassthrough() {
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-upper)"),
+                new Via("UpperCasePayload", new UpperCasePayload.Config()));
+        RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{
                 new RecordHeader("x-upper", null),
         });
-        // target the header specifically
-        var headerConfig = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-upper)"), Absent.SKIP,
-                new Via("UpperCasePayload", new UpperCasePayload.Config()));
-        transform = configure(headerConfig, payloadPlugins());
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
+        assertThat(resolve(out, record).headers().get(0).value()).isNull();
+    }
+
+    @Test
+    void viaSynthesizingAPresentMemberMaterializesTheValue() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("SynthesizerPayload", synthesizingPlugin("backfill"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("SynthesizerPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), null, new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.hasValue()).isTrue();
+        assertThat(read(resolved.value().duplicate())).isEqualTo("backfill");
+    }
+
+    @Test
+    void viaVotingEmptySetsAZeroByteValue() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("EmptyPayload", emptyPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("EmptyPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.hasValue()).isTrue();
+        assertThat(resolved.value().remaining()).isZero();
+    }
+
+    @Test
+    void viaVotingEmptySetsAZeroByteHeaderOccurrence() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("EmptyPayload", emptyPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), new Via("EmptyPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[]{
+                new RecordHeader("x-auth", null),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).hasSize(1);
+        assertThat(resolved.headers().get(0).value()).isNotNull();
+        assertThat(resolved.headers().get(0).value().remaining()).isZero();
     }
 
     // --- member transformation ---
@@ -378,7 +487,7 @@ class ApplyToTest {
         RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
         RecordView record = record(bytes("keepme"), bytes("abc"), new Header[]{ new RecordHeader("h", "x".getBytes(StandardCharsets.UTF_8)) });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
         ResolvedRecord resolved = resolve(out, record);
 
         assertThat(read(resolved.value().duplicate())).isEqualTo("ABC");
@@ -388,11 +497,11 @@ class ApplyToTest {
 
     @Test
     void keyIsTransformedWhenTargeted() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordKey"), null, new Via("UpperCasePayload", new UpperCasePayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordKey"), new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("abc"), bytes("untouched"), new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(read(resolve(out, record).key().duplicate())).isEqualTo("ABC");
         assertThat(read(resolve(out, record).value().duplicate())).isEqualTo("untouched");
@@ -400,7 +509,7 @@ class ApplyToTest {
 
     @Test
     void headerTargetTransformsEveryOccurrenceWithTheExactName() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), null,
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"),
                 new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{
@@ -409,7 +518,7 @@ class ApplyToTest {
                 new RecordHeader("x-auth", "ccc".getBytes(StandardCharsets.UTF_8)),
         });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
         ResolvedRecord resolved = resolve(out, record);
 
         assertThat(headerValues(resolved, "x-auth")).isEqualTo("AAA,CCC,");
@@ -419,7 +528,7 @@ class ApplyToTest {
 
     @Test
     void headerTargetMatchesTheExactNameOnly() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), null,
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"),
                 new Via("UpperCasePayload", new UpperCasePayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{
@@ -427,54 +536,54 @@ class ApplyToTest {
                 new RecordHeader("X-AUTH", "bbb".getBytes(StandardCharsets.UTF_8)),
         });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
     @Test
     void identityPayloadLeavesTheRecordUntouched() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("EchoPayload", new EchoPayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("EchoPayload", new EchoPayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
     @Test
     void identityPayloadOnAllMatchingHeadersLeavesTheRecordUntouched() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), null, new Via("EchoPayload", new EchoPayload.Config()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"), new Via("EchoPayload", new EchoPayload.Config()));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("v"), new Header[]{ new RecordHeader("x-auth", "aaa".getBytes(StandardCharsets.UTF_8)) });
 
-        StepOutcome out = joined(transform.transform(input(record, keep())));
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
-    // --- failure propagation ---
+    // --- the failure channel ---
 
     @Test
-    void incomingFailureIsReturnedUnchanged() {
+    void theDefaultRecoverLeavesTheFailureStanding() {
+        // while a failure is standing this step's transform is not invoked; the default recover re-throws the cause
         RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
         StepFailure failure = new StepFailure(new PermanentTransformException("origin"), 1, "other-step");
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        StepOutcome out = joined(transform.transform(input(record, failure)));
-
-        assertThat(out).isSameAs(failure);
+        assertThatThrownBy(() -> joined(transform.recover(failure, input(record, RecordEdit.keep()))))
+                .isInstanceOf(PermanentTransformException.class);
     }
 
     @Test
     void payloadScopeFailureFailsTheStageWithTheViaPluginNamed() {
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
                 new Via("FailingPayload", new FailingPayload.Config("payload is not JSON")));
         RecordTransform transform = configure(config, payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(PermanentTransformException.class)
                 .isNotInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("FailingPayload")
@@ -506,7 +615,7 @@ class ApplyToTest {
 
     private static RecordTransform transformVia(PayloadTransformService<Object> plugin, RecordMemberTarget target, Map<String, PayloadTransformService<?>> plugins) {
         plugins.put("Plug", plugin);
-        var config = new ApplyToConfig(target, null, new Via("Plug", java.util.Map.of()));
+        var config = new ApplyToConfig(target, new Via("Plug", java.util.Map.of()));
         return configure(config, plugins);
     }
 
@@ -516,7 +625,7 @@ class ApplyToTest {
                 RecordMemberTarget.parse("recordValue"), payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("Plug")
                 .hasMessageContaining("'value'")
@@ -530,7 +639,7 @@ class ApplyToTest {
                 RecordMemberTarget.parse("recordValue"), payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("Plug")
                 .hasMessageContaining("'value'")
@@ -543,7 +652,7 @@ class ApplyToTest {
                 RecordMemberTarget.parse("recordValue"), payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TemporaryTransformException.class)
                 .hasCauseInstanceOf(RegistryUnavailableStub.class);
     }
@@ -554,7 +663,7 @@ class ApplyToTest {
                 RecordMemberTarget.parse("recordValue"), payloadPlugins());
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(PermanentTransformException.class)
                 .isNotInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("Plug")
@@ -569,7 +678,7 @@ class ApplyToTest {
         RecordView record = record(bytes("k"), bytes("abc"),
                 new Header[]{ new RecordHeader("x-auth", "aaaa".getBytes(StandardCharsets.UTF_8)) });
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TemporaryTransformException.class)
                 .hasMessageContaining("header 'x-auth'");
     }
@@ -585,26 +694,232 @@ class ApplyToTest {
         PayloadTransformService<Object> nullOut = new PayloadTransformService<>() {
             @Override
             public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
-                return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(null);
+                return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture((Result<Payload>) null);
             }
         };
         Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
         plugins.put("NullOutPayload", nullOut);
-        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new Via("NullOutPayload", java.util.Map.of()));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("NullOutPayload", java.util.Map.of()));
         RecordTransform transform = configure(config, plugins);
         RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
 
-        assertThatThrownBy(() -> joined(transform.transform(input(record, keep()))))
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
                 .isInstanceOf(TransformException.class)
                 .hasMessageContaining("null");
     }
 
-    @Test
-    void pendingDropLeavesTheRecordUntouched() {
-        RecordTransform transform = configure(VALUE_UPPERCASE, payloadPlugins());
-        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+    // --- the Result currency ---
 
-        StepOutcome out = joined(transform.transform(input(record, new StepEdit(RecordEdit.drop()))));
+    private static PayloadTransformService<Object> problemsPlugin(String message) {
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(
+                        Result.problems(List.of(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem("parse", "/", message))));
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> clearPlugin() {
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(Result.clear());
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> nullValuePlugin() {
+        // votes "the member ends absent" — Value carrying a Payload.Null
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(
+                        Result.value(Payload.Null.INSTANCE));
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> failingNullPlugin() {
+        // a gate-shaped plugin: fails the absent member permanently, naming itself
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    if (member instanceof Payload.Null) {
+                        return java.util.concurrent.CompletableFuture.failedFuture(
+                                new PermanentTransformException("FailOnNullStub: the member is absent"));
+                    }
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> recordingCasePlugin(List<Payload> seen) {
+        // records the presence case it was handed, passes the payload through
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    seen.add(member);
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> synthesizingPlugin(String value) {
+        // votes Value(Present(configured bytes)) for an absent member; passthrough otherwise
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    if (member instanceof Payload.Null) {
+                        return java.util.concurrent.CompletableFuture.completedFuture(
+                                Result.value(Payload.ofBytes(ByteBuffer.wrap(bytes.clone()))));
+                    }
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> emptyPlugin() {
+        // votes Value(Empty) for every member
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(Result.value(Payload.Empty.INSTANCE));
+            }
+        };
+    }
+
+    @Test
+    void problemsFromViaFailPermanentlyNamingThePluginAndMember() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("ProblemsPayload", problemsPlugin("payload is not JSON"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("ProblemsPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("not json"), new Header[0]);
+
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
+                .isInstanceOf(PermanentTransformException.class)
+                .hasMessageContaining("ProblemsPayload")
+                .hasMessageContaining("'value'")
+                .hasMessageContaining("parse")
+                .hasMessageContaining("payload is not JSON");
+    }
+
+    @Test
+    void problemsFromViaOnAHeaderFailPermanentlyNamingTheHeaderTarget() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("ProblemsPayload", problemsPlugin("payload is not JSON"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"),
+                new Via("ProblemsPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[]{ new RecordHeader("x-auth", "abc".getBytes(StandardCharsets.UTF_8)) });
+
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
+                .isInstanceOf(PermanentTransformException.class)
+                .hasMessageContaining("ProblemsPayload")
+                .hasMessageContaining("x-auth");
+    }
+
+    @Test
+    void clearFromViaTombstonesTheValue() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("ClearPayload", clearPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("ClearPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.hasKey()).isTrue();
+        assertThat(resolved.hasValue()).isFalse();
+    }
+
+    @Test
+    void clearFromViaTombstonesTheKey() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("ClearPayload", clearPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordKey"), new Via("ClearPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.hasKey()).isFalse();
+        assertThat(resolved.hasValue()).isTrue();
+    }
+
+    @Test
+    void clearFromViaRemovesEveryOccurrenceOfTheNamedHeader() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("ClearPayload", clearPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"),
+                new Via("ClearPayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[]{
+                new RecordHeader("x-auth", "aaa".getBytes(StandardCharsets.UTF_8)),
+                new RecordHeader("x-keep", "keep".getBytes(StandardCharsets.UTF_8)),
+                new RecordHeader("x-auth", null), // null-valued occurrences are removed too
+                new RecordHeader("x-auth", "bbb".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-keep");
+    }
+
+    @Test
+    void valueVotingNullEndsTheValueAbsent() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("NullValuePayload", nullValuePlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("NullValuePayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.hasValue()).isFalse();
+    }
+
+    @Test
+    void valueVotingNullDropsThatHeaderOccurrence() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("NullValuePayload", nullValuePlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-auth)"),
+                new Via("NullValuePayload", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("v"), new Header[]{
+                new RecordHeader("x-auth", "aaa".getBytes(StandardCharsets.UTF_8)),
+                new RecordHeader("x-keep", "keep".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-keep");
+    }
+
+    @Test
+    void emptyMemberIsTransformedAsZeroBytes() {
+        // a zero-byte member exists; it reaches the pipeline as Payload.Empty (not Null), and the bridge
+        // sets the member to whatever the via produces (here: unchanged, so the record is untouched)
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("EchoPayload", new EchoPayload());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("EchoPayload", new EchoPayload.Config()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), ByteBuffer.wrap(new byte[0]), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
 
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
@@ -615,7 +930,7 @@ class ApplyToTest {
 
         @Override
         public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
-            return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(member);
+            return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
         }
 
         @Override

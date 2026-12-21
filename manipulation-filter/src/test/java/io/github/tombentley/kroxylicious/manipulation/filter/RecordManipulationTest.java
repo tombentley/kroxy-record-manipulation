@@ -33,10 +33,11 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.TopicName;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
 import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
 
@@ -226,7 +227,7 @@ class RecordManipulationTest {
     void stepPluginWhoseConfigureThrowsFailsStartup() {
         RecordTransformService<Object> badPlugin = new RecordTransformService<>() {
             @Override
-            public RecordTransform configure(Object config, TransformInitializationContext context) {
+            public RecordTransform configure(Object config, RecordInitializationContext context) {
                 throw new IllegalStateException("kaboom");
             }
         };
@@ -244,7 +245,7 @@ class RecordManipulationTest {
     void stepPluginWhoseConfigureThrowsClosesStepsConfiguredEarlier() {
         RecordTransformService<Object> badPlugin = new RecordTransformService<>() {
             @Override
-            public RecordTransform configure(Object config, TransformInitializationContext context) {
+            public RecordTransform configure(Object config, RecordInitializationContext context) {
                 throw new IllegalStateException("kaboom");
             }
         };
@@ -267,7 +268,7 @@ class RecordManipulationTest {
     void stepPluginReturningNullTransformFailsStartup() {
         RecordTransformService<Object> nullPlugin = new RecordTransformService<>() {
             @Override
-            public RecordTransform configure(Object config, TransformInitializationContext context) {
+            public RecordTransform configure(Object config, RecordInitializationContext context) {
                 return null;
             }
         };
@@ -355,7 +356,7 @@ class RecordManipulationTest {
     }
 
     private static StepConfig applyTo(String viaPlugin, Object viaConfig) {
-        return new StepConfig("ApplyTo", new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null, new ApplyToConfig.Via(viaPlugin, viaConfig)));
+        return new StepConfig("ApplyTo", new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new ApplyToConfig.Via(viaPlugin, viaConfig)));
     }
 
     @Test
@@ -576,6 +577,36 @@ class RecordManipulationTest {
     }
 
     @Test
+    void serviceReceivesAContextThatDelegatesToTheRuntimeRegistry() {
+        var factory = new RecordingServiceFactory();
+        var plugin = new SomeEnumeratedPlugin();
+        var context = new FakeFactoryContext()
+                .with(ServiceFactory.class, "TestServiceFactory", factory)
+                .with(EnumeratedPlugin.class, "SomeEnumeratedPlugin", plugin)
+                .with(EnumeratedPlugin.class, "io.example.SomeEnumeratedPlugin", plugin);
+        var services = List.of(new NamedService("registry", "TestServiceFactory", new TestServiceFactory.Config("a", false)));
+
+        new RecordManipulation().initialize(context, config(services));
+
+        assertThat(factory.lastContext).isNotNull();
+        assertThat(factory.lastContext.pluginInstance(EnumeratedPlugin.class, "SomeEnumeratedPlugin")).isSameAs(plugin);
+        assertThat(factory.lastContext.pluginImplementationNames(EnumeratedPlugin.class))
+                .containsExactlyInAnyOrder("SomeEnumeratedPlugin", "io.example.SomeEnumeratedPlugin");
+    }
+
+    @Test
+    void serviceContextUnknownPluginNameThrows() {
+        var factory = new RecordingServiceFactory();
+        var context = new FakeFactoryContext().with(ServiceFactory.class, "TestServiceFactory", factory);
+        var services = List.of(new NamedService("registry", "TestServiceFactory", new TestServiceFactory.Config("a", false)));
+
+        new RecordManipulation().initialize(context, config(services));
+
+        assertThatThrownBy(() -> factory.lastContext.pluginInstance(EnumeratedPlugin.class, "Nope"))
+                .isInstanceOf(UnknownPluginInstanceException.class);
+    }
+
+    @Test
     void createFilterReturnsAFilter() {
         var context = new FakeFactoryContext();
         var recordManipulation = new RecordManipulation();
@@ -585,19 +616,31 @@ class RecordManipulationTest {
     }
 
     /**
+     * A plugin type a named service can enumerate through its {@link ServiceInitializationContext}.
+     */
+    private interface EnumeratedPlugin {
+    }
+
+    private static final class SomeEnumeratedPlugin implements EnumeratedPlugin {
+    }
+
+    /**
      * A {@link ServiceFactory} that records the services it creates; used to assert lifecycle behaviour
-     * without any I/O.
+     * without any I/O. It also records the {@link ServiceInitializationContext} it received, so tests can
+     * assert what the filter passes in.
      */
     private static final class RecordingServiceFactory
             implements ServiceFactory<TestServiceFactory.Config, TestServiceFactory.Service> {
 
         private final List<TestServiceFactory.Service> created = new ArrayList<>();
+        private ServiceInitializationContext lastContext;
 
         @Override
-        public TestServiceFactory.Service create(TestServiceFactory.Config config) {
+        public TestServiceFactory.Service create(TestServiceFactory.Config config, ServiceInitializationContext context) {
             if (config.failOnCreate()) {
                 throw new IllegalStateException("boom (url=" + config.url() + ")");
             }
+            lastContext = context;
             var service = new TestServiceFactory.Service(config);
             created.add(service);
             return service;

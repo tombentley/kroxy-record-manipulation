@@ -15,19 +15,19 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.kroxylicious.proxy.plugin.Plugin;
 
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
  * A step whose returned stage is held open until {@link #release(String)} is called with the same configured id.
  * Used to prove bounded-window behaviour: while the stage is held, no later stage of the same record runs and
  * the engine's window slot for the record stays occupied.
  *
- * <p>An incoming {@link StepFailure} is passed through unchanged and does not arm the gate. Tests must
+ * <p>While a failure is standing this step is not invoked — the default {@code recover} leaves the failure
+ * standing and does not arm the gate. Tests must
  * {@link #release(String)} every id they armed, and must bound every wait with a timeout; a gate that is never
  * released blocks the record's pipeline forever.</p>
  */
@@ -84,14 +84,10 @@ public final class LatencyPlugin implements RecordTransformService<LatencyPlugin
     }
 
     @Override
-    public RecordTransform configure(Config config, TransformInitializationContext context) {
+    public RecordTransform configure(Config config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         String id = config.id();
         return input -> {
-            if (input.pending() instanceof StepFailure failure) {
-                // failures are not absorbed: pass them through unchanged, without arming the gate
-                return CompletableFuture.completedFuture(failure);
-            }
             CompletableFuture<StepOutcome> gate = new CompletableFuture<>();
             GATES.put(id, gate);
             return gate;

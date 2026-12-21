@@ -1,0 +1,151 @@
+/*
+ * Copyright Record Manipulation Contributors.
+ *
+ * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package io.github.tombentley.kroxylicious.manipulation.filter;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import io.kroxylicious.identity.Subject;
+
+import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Unit tests for the per-step step input: resolved-view memoization and the drop case of
+ * {@code resolved()}. Uses hand-built views; the engine integration is covered by {@code RecordFoldTest}.
+ */
+class StepInputImplTest {
+
+    private static final String TOPIC = "test-topic";
+    private static final int PARTITION = 3;
+    private static final Subject SUBJECT = Subject.anonymous();
+
+    private static RecordView fakeRecord() {
+        return new RecordView() {
+            @Override
+            public long offset() {
+                return 7L;
+            }
+
+            @Override
+            public long timestamp() {
+                return 100L;
+            }
+
+            @Override
+            public int sequence() {
+                return -1;
+            }
+
+            @Override
+            public boolean hasKey() {
+                return true;
+            }
+
+            @Override
+            public ByteBuffer key() {
+                return ByteBuffer.wrap("k".getBytes(StandardCharsets.UTF_8)).asReadOnlyBuffer();
+            }
+
+            @Override
+            public boolean hasValue() {
+                return true;
+            }
+
+            @Override
+            public ByteBuffer value() {
+                return ByteBuffer.wrap("v".getBytes(StandardCharsets.UTF_8)).asReadOnlyBuffer();
+            }
+
+            @Override
+            public List<HeaderView> headers() {
+                return List.of();
+            }
+
+            @Override
+            public int sizeInBytes() {
+                return 1;
+            }
+        };
+    }
+
+    @Test
+    void exposesTheTopicPartitionAndSubject() {
+        StepInputImpl input = new StepInputImpl(null, fakeRecord(), RecordEdit.keep(), TOPIC, PARTITION, SUBJECT);
+
+        assertThat(input.topic()).isEqualTo(TOPIC);
+        assertThat(input.partition()).isEqualTo(PARTITION);
+        assertThat(input.subject()).isSameAs(SUBJECT);
+    }
+
+    @Test
+    void resolvedMemoizesTheResolvedViewForTheStep() {
+        StepInputImpl input = new StepInputImpl(null, fakeRecord(), RecordEdit.keep(), TOPIC, PARTITION, SUBJECT);
+
+        assertThat(input.resolved()).isSameAs(input.resolved());
+    }
+
+    @Test
+    void resolvedSeesEditsFromEarlierSteps() {
+        ByteBuffer replacement = ByteBuffer.wrap("masked".getBytes(StandardCharsets.UTF_8));
+        StepInputImpl input = new StepInputImpl(null, fakeRecord(), RecordEdit.value(replacement), TOPIC, PARTITION, SUBJECT);
+
+        ByteBuffer value = input.resolved().value();
+        byte[] out = new byte[value.remaining()];
+        value.get(out);
+        assertThat(new String(out, StandardCharsets.UTF_8)).isEqualTo("masked");
+    }
+
+    @Test
+    void resolvedResolvesTheEditsAccumulatedBeforeAFailure() {
+        // the degrade path (inside recover) sees the partially-built record: the edits accumulated before
+        // the failure are what resolved() resolves
+        StepInputImpl input = new StepInputImpl(null, fakeRecord(),
+                RecordEdit.value(ByteBuffer.wrap("masked".getBytes(StandardCharsets.UTF_8))),
+                TOPIC, PARTITION, SUBJECT);
+
+        ByteBuffer value = input.resolved().value();
+        byte[] out = new byte[value.remaining()];
+        value.get(out);
+        assertThat(new String(out, StandardCharsets.UTF_8)).isEqualTo("masked");
+    }
+
+    @Test
+    void resolvedThrowsWhenTheAccumulatedEditDropsTheRecord() {
+        StepInputImpl input = new StepInputImpl(null, fakeRecord(), RecordEdit.drop(), TOPIC, PARTITION, SUBJECT);
+
+        assertThatThrownBy(input::resolved)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("drop");
+    }
+
+    @Test
+    void batchIsTheViewPassedAtConstruction() {
+        BatchView batch = null;
+        StepInputImpl input = new StepInputImpl(batch, fakeRecord(), RecordEdit.keep(), TOPIC, PARTITION, SUBJECT);
+
+        assertThat(input.batch()).isSameAs(batch);
+    }
+
+    @Test
+    void exposesTheWireRecordMetadata() {
+        StepInputImpl input = new StepInputImpl(null, fakeRecord(), RecordEdit.keep(), TOPIC, PARTITION, SUBJECT);
+
+        assertThat(input.offset()).isEqualTo(7L);
+        assertThat(input.timestamp()).isEqualTo(100L);
+        assertThat(input.sequence()).isEqualTo(-1);
+        assertThat(input.sizeInBytes()).isEqualTo(1);
+    }
+}

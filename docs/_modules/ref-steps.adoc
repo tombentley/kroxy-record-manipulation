@@ -23,13 +23,15 @@ configuration. Steps run in configured order on every matched record.
 |===
 
 * Steps run in configured order on every matched record.
-* Every step always runs, even after an earlier step fails; a step that does not absorb
-  failures returns an incoming failure unchanged.
+* While no failure is pending every step runs, in order. While a failure is pending the
+  step's `recover` is invoked instead of `transform` (never both); a step that does not
+  override `recover` leaves the pending failure standing.
 * Edits compose last-writer-wins for the key, the value and the timestamp, and in call
   order for headers.
-* A step that returns an edit instead of an incoming failure absorbs it; the first
-  absorber in step order wins and the record proceeds down the pipeline with the
-  substitution applied. See <<error-handling>>.
+* A step whose `recover` completes with an edit absorbs the pending failure; the first
+  absorber in step order wins and the rest of the block proceeds with the substitution
+  applied. A failure that survives its block is handled by that manipulation's
+  `onError` policy. See <<error-handling>>.
 * Payload-scope plugins are never addressed from `steps:`; they are nested in an
   `ApplyTo` step's `via:`. See <<apply-to>>.
 

@@ -1,6 +1,6 @@
 # 0016. Framing is an unfrozen library, one module per framing family; codecs live in format modules
 
-Status: Accepted
+Status: Superseded in part by 0023
 Date: 2026-12-17 (decided 2026-12-15)
 Origin: `dev/plans/2026-12-spi-redesign.md` F1–F4, S7, the open-`SchemaEntry` follow-up, G6 (deleted;
 see git history); `026befb`, `fc4bb7d`

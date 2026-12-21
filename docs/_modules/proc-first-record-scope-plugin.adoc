@@ -45,11 +45,9 @@ import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 
 @Plugin(configType = StaticHeader.Config.class)
 public final class StaticHeader implements RecordTransformService<StaticHeader.Config> {
@@ -61,7 +59,7 @@ public final class StaticHeader implements RecordTransformService<StaticHeader.C
     }
 
     @Override
-    public RecordTransform configure(Config config, TransformInitializationContext context) {
+    public RecordTransform configure(Config config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         if (config.key() == null || config.key().isEmpty()) {
             throw new PluginConfigurationException("key must be configured and non-empty");
@@ -70,9 +68,6 @@ public final class StaticHeader implements RecordTransformService<StaticHeader.C
         // Everything expensive — compiling expressions, fetching schemas, opening connections —
         // belongs here, on the startup thread. Failure here fails startup.
         return input -> {
-            if (input.pending() instanceof StepFailure f) {
-                return CompletableFuture.completedFuture(f);  // pass upstream failures through
-            }
             RecordEdit edit = RecordEdit.builder()
                     .headers(HeaderEdits.builder().addLast(config.key(), value).build())
                     .build();
@@ -83,7 +78,12 @@ public final class StaticHeader implements RecordTransformService<StaticHeader.C
 ----
 +
 The shape matters more than the content — see <<record-scope-contract-in-brief>> for
-the contract this implementation satisfies.
+the contract this implementation satisfies. No failure-handling arm is needed: while a
+failure is standing your `transform` is never called, and a step that does not override
+`recover` leaves the failure standing with its origin attribution unchanged. If your step
+can usefully act on a failure — clear the member, stamp an error marker — override
+`recover(failure, input)` and complete it with a `StepEdit`; that absorbs the failure.
+See <<errors>>.
 . Register the plugin by putting its fully-qualified class name in your jar's
   `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService`:
 +

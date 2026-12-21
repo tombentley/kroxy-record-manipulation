@@ -25,10 +25,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class StepOutcomeTest {
 
     @Test
-    void outcomeIsSealedOverExactlyTheTwoStepOutcomes() {
+    void outcomeIsSealedOverExactlyTheOneStepOutcome() {
         assertThat(StepOutcome.class.isSealed()).isTrue();
         assertThat(StepOutcome.class.getPermittedSubclasses())
-                .containsExactlyInAnyOrder(StepEdit.class, StepFailure.class);
+                .containsExactly(StepEdit.class);
+    }
+
+    @Test
+    void failureIsNotAnOutcome() {
+        // the failure channel is exceptional: StepFailure is a report manufactured by the machinery, never a
+        // returnable outcome
+        assertThat(StepOutcome.class.isAssignableFrom(StepFailure.class)).isFalse();
     }
 
     @Test
@@ -38,7 +45,6 @@ class StepOutcomeTest {
         StepOutcome outcome = new StepEdit(RecordEdit.keep());
         String branch = switch (outcome) {
             case StepEdit e -> "edit";
-            case StepFailure f -> "failure";
         };
         assertThat(branch).isEqualTo("edit");
     }
@@ -92,11 +98,11 @@ class StepOutcomeTest {
     }
 
     @Test
-    void stepOutcomesCarryStepIndexAndPluginNameAcrossProducers() {
-        // The pipeline attributes; a step passing a failure through must keep the original attribution.
+    void aFailureCarriesStepIndexAndPluginNameAcrossTheReport() {
+        // the machinery attributes; the failure report is what travels, never a fabricated outcome
         TransformException cause = new PermanentTransformException("boom");
         StepFailure original = new StepFailure(cause, 3, "registry");
-        StepFailure passedOn = new StepFailure(original.cause(), original.stepIndex(), original.pluginName());
-        assertThat(passedOn).isEqualTo(original);
+        StepFailure reported = new StepFailure(original.cause(), original.stepIndex(), original.pluginName());
+        assertThat(reported).isEqualTo(original);
     }
 }

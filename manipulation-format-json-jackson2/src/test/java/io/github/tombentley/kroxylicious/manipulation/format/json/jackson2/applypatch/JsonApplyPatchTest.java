@@ -27,6 +27,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -70,7 +71,7 @@ class JsonApplyPatchTest {
         return ByteBuffer.wrap(json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static Throwable failureOf(CompletionStage<Payload> stage) {
+    private static Throwable failureOf(CompletionStage<Result<Payload>> stage) {
         try {
             stage.toCompletableFuture().join();
         }
@@ -78,6 +79,12 @@ class JsonApplyPatchTest {
             return e.getCause() != null ? e.getCause() : e;
         }
         throw new AssertionError("expected the stage to complete exceptionally");
+    }
+
+    private static Payload payloadOf(CompletionStage<Result<Payload>> stage) {
+        Result<Payload> result = stage.toCompletableFuture().join();
+        assertThat(result).isInstanceOf(Result.Value.class);
+        return ((Result.Value<Payload>) result).root();
     }
 
     private JsonNode readBack(Payload payload) {
@@ -88,9 +95,8 @@ class JsonApplyPatchTest {
 
     @Test
     void replaceNestedProperty() {
-        Payload result = configure("[{\"op\":\"replace\",\"path\":\"/card/cvv\",\"value\":\"***\"}]").apply(
-                bytesOf("{\"card\":{\"number\":\"4111\",\"cvv\":\"123\"}}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"replace\",\"path\":\"/card/cvv\",\"value\":\"***\"}]").apply(
+                bytesOf("{\"card\":{\"number\":\"4111\",\"cvv\":\"123\"}}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("card").get("cvv").asText()).isEqualTo("***");
@@ -99,9 +105,9 @@ class JsonApplyPatchTest {
 
     @Test
     void addPropertyAndAddToArrayEnd() {
-        Payload result = configure(
+        Payload result = payloadOf(configure(
                 "[{\"op\":\"add\",\"path\":\"/meta\",\"value\":{\"masked\":true}},{\"op\":\"add\",\"path\":\"/tags/-\",\"value\":\"new\"}]")
-                .apply(bytesOf("{\"tags\":[\"a\"]}"), PayloadContext.simple()).toCompletableFuture().join();
+                .apply(bytesOf("{\"tags\":[\"a\"]}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("meta").get("masked").asBoolean()).isTrue();
@@ -110,17 +116,16 @@ class JsonApplyPatchTest {
 
     @Test
     void addToArrayAtIndex() {
-        Payload result = configure("[{\"op\":\"add\",\"path\":\"/1\",\"value\":9}]").apply(
-                bytesOf("[1,2]"), PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"add\",\"path\":\"/1\",\"value\":9}]").apply(
+                bytesOf("[1,2]"), PayloadContext.simple()));
 
         assertThat(readBack(result)).extracting(JsonNode::asInt).containsExactly(1, 9, 2);
     }
 
     @Test
     void removeProperty() {
-        Payload result = configure("[{\"op\":\"remove\",\"path\":\"/card/cvv\"}]").apply(
-                bytesOf("{\"card\":{\"number\":\"4111\",\"cvv\":\"123\"}}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"remove\",\"path\":\"/card/cvv\"}]").apply(
+                bytesOf("{\"card\":{\"number\":\"4111\",\"cvv\":\"123\"}}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("card").has("cvv")).isFalse();
@@ -131,17 +136,16 @@ class JsonApplyPatchTest {
     void removeOfMissingPropertyIsANoOpAndKeepsThePayloadReferenceIdentical() {
         Payload member = bytesOf("{\"a\":1}");
 
-        Payload result = configure("[{\"op\":\"remove\",\"path\":\"/nope\"}]").apply(member, PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"remove\",\"path\":\"/nope\"}]").apply(member, PayloadContext.simple()));
 
         assertThat(result).isSameAs(member);
     }
 
     @Test
     void moveAndCopy() {
-        Payload result = configure(
+        Payload result = payloadOf(configure(
                 "[{\"op\":\"copy\",\"from\":\"/a\",\"path\":\"/b\"},{\"op\":\"move\",\"from\":\"/a\",\"path\":\"/c\"}]")
-                .apply(bytesOf("{\"a\":{\"nested\":true}}"), PayloadContext.simple()).toCompletableFuture().join();
+                .apply(bytesOf("{\"a\":{\"nested\":true}}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(result);
         assertThat(tree.has("a")).isFalse();
@@ -152,24 +156,24 @@ class JsonApplyPatchTest {
     @Test
     void multiOpPatchAppliesInOrder() {
         // the second operation's target only exists once the first has run
-        Payload result = configure("[{\"op\":\"add\",\"path\":\"/a\",\"value\":{\"b\":0}},{\"op\":\"replace\",\"path\":\"/a/b\",\"value\":1}]")
-                .apply(bytesOf("{}"), PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"add\",\"path\":\"/a\",\"value\":{\"b\":0}},{\"op\":\"replace\",\"path\":\"/a/b\",\"value\":1}]")
+                .apply(bytesOf("{}"), PayloadContext.simple()));
 
         assertThat(readBack(result).get("a").get("b").asInt()).isEqualTo(1);
     }
 
     @Test
     void wholeDocumentPointerAddressesTheDocumentRoot() {
-        Payload result = configure("[{\"op\":\"replace\",\"path\":\"\",\"value\":[1,2]}]").apply(
-                bytesOf("{\"a\":1}"), PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"replace\",\"path\":\"\",\"value\":[1,2]}]").apply(
+                bytesOf("{\"a\":1}"), PayloadContext.simple()));
 
         assertThat(readBack(result)).extracting(JsonNode::asInt).containsExactly(1, 2);
     }
 
     @Test
     void pointerEscapesAreDecoded() {
-        Payload result = configure("[{\"op\":\"replace\",\"path\":\"/a~1b/c~0d\",\"value\":\"hit\"}]").apply(
-                bytesOf("{\"a/b\":{\"c~d\":\"miss\"}}"), PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"replace\",\"path\":\"/a~1b/c~0d\",\"value\":\"hit\"}]").apply(
+                bytesOf("{\"a/b\":{\"c~d\":\"miss\"}}"), PayloadContext.simple()));
 
         assertThat(readBack(result).get("a/b").get("c~d").asText()).isEqualTo("hit");
     }
@@ -178,16 +182,16 @@ class JsonApplyPatchTest {
     void testOperationPassesWhenTheValueMatches() {
         Payload member = bytesOf("{\"card\":{\"last4\":\"1111\"}}");
 
-        Payload result = configure("[{\"op\":\"test\",\"path\":\"/card/last4\",\"value\":\"1111\"}]")
-                .apply(member, PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"test\",\"path\":\"/card/last4\",\"value\":\"1111\"}]")
+                .apply(member, PayloadContext.simple()));
 
         assertThat(result).isSameAs(member);
     }
 
     @Test
     void testOperationOnAnObjectMatchesStructuralEquality() {
-        Payload result = configure("[{\"op\":\"test\",\"path\":\"/a\",\"value\":{\"b\":[1,2]}}]").apply(
-                bytesOf("{\"a\":{\"b\":[1,2]}}"), PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"test\",\"path\":\"/a\",\"value\":{\"b\":[1,2]}}]").apply(
+                bytesOf("{\"a\":{\"b\":[1,2]}}"), PayloadContext.simple()));
 
         assertThat(result).isNotNull();
     }
@@ -225,8 +229,8 @@ class JsonApplyPatchTest {
     void netZeroPatchKeepsThePayloadReferenceIdentical() {
         Payload member = bytesOf("{\"a\":1}");
 
-        Payload result = configure("[{\"op\":\"replace\",\"path\":\"/a\",\"value\":1}]")
-                .apply(member, PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"replace\",\"path\":\"/a\",\"value\":1}]")
+                .apply(member, PayloadContext.simple()));
 
         assertThat(result).isSameAs(member);
     }
@@ -235,7 +239,7 @@ class JsonApplyPatchTest {
     void emptyPatchIsANoOp() {
         Payload member = bytesOf("{\"a\":1}");
 
-        Payload result = configure("[]").apply(member, PayloadContext.simple()).toCompletableFuture().join();
+        Payload result = payloadOf(configure("[]").apply(member, PayloadContext.simple()));
 
         assertThat(result).isSameAs(member);
     }
@@ -258,8 +262,7 @@ class JsonApplyPatchTest {
         PayloadContext simple = PayloadContext.simple();
         Payload member = simple.write(codec, carried);
 
-        Payload result = configure("[{\"op\":\"remove\",\"path\":\"/cvv\"}]").apply(member, tracking)
-                .toCompletableFuture().join();
+        Payload result = payloadOf(configure("[{\"op\":\"remove\",\"path\":\"/cvv\"}]").apply(member, tracking));
 
         assertThat(result).isNotSameAs(member);
         assertThat(tracking.reused).isEqualTo(1);
@@ -286,8 +289,7 @@ class JsonApplyPatchTest {
         // and mutate the snapshot the configuration retains in place — the transform must be insulated from both
         ((ObjectNode) config.patch().get(0)).put("value", "after");
 
-        Payload result = transform.apply(bytesOf("{\"a\":\"before\"}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload result = payloadOf(transform.apply(bytesOf("{\"a\":\"before\"}"), PayloadContext.simple()));
         assertThat(readBack(result).get("a").asText()).isEqualTo("before");
     }
 
@@ -453,9 +455,8 @@ class JsonApplyPatchTest {
     @Test
     void unrelatedExactDecimalsSurviveAPatch() {
         // an edit elsewhere in the document must not re-serialise unrelated numbers out of their exact decimal form
-        Payload payload = configure("[{\"op\":\"remove\",\"path\":\"/cvv\"}]").apply(
-                bytesOf("{\"cvv\":\"secret\",\"amount\": 12345678901234567.89,\"flag\": 1e400}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload payload = payloadOf(configure("[{\"op\":\"remove\",\"path\":\"/cvv\"}]").apply(
+                bytesOf("{\"cvv\":\"secret\",\"amount\": 12345678901234567.89,\"flag\": 1e400}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(payload);
         assertThat(tree.has("cvv")).isFalse();
@@ -467,9 +468,8 @@ class JsonApplyPatchTest {
     void testOperationAgainstAnExactDecimal() {
         // numbers in the patch are re-read through the same strict codec, so a decimal literal in a `test`
         // operation equals the identical literal in the payload, however the payload spells it
-        Payload payload = configure("[{\"op\":\"test\",\"path\":\"/n\",\"value\":1e2}]").apply(
-                bytesOf("{\"n\": 1e2}"), PayloadContext.simple())
-                .toCompletableFuture().join();
+        Payload payload = payloadOf(configure("[{\"op\":\"test\",\"path\":\"/n\",\"value\":1e2}]").apply(
+                bytesOf("{\"n\": 1e2}"), PayloadContext.simple()));
 
         JsonNode tree = readBack(payload);
         assertThat(tree.get("n").decimalValue()).isEqualByComparingTo("1E+2");

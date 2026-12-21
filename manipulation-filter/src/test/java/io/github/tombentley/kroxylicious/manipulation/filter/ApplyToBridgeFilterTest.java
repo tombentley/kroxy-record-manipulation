@@ -76,19 +76,19 @@ class ApplyToBridgeFilterTest {
 
     private static StepConfig valueUpperCase() {
         return new StepConfig("ApplyTo",
-                new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
+                new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
                         new ApplyToConfig.Via("UpperCasePayload", new UpperCasePayload.Config())));
     }
 
     private static StepConfig valueViaFailing() {
         return new StepConfig("ApplyTo",
-                new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
+                new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
                         new ApplyToConfig.Via("FailingPayload", new FailingPayload.Config("payload is not JSON"))));
     }
 
     private static StepConfig valueViaTemporaryFailing() {
         return new StepConfig("ApplyTo",
-                new ApplyToConfig(RecordMemberTarget.parse("recordValue"), null,
+                new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
                         new ApplyToConfig.Via("TempFailingPayload", java.util.Map.of())));
     }
 

@@ -31,7 +31,6 @@ filterDefinitions:
               - plugin: ApplyTo
                 config:
                   recordMember: recordValue
-                  onAbsentMember: skip
                   via:
                     plugin: JsonRemoveProperties
                     config: { remove: ["$.card.cvv"] }

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.AfterEach;
@@ -50,9 +51,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -199,9 +200,9 @@ class RecordManipulationFilterErrorTest {
         // two manipulations match; one step fails permanently on "bad-permanent", another step fails with a
         // temporary failure on "bad-dependency"; different partitions fail in different manipulations
         CompiledManipulation permanentBranch = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
-                FAIL, List.of(new ConfiguredStep("permanent-branch", failingOnValue("bad-permanent", false), RESPOND)));
+                RESPOND, List.of(new ConfiguredStep("permanent-branch", failingOnValue("bad-permanent", false), RESPOND)));
         CompiledManipulation temporaryBranch = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
-                FAIL, List.of(new ConfiguredStep("temporary-branch", failingOnValue("bad-dependency", true), RESPOND)));
+                RESPOND, List.of(new ConfiguredStep("temporary-branch", failingOnValue("bad-dependency", true), RESPOND)));
         var filter = new RecordManipulationFilter(new Init(List.of(permanentBranch, temporaryBranch), java.util.Map.of(), 50), INLINE);
         var request = produceRequestTwoPartitions(TOPIC, List.of("bad-permanent"), List.of("bad-dependency"));
         var header = new RequestHeaderData();
@@ -488,6 +489,113 @@ class RecordManipulationFilterErrorTest {
         assertThat(errorsMetric("OUT_OF_CLUSTER", "drop", "permanent")).isEqualTo(1.0);
     }
 
+    // --- manipulation-as-block: one block per manipulation, failure scoped to its block ---
+
+    @Test
+    void aFailingManipulationWithPassthroughAppliesNothingAndTheNextManipulationAppliesOnTheRawRecord() {
+        // the #25 fix: A fails; B's edits land on the raw record, not on top of A's discarded ones
+        AtomicReference<String> seen = new AtomicReference<>();
+        CompiledManipulation failing = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
+                PASSTHROUGH,
+                List.of(new ConfiguredStep("editor", constantValueStep("A"), PASSTHROUGH),
+                        new ConfiguredStep("failer", failingOnValue("A", false), PASSTHROUGH)));
+        CompiledManipulation observer = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
+                FAIL, List.of(new ConfiguredStep("observer", observingValueStep(seen), FAIL)));
+        var filter = new RecordManipulationFilter(new Init(List.of(failing, observer), java.util.Map.of(), 50), INLINE);
+        var request = produceRequest(TOPIC, "raw");
+        var header = new RequestHeaderData();
+        var context = MockFilterContext.builder(header, request).build();
+
+        var stage = filter.onProduceRequest(ProduceRequestData.HIGHEST_SUPPORTED_VERSION, header, request, context);
+
+        assertThat(stage).succeedsWithin(Duration.ZERO);
+        assertThat(seen.get()).isEqualTo("raw");
+        assertThat(absorbedMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(1.0);
+        assertThat(errorsMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(1.0);
+        // the failing manipulation contributed nothing, so B saw the raw record and the request was forwarded
+        assertThat(errorsMetric("INTO_CLUSTER", "fail", "permanent")).isEqualTo(0.0);
+    }
+
+    @Test
+    void fetchMultiManipulationEarlierBlockEditsSurviveALaterBlocksPassthrough() {
+        AtomicReference<String> seen = new AtomicReference<>();
+        CompiledManipulation editor = new CompiledManipulation(OUT_OF_CLUSTER, s -> true, TOPIC::equals, null, null,
+                FAIL, List.of(new ConfiguredStep("editor", constantValueStep("masked"), FAIL)));
+        CompiledManipulation failing = new CompiledManipulation(OUT_OF_CLUSTER, s -> true, TOPIC::equals, null, null,
+                PASSTHROUGH, List.of(new ConfiguredStep("failer", failingOnValue("masked", false), PASSTHROUGH)));
+        CompiledManipulation observer = new CompiledManipulation(OUT_OF_CLUSTER, s -> true, TOPIC::equals, null, null,
+                FAIL, List.of(new ConfiguredStep("observer", observingValueStep(seen), FAIL)));
+        var filter = new RecordManipulationFilter(new Init(List.of(editor, failing, observer), java.util.Map.of(), 50), INLINE);
+        var response = fetchResponse(TOPIC, "masked");
+        var header = new ResponseHeaderData();
+        var context = MockFilterContext.builder(header, response).build();
+
+        var stage = filter.onFetchResponse(FetchResponseData.HIGHEST_SUPPORTED_VERSION, header, response, context);
+
+        assertThat(stage).succeedsWithin(Duration.ZERO);
+        // the failing block fell back to its checkpoint (the editor's edit); B saw "masked", not the raw record
+        assertThat(seen.get()).isEqualTo("masked");
+        assertThat(absorbedMetric("OUT_OF_CLUSTER", "passthrough", "permanent")).isEqualTo(1.0);
+    }
+
+    @Test
+    void aPassthroughManipulationOnTheFetchPathAppliesNothingAndSiblingManipulationsApply() {
+        CompiledManipulation failing = new CompiledManipulation(OUT_OF_CLUSTER, s -> true, TOPIC::equals, null, null,
+                PASSTHROUGH, List.of(new ConfiguredStep("failer", failingOnValue("bad", false), PASSTHROUGH)));
+        CompiledManipulation masker = new CompiledManipulation(OUT_OF_CLUSTER, s -> true, TOPIC::equals, null, null,
+                FAIL, List.of(new ConfiguredStep("masker", constantValueStep("masked"), FAIL)));
+        var filter = new RecordManipulationFilter(new Init(List.of(failing, masker), java.util.Map.of(), 50), INLINE);
+        var response = fetchResponse(TOPIC, "good", "bad");
+        var header = new ResponseHeaderData();
+        var context = MockFilterContext.builder(header, response).build();
+
+        var stage = filter.onFetchResponse(FetchResponseData.HIGHEST_SUPPORTED_VERSION, header, response, context);
+
+        assertThat(stage).succeedsWithin(Duration.ZERO)
+                .satisfies(result -> MockFilterContextAssert.assertThat(result)
+                        .isForwardResponse()
+                        .hasMessageInstanceOfSatisfying(FetchResponseData.class,
+                                forwarded -> assertThat(recordValuesOfFetch(forwarded)).containsExactly("masked", "masked")));
+        assertThat(absorbedMetric("OUT_OF_CLUSTER", "passthrough", "permanent")).isEqualTo(1.0);
+    }
+
+    @Test
+    void aRespondManipulationShortCircuitsTheProduceRequestEvenWhenALaterManipulationWouldSucceed() {
+        CompiledManipulation failing = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
+                RESPOND, List.of(new ConfiguredStep("failer", failingOnValue("bad", false), RESPOND)));
+        CompiledManipulation bystander = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
+                FAIL, List.of(new ConfiguredStep("bystander", constantValueStep("never reached"), FAIL)));
+        var filter = new RecordManipulationFilter(new Init(List.of(failing, bystander), java.util.Map.of(), 50), INLINE);
+        var request = produceRequest(TOPIC, "bad");
+        var header = new RequestHeaderData();
+        var context = MockFilterContext.builder(header, request).build();
+
+        var stage = filter.onProduceRequest(ProduceRequestData.HIGHEST_SUPPORTED_VERSION, header, request, context);
+
+        assertThat(stage).succeedsWithin(Duration.ZERO)
+                .satisfies(result -> MockFilterContextAssert.assertThat(result).isShortCircuitResponse());
+        assertThat(errorsMetric("INTO_CLUSTER", "respond", "permanent")).isEqualTo(1.0);
+    }
+
+    @Test
+    void twoManipulationsFailingPassthroughAreEachAbsorbedAndCounted() {
+        // a record may absorb once per failed manipulation (block), not once overall
+        CompiledManipulation first = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
+                PASSTHROUGH, List.of(new ConfiguredStep("failer-one", failingOnValue("bad", false), PASSTHROUGH)));
+        CompiledManipulation second = new CompiledManipulation(INTO_CLUSTER, s -> true, TOPIC::equals, null, null,
+                PASSTHROUGH, List.of(new ConfiguredStep("failer-two", failingOnValue("bad", false), PASSTHROUGH)));
+        var filter = new RecordManipulationFilter(new Init(List.of(first, second), java.util.Map.of(), 50), INLINE);
+        var request = produceRequest(TOPIC, "bad");
+        var header = new RequestHeaderData();
+        var context = MockFilterContext.builder(header, request).build();
+
+        var stage = filter.onProduceRequest(ProduceRequestData.HIGHEST_SUPPORTED_VERSION, header, request, context);
+
+        assertThat(stage).succeedsWithin(Duration.ZERO);
+        assertThat(absorbedMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(2.0);
+        assertThat(errorsMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(2.0);
+    }
+
     // --- absorber precedence through the configured pipeline ---
 
     @Test
@@ -511,9 +619,27 @@ class RecordManipulationFilterErrorTest {
         assertThat(stage).succeedsWithin(Duration.ZERO);
         var invocations = io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin.state(id).invocations();
         assertThat(invocations).hasSize(1);
-        assertThat(invocations.getFirst().pending()).isEqualTo("edit");
         assertThat(invocations.getFirst().resolvedValueSize()).isEqualTo(-1); // the value was cleared by the absorber
         io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin.clear(id);
+    }
+
+    @Test
+    void aFailureAbsorbedByAStepIsCountedWithTheAbsorbersName() {
+        var absorber = absorber(RecordEdit.builder().clearValue().build());
+        var filter = filterWith(INTO_CLUSTER,
+                List.of(new ConfiguredStep("failer", failingOnValue("bad", false), FAIL),
+                        new ConfiguredStep("absorber", absorber, FAIL)),
+                FAIL);
+        var request = produceRequest(TOPIC, "bad");
+        var header = new RequestHeaderData();
+        var context = MockFilterContext.builder(header, request).build();
+
+        var stage = filter.onProduceRequest(ProduceRequestData.HIGHEST_SUPPORTED_VERSION, header, request, context);
+
+        assertThat(stage).succeedsWithin(Duration.ZERO);
+        assertThat(absorbedMetric("INTO_CLUSTER", "absorber", "permanent")).isEqualTo(1.0);
+        // not a terminal-policy absorption: manipulation.errors{policy=passthrough} stays at zero
+        assertThat(errorsMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(0.0);
     }
 
     @Test
@@ -566,7 +692,7 @@ class RecordManipulationFilterErrorTest {
         // the failing step only ever sees the accumulated bytes, so it fires on the edited value
         var editor = new ConfiguredStep("editor", new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return CompletableFuture.completedFuture(
                         new StepEdit(RecordEdit.value(ByteBuffer.wrap("edited".getBytes(UTF_8)))));
             }
@@ -584,6 +710,7 @@ class RecordManipulationFilterErrorTest {
                 .hasMessageInstanceOfSatisfying(ProduceRequestData.class,
                         forwarded -> assertThat(recordValuesOf(forwarded)).containsExactly("bad")));
         assertThat(errorsMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(1.0);
+        assertThat(absorbedMetric("INTO_CLUSTER", "passthrough", "permanent")).isEqualTo(1.0);
     }
 
     private static List<ProduceResponseData.TopicProduceResponse> topics(ProduceResponseData response) {
@@ -616,15 +743,30 @@ class RecordManipulationFilterErrorTest {
     }
 
     /**
+     * A step that sets the record's value to the given constant.
+     */
+    private static RecordTransform constantValueStep(String value) {
+        return input -> CompletableFuture.completedFuture(
+                new StepEdit(RecordEdit.value(ByteBuffer.wrap(value.getBytes(UTF_8)))));
+    }
+
+    /**
+     * A step that keeps the record but records the value it saw, resolved as of this step.
+     */
+    private static RecordTransform observingValueStep(AtomicReference<String> seen) {
+        return input -> {
+            seen.set(valueAsString(input.resolved()));
+            return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
+        };
+    }
+
+    /**
      * A step that throws (synchronously) a failure of the given kind when the record's value, as accumulated as of
      * this step (the only view a step has), equals {@code failingValue}; anything else it keeps.
-     * Incoming failures are passed through unchanged.
      */
     private static RecordTransform failingOnValue(String failingValue, boolean temporary) {
         return input -> {
-            if (input.pending() instanceof StepFailure failure) {
-                return CompletableFuture.completedFuture(failure);
-            }
+            // while a failure is standing this step is not invoked (recover is); the default recover leaves it standing
             String value = valueAsString(input.resolved());
             if (failingValue.equals(value)) {
                 throw temporary
@@ -644,17 +786,24 @@ class RecordManipulationFilterErrorTest {
 
     /**
      * A step that absorbs failures of {@code onlyCase} (or every failure when null) with the given
-     * substitute. Incoming edits are kept.
+     * substitute, as a {@code recover}-override absorber. Incoming edits are kept; while a failure is
+     * standing, the failure's kind decides whether it is absorbed or left standing.
      */
     private static RecordTransform absorberFor(Class<? extends TransformException> onlyCase, RecordEdit substitute) {
-        return input -> {
-            if (!(input.pending() instanceof StepFailure failure)) {
+        return new RecordTransform() {
+            @Override
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 return CompletableFuture.completedFuture(new StepEdit(RecordEdit.keep()));
             }
-            if (onlyCase != null && !onlyCase.isInstance(failure.cause())) {
-                return CompletableFuture.completedFuture(failure);
+
+            @Override
+            public CompletionStage<StepOutcome> recover(StepFailure failure, StepInput input) {
+                if (onlyCase != null && !onlyCase.isInstance(failure.cause())) {
+                    // not a failure this absorber handles: the failure stands, origin attribution unchanged
+                    return CompletableFuture.failedStage(failure.cause());
+                }
+                return CompletableFuture.completedFuture(new StepEdit(substitute));
             }
-            return CompletableFuture.completedFuture(new StepEdit(substitute));
         };
     }
 
@@ -809,6 +958,16 @@ class RecordManipulationFilterErrorTest {
                 .tag(ManipulationMetrics.VIRTUAL_CLUSTER_LABEL, MockFilterContext.DEFAULT_VIRTUAL_CLUSTER_NAME)
                 .tag(ManipulationMetrics.DIRECTION_LABEL, direction)
                 .tag(ManipulationMetrics.POLICY_LABEL, policy)
+                .tag(ManipulationMetrics.CATEGORY_LABEL, category)
+                .counter();
+        return counter == null ? 0.0 : counter.count();
+    }
+
+    private static double absorbedMetric(String direction, String absorber, String category) {
+        var counter = Metrics.globalRegistry.find(ManipulationMetrics.ABSORBED)
+                .tag(ManipulationMetrics.VIRTUAL_CLUSTER_LABEL, MockFilterContext.DEFAULT_VIRTUAL_CLUSTER_NAME)
+                .tag(ManipulationMetrics.DIRECTION_LABEL, direction)
+                .tag(ManipulationMetrics.ABSORBER_LABEL, absorber)
                 .tag(ManipulationMetrics.CATEGORY_LABEL, category)
                 .counter();
         return counter == null ? 0.0 : counter.count();

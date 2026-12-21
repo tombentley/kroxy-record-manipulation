@@ -28,6 +28,6 @@ final class SimplePayloadContext implements PayloadContext {
 
     @Override
     public <T> Payload write(PayloadCodec<T> codec, T tree) {
-        return Payload.tree(codec, tree);
+        return Payload.Present.tree(codec, tree);
     }
 }

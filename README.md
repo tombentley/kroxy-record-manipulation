@@ -20,14 +20,16 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-sdk` | SDK helpers for plugin developers |
 | `manipulation-budget` | Inflight byte-permit budget bounding record-processing memory |
 | `manipulation-filter` | The Kroxylicious filter plugin itself |
-| `manipulation-plugins` | Built-in plugins (e.g. `InjectHeader`, `OnError`) |
-| `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations |
-| `manipulation-framing-confluent` | Confluent framing-family library: wire framing, registry schema infrastructure, shared validation helpers (not a plugin) |
-| `manipulation-schema-registry` | Confluent Schema Registry enforcement: rejects records whose key or value is not framed and conforming (Avro and JSON Schema) |
+| `manipulation-plugins` | Built-in plugins (e.g. `InjectHeader`, `OnError`, the presence gates `FailOnNull`/`RemoveMemberOnNull`/`SynthesizeIfNull`) |
+| `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact |
+| `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and its parser artifact (payload validation against a registry schema) |
+| `manipulation-schema-model` | The schema model a registry serves: typed schema ids, tree types, the compiler SPI and the compiled-schema container (library, not a plugin) |
+| `manipulation-framing-confluent` | Confluent framing-family library: wire framing and the registry client/cache (not a plugin) |
+| `manipulation-schema-registry` | `SchemaRegistryValidate`, the payload-scope Confluent Schema Registry validation step (Avro and JSON Schema) |
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
 
-Each module — and the `demo/` and `docs/` directories — carries its own `README.md` covering
+Each module — and the `demo/schema-registry-validate/` and `docs/` directories — carries its own `README.md` covering
 its public API surface, the requirements it owns, and its threat model. Read the module's
 README first.
 

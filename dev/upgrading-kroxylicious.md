@@ -32,11 +32,12 @@ Compile (`main`) dependencies:
 | Module | Artifact(s) | Used for |
 |---|---|---|
 | `manipulation-records` | `kroxylicious-api` | The engine: it is built directly on Kroxylicious's vendored Kafka record model (`io.kroxylicious.kafka.common.record.internal.*`) and shared utilities. This module is where the coupling concentrates — see [where-the-binding-lives](#where-the-binding-lives). |
-| `manipulation-spi` | `kroxylicious-api` (provided), `kroxylicious-identity-api` (provided) | `PluginConfigurationException`, thrown from the public `RecordTransformService.configure` signature, and `io.kroxylicious.identity.Subject`, exposed by `StageInput.subject()` / `PayloadContext.subject()`. Part of this project's published API. `provided` scope: the proxy supplies them at runtime, and they do not reach consumers transitively (they arrive via `manipulation-records`, which stays a normal dependency, or via the BOM). The SPI deliberately references the stable `Subject`, not the deprecated `Identity` bridge. |
+| `manipulation-spi` | `kroxylicious-api` (provided), `kroxylicious-identity-api` (provided) | `PluginConfigurationException`, thrown from the public `RecordTransformService.configure` signature, and `io.kroxylicious.identity.Subject`, exposed by `StepInput.subject()` / `PayloadContext.subject()`. Part of this project's published API. `provided` scope: the proxy supplies them at runtime, and they do not reach consumers transitively (they arrive via `manipulation-records`, which stays a normal dependency, or via the BOM). The SPI deliberately references the stable `Subject`, not the deprecated `Identity` bridge. |
 | `manipulation-filter` | `kroxylicious-api`, `kroxylicious-identity-api` | The proxy filter interfaces (`ProduceRequestFilter`, `FetchResponseFilter`, `ShareFetchResponseFilter`, `FilterFactory`, …), the plugin/config annotations, the generated message classes (`ProduceRequestData`, `FetchResponseData`, `ShareFetchResponseData`, `ProduceResponseData`, and `Errors`), `TopicNameMapping` for topic-id resolution, and the `Identity`/`Principal` types matched by the `clientSubject` predicate. |
-| `manipulation-plugins`, `manipulation-format-json-jackson2`, `manipulation-test-plugins` | `kroxylicious-api` | The plugin annotations (`@Plugin`, `@PluginImpl`, `@PluginImplConfig`). |
+| `manipulation-plugins`, `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`, `manipulation-schema-registry`, `manipulation-test-plugins` | `kroxylicious-api` | The plugin annotations (`@Plugin`, `@PluginImpl`, `@PluginImplConfig`, `@PluginImplName`). |
 | `manipulation-sdk`, `manipulation-budget` | — | No direct Kroxylicious dependency. `manipulation-sdk` references no Kroxylicious types either (the `kroxylicious-api` on its compile classpath arrives transitively via `manipulation-spi` → `manipulation-records`). |
 | `manipulation-framing-confluent` | — | No direct Kroxylicious dependency either. It sees the SPI through its `manipulation-spi` dependency; it does not reference the proxy, the engine or the vendored record model. |
+| `manipulation-schema-model` | — | No direct Kroxylicious dependency either. It sees the SPI through its `manipulation-spi` dependency (the failure cases its exceptions subclass); it does not reference the proxy, the engine or the vendored record model. |
 
 Test dependencies (not part of the shipped jars):
 
@@ -86,7 +87,7 @@ Drift here takes two forms: a class or accessor that moved (compile failure — 
 
 - a drift in the internal packages is, in the vast majority of cases, a compile error in this one module (plus the corresponding test expectations);
 - the blast radius is auditable in one step: `grep -r 'io.kroxylicious' manipulation-records/src/main`;
-- no other module carries this degree of coupling. `manipulation-spi` and `manipulation-plugins` touch only the plugin surface; `manipulation-sdk`, `manipulation-budget` and `manipulation-framing-confluent` reference nothing from Kroxylicious at all.
+- no other module carries this degree of coupling. `manipulation-spi` and `manipulation-plugins` touch only the plugin surface; `manipulation-sdk`, `manipulation-budget`, `manipulation-framing-confluent` and `manipulation-schema-model` reference nothing from Kroxylicious at all.
 
 `manipulation-filter` is the second concentration point: the generated message classes and the filter interfaces. The rest of the project follows from there.
 

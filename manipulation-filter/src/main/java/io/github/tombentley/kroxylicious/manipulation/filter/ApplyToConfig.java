@@ -6,12 +6,9 @@
 
 package io.github.tombentley.kroxylicious.manipulation.filter;
 
-import java.util.Locale;
 import java.util.Objects;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonValue;
 
 import io.kroxylicious.proxy.plugin.PluginImplConfig;
 import io.kroxylicious.proxy.plugin.PluginImplName;
@@ -26,12 +23,9 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *
  * @param recordMember the record member to apply the payload-scope step to: {@code recordKey}, {@code recordValue}
  *           or {@code headersWithKey(<name>)} — {@code <name>} is an exact, case-sensitive header name (never null)
- * @param onAbsentMember what to do when the targeted member is absent: {@code skip} (keep, the default),
- *               {@code fail} (fail the record) or {@code clear} (no-op edit; the member is already absent)
  * @param via the payload-scope step to apply (never null); its configuration is understood only by that plugin
  */
 public record ApplyToConfig(@JsonProperty(required = true) RecordMemberTarget recordMember,
-                            @Nullable Absent onAbsentMember,
                             @JsonProperty(required = true) Via via) {
 
     /**
@@ -39,50 +33,7 @@ public record ApplyToConfig(@JsonProperty(required = true) RecordMemberTarget re
      */
     public ApplyToConfig {
         Objects.requireNonNull(recordMember, "recordMember must not be null");
-        onAbsentMember = onAbsentMember != null ? onAbsentMember : Absent.SKIP;
         Objects.requireNonNull(via, "via must not be null");
-    }
-
-    /**
-     * What the bridge does when the targeted record member is absent.
-     */
-    public enum Absent {
-
-        /** Keep the record unchanged (the default). */
-        SKIP,
-        /** Fail the record. The failure is attributed to the step. */
-        FAIL,
-        /** Ensure the member is cleared: an absent key or value stays absent (a no-op edit); all headers with the targeted name — including any with null values — are removed. */
-        CLEAR;
-
-        private final String wire = name().toLowerCase(Locale.ROOT);
-
-        /**
-         * {@return the lowercase configuration spelling of this policy}
-         */
-        @JsonValue
-        public String wire() {
-            return wire;
-        }
-
-        /**
-         * Parses an onAbsentMember policy from its configuration spelling, case-insensitively.
-         * @param wire the configured value (never null)
-         * @return the policy
-         * @throws IllegalArgumentException if the value names no known policy
-         */
-        @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
-        public static Absent fromWire(String wire) {
-            if (wire != null) {
-                for (Absent absent : values()) {
-                    if (absent.wire.equalsIgnoreCase(wire)) {
-                        return absent;
-                    }
-                }
-            }
-            throw new IllegalArgumentException(
-                    "Unknown onAbsentMember policy '" + wire + "'; expected one of skip, fail, clear");
-        }
     }
 
     /**

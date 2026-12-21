@@ -15,9 +15,9 @@ object with a stub-able context, and the failure modes you care about are checka
 unit tests.
 
 *Unit tests.* Your plugin is a plain Java object. Call `configure` with a stub
-`TransformInitializationContext` / `PayloadInitializationContext` (two methods each —
+`RecordInitializationContext` / `PayloadInitializationContext` (two methods each —
 trivial to stub, or mock with your favourite library), then drive `transform` with a
-`StageInput` double. `manipulation-test-plugins` in this repository shows a working
+`StepInput` double. `manipulation-test-plugins` in this repository shows a working
 pattern for recording/scripted doubles. For payload-scope steps, `PayloadContext.simple()`
 gives you a stateless context with no observation, which is all a unit test needs.
 

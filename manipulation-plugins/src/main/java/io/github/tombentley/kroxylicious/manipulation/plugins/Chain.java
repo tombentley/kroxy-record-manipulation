@@ -29,6 +29,8 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -65,9 +67,17 @@ import static org.slf4j.LoggerFactory.getLogger;
  *       {@code CodecTag}s (same codec class, same schema key): a link reading with an incompatible codec
  *       re-encodes+parses — correct, just slower. Links that write trees (the format modules' codecs)
  *       give the chain its single-decode property for the whole pipeline.</li>
- *   <li><b>First failure aborts.</b> If a step fails — or returns a null stage, or completes with a null
- *       payload — the chain stops and the member fails; later steps are not invoked. Per the payload-scope
- *       contract, a step signals permanent vs temporary by throwing (or completing with) a
+ *   <li>Each step completes with a {@link Result}. A {@code Value}'s payload is carried to the next step. A
+ *       {@code Clear} from a step short-circuits the remaining steps and is returned as the chain's outcome —
+ *       it is not an error, so it is not attributed to the step and fails nothing; the enclosing bridge maps it
+ *       kind-aware (tombstoning or removing the member). A {@code Problems} from a step aborts the sequence —
+ *       later steps are not invoked — and fails the member, attributed to that step: the chain wraps the problems
+ *       in a permanent exception naming the 1-based step index and the step's plugin, and the enclosing bridge
+ *       adds the member context.</li>
+ *   <li><b>First failure aborts.</b> If a step fails — or returns a null stage, completes with a null result,
+ *       throws, or completes with {@link Result.Problems} — the chain stops and the member fails; later steps are
+ *       not invoked. Per the payload-scope contract, a step signals permanent vs temporary by throwing (or
+ *       completing with) a
  *       {@link PermanentTransformException} / {@link TemporaryTransformException} (or subclass); the chain
  *       preserves the case, wrapping for attribution — the message names the 1-based step index and the
  *       step's plugin, the original is the cause. Any other exception is permanent. The member context (which
@@ -243,6 +253,14 @@ public final class Chain implements PayloadTransformService<Chain.Config> {
         return t;
     }
 
+    private static PermanentTransformException problemFailure(Child child, Result.Problems<Payload> problems) {
+        // Problems are data, not an exception: build the same attribution shape childFailure produces, naming
+        // the 1-based step index and plugin, with the problems as the message body. Always permanent.
+        String joined = problems.problems().stream().map(ValidationProblem::toString)
+                .collect(java.util.stream.Collectors.joining("; "));
+        return new PermanentTransformException("chain step " + child.index + " ('" + child.plugin + "') failed: " + joined);
+    }
+
     private static TransformException childFailure(Child child, Throwable cause) {
         // Same categorisation rule as ApplyTo's nested payload step: a step signals permanent vs temporary by
         // throwing (or completing with) a Permanent/TemporaryTransformException (or subclass); the case is
@@ -269,19 +287,24 @@ public final class Chain implements PayloadTransformService<Chain.Config> {
         }
 
         @Override
-        public CompletionStage<Payload> apply(Payload member, PayloadContext context) {
-            // Thread the payload through the children sequentially. A child returning its argument unchanged
-            // passes it on untouched; if no child writes, the chain returns the original payload object.
-            CompletableFuture<Payload> current = CompletableFuture.completedFuture(member);
+        public CompletionStage<Result<Payload>> apply(Payload member, PayloadContext context) {
+            // Thread the outcome through the children sequentially. A child returning its argument unchanged
+            // passes it on untouched; if no child writes, the chain returns the original payload object,
+            // reference-identical. A Clear from a child short-circuits the rest — not an error, no attribution.
+            CompletableFuture<Result<Payload>> current = CompletableFuture.completedFuture(Result.value(member));
             for (Child child : children) {
-                current = current.thenCompose(payload -> callChild(child, payload, context));
+                current = current.thenCompose(result -> switch (result) {
+                    case Result.Value<Payload> value -> callChild(child, value.root(), context);
+                    case Result.Clear<Payload> clear -> CompletableFuture.completedFuture(clear);
+                    case Result.Problems<Payload> problems -> CompletableFuture.completedFuture(problems);
+                });
             }
             return current;
         }
 
         @edu.umd.cs.findbugs.annotations.SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null stages at runtime; fail with a legible message
-        private static CompletionStage<Payload> callChild(Child child, Payload payload, PayloadContext context) {
-            final CompletionStage<Payload> stage;
+        private static CompletionStage<Result<Payload>> callChild(Child child, Payload payload, PayloadContext context) {
+            final CompletionStage<Result<Payload>> stage;
             try {
                 stage = child.transform.apply(payload, context);
             }
@@ -298,7 +321,10 @@ public final class Chain implements PayloadTransformService<Chain.Config> {
                 }
                 if (out == null) {
                     throw childFailure(child,
-                            new IllegalStateException("payload-scope plugin '" + child.plugin + "' completed with a null payload"));
+                            new IllegalStateException("payload-scope plugin '" + child.plugin + "' completed with a null result"));
+                }
+                if (out instanceof Result.Problems<Payload> problems) {
+                    throw problemFailure(child, problems);
                 }
                 return out;
             });

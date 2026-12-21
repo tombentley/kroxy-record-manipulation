@@ -1,0 +1,83 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#registry-compiled-parsers]
+= Registry-compiled parsers
+
+[role="_abstract"]
+Some payload steps need a schema — not merely to decode a member but to parse-and-check
+it against what a registry is serving. This module explains what a registry-compiled
+parser is, what contract its artifact implements, and how to write a compiler that
+produces one.
+
+*What it is.* A registry serves schema *text*; a compiler turns that text into an
+artifact at fetch or configure time, never on a record thread. The artifact is a
+`PayloadParser<T>` (in `manipulation-spi`): one object owning parse-and-check — validation
+_is_ parsing, and there is no separate conformance class. The built-in examples are
+`JsonSchemaParser` (`manipulation-format-json-jackson2`) and `AvroSchemaParser`
+(`manipulation-format-avro-generic`), each produced by its compiler. A step never holds a
+schema itself; `SchemaRegistryValidate` is the worked example of a step that consumes a
+registry-compiled parser. If your step needs no schema, this is not your module.
+
+*The artifact's contract* (`spi.payload.PayloadParser` — the javadoc is the contract):
+
+* Non-conformance is data, never an exception. A member that fails to parse or check
+  yields `Result.Problems` — at most `options.maxProblems()`, sorted by `(locator, code)`,
+  with `ParseOptions.MAX_PROBLEMS` as the absolute ceiling. A conforming member yields
+  `Result.Value(root)`. A parser never throws for a bad payload, and never returns
+  `Result.Clear` — clearing a member is a pipeline decision, not a parser's.
+* Everything the artifact needs arrives through `ParseOptions`: `maxProblems` and the
+  namespaced `formatLimits` (`0` disables; which keys exist is the artifact's to declare,
+  as `formatLimitKeys()`; unknown keys fail configuration, never a record-time path).
+  There are no per-record knobs and no other channel.
+* Artifacts are built at fetch or configure time and shared across records and threads;
+  they are effectively immutable and carry no per-call state. A `RuntimeException` or
+  `StackOverflowError` escaping `parse()` anyway is a bug; callers map it to a permanent,
+  step-attributed failure.
+* Problem messages are synthesized from the constraint that failed — never relayed from
+  the validator or decoder, whose text embeds payload content. See <<errors>>, "What a
+  failure message may not contain".
+
+*Consuming one.* A step never resolves a compiler itself. An enumerating site — a named
+service such as the `SchemaRegistryClientFactory`, or your own — discovers compilers
+through the runtime's plugin registry (see <<initializing-enumerated-plugins>>) and keys
+them by `(rawSchemaType, TreeType)`; the resolved map is immutable and logged at startup.
+Compilation happens once per loaded compiler for a schema id, at fetch time.
+`SchemaEntry.compiledAs(PayloadParser.class, treeType)` hands the artifact to a consumer
+— or fails permanently naming the flavor when it failed to compile at fetch time (its
+failure is poison-cached per (id, flavor); other flavors of the same id are served
+normally), or when no compiler is loaded for the raw type.
+
+*Authoring a compiler* for a new format:
+
+. Implement `io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler`.
+  `rawSchemaType()` is the raw schema-type token your registry reports (e.g. `"AVRO"`,
+  `"JSON"`), matched case-insensitively. `treeType()` names the tree ecosystem your
+  artifact speaks — a `TreeType` with a stable, lower-case, hyphenated `name()` and value
+  equality across JVMs; third parties implement their own (the built-ins cover
+  `jackson2`, `avro-generic` and friends). `compile(SchemaId, String)` runs at fetch
+  time; its failure contract is unrestricted — the caller wraps whatever you throw into a
+  permanent content failure before it can reach a record path.
+. Adopt the two-phase initialisation contract (see <<initializing-enumerated-plugins>>):
+  `initialize(Object boundConfig)` — cheap, pure, validating, no I/O — returns an opaque,
+  value-equal `CompilerInitialization` token; `create(CompilerInitialization)` returns the
+  compiling instance. The enumerated instance is never used for work. A compiler bound to
+  no configuration is never initialised and runs on its built-in defaults.
+. Declare `formatLimitKeys()`: the namespaced `ParseOptions.formatLimits` keys your
+  artifact honours (e.g. `avro.maxDeclaredItems`). Keys are checked at configure time.
+. Register: `@Plugin(configType = …)` on the implementation class, and
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler`
+  naming it. Never shade that entry.
+. Meet the obligations (the javadoc is the contract): bounded compile; no I/O and no
+  resolution outside the supplied schema text — a compiler that fetches a remote `$ref` is
+  broken, not helpful; an effectively immutable, thread-safe artifact. `compile` may be
+  called concurrently for distinct entries, so share nothing mutable. The loaded set is
+  checked at startup: two compilers claiming the same (raw type, tree type) capability
+  fail configuration naming both classes and code sources; two compilers reporting the
+  same tree-type `name()` fail configuration the same way; unknown format-limit keys fail
+  at configure time.

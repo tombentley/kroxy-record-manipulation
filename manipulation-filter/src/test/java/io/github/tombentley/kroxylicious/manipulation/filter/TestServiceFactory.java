@@ -8,13 +8,16 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
+
 /**
  * A service plugin used by the filter's configuration-binding tests: it records what it was created with and
  * whether it was closed, so tests can assert the startup and shutdown lifecycles without any I/O.
  */
 @Plugin(configType = TestServiceFactory.Config.class)
 public class TestServiceFactory
-        implements io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory<TestServiceFactory.Config, TestServiceFactory.Service> {
+        implements ServiceFactory<TestServiceFactory.Config, TestServiceFactory.Service> {
 
     /**
      * The plugin's configuration.
@@ -49,7 +52,7 @@ public class TestServiceFactory
     }
 
     @Override
-    public Service create(Config config) {
+    public Service create(Config config, ServiceInitializationContext context) {
         if (config.failOnCreate()) {
             throw new IllegalStateException("boom (url=" + config.url() + ")");
         }

@@ -14,16 +14,15 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.identity.Subject;
 
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,6 +36,12 @@ class TestPluginsTest {
         return Payload.ofBytes(ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static Payload payloadOf(java.util.concurrent.CompletionStage<Result<Payload>> stage) {
+        Result<Payload> result = stage.toCompletableFuture().join();
+        assertThat(result).isInstanceOf(Result.Value.class);
+        return ((Result.Value<Payload>) result).root();
+    }
+
     private static String read(Payload payload) {
         ByteBuffer bytes = payload.bytes();
         byte[] out = new byte[bytes.remaining()];
@@ -48,7 +53,7 @@ class TestPluginsTest {
     void upperCaseUppercasesAsciiAndLeavesOtherBytesAlone() {
         var transform = new UpperCasePayload().configure(new UpperCasePayload.Config(), null);
 
-        Payload out = transform.apply(payload("aBcZ-09\u00e9"), PayloadContext.simple()).toCompletableFuture().join();
+        Payload out = payloadOf(transform.apply(payload("aBcZ-09\u00e9"), PayloadContext.simple()));
 
         assertThat(read(out)).isEqualTo("ABCZ-09\u00e9");
     }
@@ -58,9 +63,39 @@ class TestPluginsTest {
         var transform = new EchoPayload().configure(new EchoPayload.Config(), null);
 
         Payload in = payload("abc");
-        Payload out = transform.apply(in, PayloadContext.simple()).toCompletableFuture().join();
+        Payload out = payloadOf(transform.apply(in, PayloadContext.simple()));
 
         assertThat(out).isSameAs(in);
+    }
+
+    @Test
+    void upperCasePassesNullThrough() {
+        var transform = new UpperCasePayload().configure(new UpperCasePayload.Config(), null);
+
+        Result<Payload> result = transform.apply(Payload.Null.INSTANCE, PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isInstanceOf(Result.Value.class);
+        assertThat(((Result.Value<Payload>) result).root()).isSameAs(Payload.Null.INSTANCE);
+    }
+
+    @Test
+    void upperCaseLeavesAnEmptyMemberAlone() {
+        var transform = new UpperCasePayload().configure(new UpperCasePayload.Config(), null);
+
+        Result<Payload> result = transform.apply(Payload.Empty.INSTANCE, PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isInstanceOf(Result.Value.class);
+        assertThat(((Result.Value<Payload>) result).root()).isSameAs(Payload.Empty.INSTANCE);
+    }
+
+    @Test
+    void echoReturnsTheNullSingletonUnchanged() {
+        var transform = new EchoPayload().configure(new EchoPayload.Config(), null);
+
+        Result<Payload> result = transform.apply(Payload.Null.INSTANCE, PayloadContext.simple()).toCompletableFuture().join();
+
+        assertThat(result).isInstanceOf(Result.Value.class);
+        assertThat(((Result.Value<Payload>) result).root()).isSameAs(Payload.Null.INSTANCE);
     }
 
     @Test
@@ -85,26 +120,27 @@ class TestPluginsTest {
         var temporary = new ScriptedFailurePlugin()
                 .configure(new ScriptedFailurePlugin.Config("boom", "temporary", null), null);
 
-        assertThatThrownBy(() -> temporary.transform(new FakeStageInput(new StepEdit(RecordEdit.keep()))))
+        assertThatThrownBy(() -> temporary.transform(new FakeStepInput()))
                 .isInstanceOf(TemporaryTransformException.class);
     }
 
     @Test
-    void scriptedFailurePassesAnIncomingFailureThroughUnchanged() {
+    void scriptedFailureDefaultRecoverLeavesTheFailureStanding() {
         var failure = new StepFailure(new PermanentTransformException("origin"), 3, "OtherPlugin");
         var plugin = new ScriptedFailurePlugin()
                 .configure(new ScriptedFailurePlugin.Config("boom", null, null), null);
+        StepInput input = new FakeStepInput();
 
-        var out = plugin.transform(new FakeStageInput(failure)).toCompletableFuture().join();
-
-        assertThat(out).isSameAs(failure);
+        assertThatThrownBy(() -> plugin.recover(failure, input).toCompletableFuture().join())
+                .isInstanceOf(java.util.concurrent.CompletionException.class)
+                .satisfies(e -> assertThat(e.getCause()).isSameAs(failure.cause()));
     }
 
     @Test
     void latencyPluginHoldsTheStageUntilReleased() {
         var plugin = new LatencyPlugin()
                 .configure(new LatencyPlugin.Config("test-gate"), null);
-        StageInput input = new FakeStageInput(new StepEdit(RecordEdit.keep()));
+        StepInput input = new FakeStepInput();
 
         var stage = plugin.transform(input);
 
@@ -116,10 +152,10 @@ class TestPluginsTest {
     }
 
     /**
-     * A minimal {@link StageInput} for tests that never touches the views: {@code batch()}, {@code offset()},
+     * A minimal {@link StepInput} for tests that never touches the views: {@code batch()}, {@code offset()},
      * {@code timestamp()}, {@code sequence()}, {@code sizeInBytes()} and {@code resolved()} throw unsupported.
      */
-    private record FakeStageInput(StepOutcome pending) implements StageInput {
+    private record FakeStepInput() implements StepInput {
 
         @Override
         public String topic() {

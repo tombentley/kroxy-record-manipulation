@@ -18,9 +18,11 @@ How to package your plugin so the proxy discovers it and the classpath is consis
   payload-scope:
   `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`;
   named services:
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`).
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`;
+  compilers:
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler`).
   Its absence is why plugins are not discovered — a silent failure; see
-  <<troubleshooting-plugins>>.
+  <<troubleshooting-plugins>>. Compiler entries must never be shaded.
 * The plugin jar goes on the proxy's classpath alongside the filter's jars; see the
   Proxy User reference for the exact jar set and the `kroxylicious.version` pin the
   build uses. That pin must match (or be compatible with) the Kroxylicious deployment

@@ -71,5 +71,11 @@
             <artifactId>manipulation-format-json-jackson2</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- For the gates' integration-through-a-shipped-plugin test (UpperCasePayload) -->
+        <dependency>
+            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+            <artifactId>manipulation-test-plugins</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

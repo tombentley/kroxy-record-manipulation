@@ -159,7 +159,7 @@ public class RecordManipulation implements FilterFactory<RecordManipulationConfi
             for (var service : services) {
                 @SuppressWarnings({ "unchecked", "rawtypes" })
                 ServiceFactory<Object, AutoCloseable> serviceFactory = context.pluginInstance(ServiceFactory.class, service.type());
-                servicesMap.put(service.name(), serviceFactory.create(service.config()));
+                servicesMap.put(service.name(), serviceFactory.create(service.config(), new ServiceInitializationContextImpl(context)));
             }
         }
         catch (RuntimeException e) {

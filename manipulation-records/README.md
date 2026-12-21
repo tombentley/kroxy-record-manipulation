@@ -89,7 +89,7 @@ brokers that store them.
   driver state; completions marshal back onto it.
 - **Fail-only driver.** Any record-transform failure completes the returned stage exceptionally; later completions
   are no-ops. Nothing partial is emitted.
-- **`ResolvedRecord` parity.** What a step reads from `StageInput.resolved()` is byte-identical to what the encoder
+- **`ResolvedRecord` parity.** What a step reads from `StepInput.resolved()` is byte-identical to what the encoder
   writes — the parity test pins this.
 - **`HeaderView` lives here**, unified as the one header type for engine, record scope and payload scope
   (moved from the payload SPI package in the 2026-12-15 restructure) — so neither SPI scope exposes kroxylicious

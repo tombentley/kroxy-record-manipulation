@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright Record Manipulation Contributors.
+
+    Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+        <artifactId>manipulation-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>manipulation-format-avro-generic</artifactId>
+
+    <name>Record Manipulation — Avro Generic Format</name>
+    <description>L2 AVRO (generic datum tree) schema compiler for the schema registry and its strict
+    PayloadParser artifact (pre-flight walk, materialising read). Not a codec and not part of the frozen SPI.</description>
+
+    <dependencies>
+        <!-- The schema model: SchemaCompiler, SchemaEntry, SchemaId, TreeType and the failure types -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-schema-model</artifactId>
+        </dependency>
+        <!-- The failure model the exceptions layer on (PermanentTransformException / TemporaryTransformException) -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-spi</artifactId>
+        </dependency>
+        <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Not on the proxy classpath; co-install this jar together with org.apache.avro -->
+        <dependency>
+            <groupId>org.apache.avro</groupId>
+            <artifactId>avro</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-annotations</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

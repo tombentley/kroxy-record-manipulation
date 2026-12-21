@@ -19,17 +19,17 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.TransformInitializationContext;
 
 /**
- * A step that always fails, for exercises the failure paths. An incoming {@link StepFailure} is passed through
- * unchanged; otherwise the step throws (or, with {@code asynchronous: true}, completes its returned stage
- * exceptionally with) a {@link TransformException} of the configured kind and the configured message.
+ * A step that always fails, for exercises the failure paths. The step throws (or, with
+ * {@code asynchronous: true}, completes its returned stage exceptionally with)
+ * a {@link TransformException} of the configured kind and the configured message. While a failure is standing
+ * this step is not invoked — the default {@code recover} leaves the failure standing.
  */
 @Plugin(configType = ScriptedFailurePlugin.Config.class)
 public final class ScriptedFailurePlugin implements RecordTransformService<ScriptedFailurePlugin.Config> {
@@ -62,7 +62,7 @@ public final class ScriptedFailurePlugin implements RecordTransformService<Scrip
     }
 
     @Override
-    public RecordTransform configure(Config config, TransformInitializationContext context) {
+    public RecordTransform configure(Config config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         final boolean temporary;
         if ("permanent".equals(config.category())) {
@@ -78,11 +78,7 @@ public final class ScriptedFailurePlugin implements RecordTransformService<Scrip
         String message = config.message();
         return new RecordTransform() {
             @Override
-            public CompletionStage<StepOutcome> transform(StageInput input) {
-                if (input.pending() instanceof StepFailure failure) {
-                    // failures are not absorbed: pass them through unchanged
-                    return CompletableFuture.completedFuture(failure);
-                }
+            public CompletionStage<StepOutcome> transform(StepInput input) {
                 TransformException failure = temporary
                         ? new TemporaryTransformException(message)
                         : new PermanentTransformException(message);

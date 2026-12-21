@@ -22,15 +22,16 @@ import org.apache.avro.io.EncoderFactory;
 
 import io.kroxylicious.identity.Subject;
 
+import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StageInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
 final class TestSupport {
 
@@ -63,6 +64,12 @@ final class TestSupport {
     }
 
     private TestSupport() {
+    }
+
+    /** The real built-in compilers (Avro via avro-generic, JSON via jackson2), resolved as the proxy would enumerate them. */
+    static io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers compilers() {
+        return io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers
+                .of(java.util.List.of(new AvroSchemaCompiler(), new JsonSchemaCompiler()));
     }
 
     /** Prepends the Confluent wire framing (magic byte + big-endian schema id) to a payload. */
@@ -102,9 +109,9 @@ final class TestSupport {
                 0L);
     }
 
-    static StageInput stageInput(StepOutcome pending, ResolvedRecord resolved) {
+    static StepInput stepInput(StepEdit pending, ResolvedRecord resolved) {
         RecordView backing = recordView(resolved.key(), resolved.value());
-        return new StageInput() {
+        return new StepInput() {
             @Override
             public String topic() {
                 return "test-topic";
@@ -146,22 +153,18 @@ final class TestSupport {
             }
 
             @Override
-            public StepOutcome pending() {
-                return pending;
-            }
-
-            @Override
             public ResolvedRecord resolved() {
-                if (pending instanceof StepEdit edit && edit.edit().isDrop()) {
-                    throw new IllegalStateException("resolved() is not defined for a drop outcome");
-                }
                 return resolved;
             }
         };
     }
 
-    static StepOutcome keep() {
+    static StepEdit keep() {
         return new StepEdit(RecordEdit.keep());
+    }
+
+    static StepEdit edit(RecordEdit edit) {
+        return new StepEdit(edit);
     }
 
     static RecordView recordView(ByteBuffer key, ByteBuffer value) {

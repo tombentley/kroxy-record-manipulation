@@ -27,8 +27,11 @@ binding) is rejected for, among other things:
   cannot be nested) or whose `via.plugin` is unknown; a `Chain` step whose plugin is not
   a payload-scope step, whose plugin is unknown, or that nests (transitively) a chain;
 * `headersWithKey(<name>)` targets that are empty, nested, or malformed;
-  `recordMember`/`recordMembers`/`onAbsentMember` spellings other than the documented
-  enums — see <<member-targets>>;
+  `recordMember`/`recordMembers` spellings other than the documented
+  grammar — see <<member-targets>>. A stale `onAbsentMember`, `recordMembers` or
+  `members` key on the retired `SchemaRegistryEnforce` plugin is rejected like any
+  other unknown key (the policy is now expressed by composing a gate — see
+  <<presence-gates>>; members are targeted by `ApplyTo` — see <<member-targets>>);
 * plugin-specific validation, e.g. `InjectHeader`'s missing `key`/`value` or unknown
   `replace`/`whenAbsent`; `OnError`'s missing/empty `substitute`; `JsonRemoveProperties`'
   empty `remove` list, paths not starting with `$`, or invalid JSONPath; `JsonApplyPatch`'s

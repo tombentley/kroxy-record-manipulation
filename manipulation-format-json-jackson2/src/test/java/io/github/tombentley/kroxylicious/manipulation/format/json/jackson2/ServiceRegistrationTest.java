@@ -38,4 +38,16 @@ class ServiceRegistrationTest {
                         JsonApplyPatch.class.getName(),
                         JsonRemoveProperties.class.getName());
     }
+
+    @Test
+    void theServicesFileListsTheShippedSchemaCompiler() {
+        ServiceLoader<io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> loader = ServiceLoader
+                .load(io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler.class);
+
+        assertThat(StreamSupport.stream(loader.spliterator(), false)
+                .map(service -> service.getClass().getName())
+                .filter(name -> name.startsWith("io.github.tombentley.kroxylicious.manipulation.format.json.jackson2."))
+                .collect(Collectors.toSet()))
+                .containsExactlyInAnyOrder(JsonSchemaCompiler.class.getName());
+    }
 }

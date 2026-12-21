@@ -20,12 +20,29 @@
     <artifactId>manipulation-format-json-jackson2</artifactId>
 
     <name>Record Manipulation — JSON Format (Jackson 2)</name>
-    <description>L2 JSON (Jackson 2) payload codec and operations such as JsonRemoveProperties and JsonApplyPatch.</description>
+    <description>L2 JSON (Jackson 2) payload codec, the built-in JSON schema compiler and its PayloadParser artifact, and operations such as JsonRemoveProperties and JsonApplyPatch.</description>
 
     <dependencies>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-spi</artifactId>
+        </dependency>
+        <!-- The schema model: SchemaCompiler, SchemaEntry, SchemaId, TreeType and the failure types -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-schema-model</artifactId>
+        </dependency>
+        <!-- networknt compiles and evaluates JSON Schemas; not on the proxy classpath, co-install this jar -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <exclusions>
+                <!-- a mis-scoped test reporter that drags a surefire tree-reporter onto the runtime classpath -->
+                <exclusion>
+                    <groupId>me.fabriciorby</groupId>
+                    <artifactId>maven-surefire-junit5-tree-reporter</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>
