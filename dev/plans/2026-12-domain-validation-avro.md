@@ -1,7 +1,7 @@
 # Plan — Domain validation: Avro (`AvroDomainValidate`)
 
 **Status:** proposed 2026-12-21. Companion to `2026-12-domain-validation.md` (the cross-format plan — message
-policy, module architecture, compilation flow, `onNoMatch`, failure semantics); read that first. Depends on
+policy, module architecture, compilation flow, min/max multiplicity, failure semantics); read that first. Depends on
 `2026-12-path-core.md` and on `2026-12-avro-masking.md`'s `manipulation-avro-path` binding (lands with or
 before this plan; if masking is descoped, the binding lands standalone — this plan does not duplicate it).
 
@@ -62,7 +62,8 @@ backend, no JSON). Avro-specific:
 6. **Union first-branch coercion is not used for checks.** A check is type-checked per *branch* (the candidate
    positions enumerated from the union's branches), so a predicate typed `string` compiled against a
    `["null","string"]` position compiles as `string`-only and does **not** silently coerce a null branch —
-   null branches are uncheckable positions for that entry (documented, `onNoMatch` semantics apply per branch).
+   null branches are uncheckable positions for that entry (documented; `minMatches`/`maxMatches` count the
+   entry's total match set across branches, applied after branch dispatch).
 7. **`Int` overflow semantics in checks:** exact int64; a YAML/JSON-config-authored bound like
    `value > 9223372036854775807` is a compile error (out of CEL int range) — surfaced at artifact build, not
    swallowed.
@@ -79,7 +80,8 @@ Mirrors `AvroMask` plumbing minus mask pass:
   order, ≤10) ⇒ none: reference-identical member; any: `ValidationException` permanent (umbrella
   Decision 1).
 - Config v1: `service` (required), `treeType` (optional pin, `avro-generic`), `avroMaxDecodedItems` (optional),
-  `validations` (required, non-empty; entries `{path, check, message, code?, onNoMatch?}`). Failure messages
+  `validations` (required, non-empty; entries `{path, check, message, code?, minMatches, maxMatches?}` —
+  `minMatches` required per entry). Failure messages
   name path token + expected position type + schema id context via the artifact boundary — never values.
 
 ## Task breakdown
@@ -89,11 +91,11 @@ Mirrors `AvroMask` plumbing minus mask pass:
    binding & startup validation, registry plumbing mirroring `SchemaRegistryValidate`, match→convert→check
    loop, problem assembly); unit tests: conversion matrix exhaustive (logical types, union branches, fixed,
    duplicate map keys), `this` binding over nested unions/records, artifact poisoning on zero candidates,
-   per-branch union checking, `onNoMatch` default/opt-out, config rejections (empty `validations`, missing
+   per-branch union checking, `minMatches`/`maxMatches` evaluation, config rejections (empty `validations`, missing
    `check`/`message`, oversized expression).
 2. **IT + docs** — `AvroDomainValidateIT` (produce-side: pass-through on valid; `INVALID_RECORD` with locator +
    static message on invalid — asserted with values designed to leak into a naïve message; unrelated member
-   untouched; zero-candidate poisoning; `onNoMatch: pass` metric); proxy-user-reference entry; developer-guide
+   untouched; zero-candidate poisoning; `minMatches: 1` rejects an absent required position); proxy-user-reference entry; developer-guide
    ordering note (conformance → domain → mask); final sweep. (The umbrella plan's task 5 owns the cross-format
    IT/docs/ADR items and plan deletion.)
 

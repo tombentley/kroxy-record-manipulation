@@ -9,13 +9,21 @@ core and the ADRs filed from it) and, per format, on the path binding landed by 
 **Goal.** A Proxy User declares, for a payload member, a list of *validations* — `{path, check, message}`
 entries — and the pipeline evaluates each check against the position(s) the path selects. The check is a
 boolean predicate written in **CEL**; if it does not hold, the record fails with a `ValidationProblem` whose
-message is the entry's **static** configured message. Worked example:
+message is the entry's **static** configured message. Match cardinality is explicit per entry (`minMatches`,
+`maxMatches` — see Decision 7). Worked examples:
 
 ```yaml
 - path: $.card.number
   code: card-number-format
+  minMatches: 1                # every record must carry a card number
   check: "value.matches('^[0-9]{12,19}$')"
   message: card number must be 12-19 digits
+- path: $.phones[*]
+  code: too-many-phones
+  minMatches: 0                # optional, but…
+  maxMatches: 6                # …never more than six
+  check: "value.matches('^\\+?[0-9]{10,15}$')"
+  message: at most 6 well-formed phone numbers are permitted
 ```
 
 This is business-domain validation — postcode formats, phone formats, numeric bounds, cross-field invariants —
@@ -110,13 +118,35 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
    never mid-traffic. With a pinned schema/subject at startup, the identical check runs at startup. This is the
    decisive advantage over Jayway-style evaluation, and it is only possible because the grammar is static.
    (JSON has no position typing — see the JSON plan: there this degrades to untyped config-time compilation and
-   a best-effort property-name warning; `onNoMatch` is the guard.)
-7. **`onNoMatch` is a per-entry knob, default `fail`. ⚑ (pending owner ruling — recommendation)** Zero matches *in this record* (e.g. `..cvv` finds
-   none in *this* datum — distinct from zero schema-wide candidates, Decision 6) means silently no validation
-   happened. For validation that is fail-closed's opposite number, so the default fails the record;
-   `onNoMatch: pass` opts out and emits `manipulation.domainvalidation.unmatched{plugin}` (bounded labels).
-   (The masking plans keep no-match⇒identity silently — right for masking, but the same hazard exists; a
-   metric/log note there is flagged in Open questions, not decided here.)
+   a best-effort property-name warning; `minMatches` is the guard.)
+7. **Match multiplicity is explicit per entry: `minMatches` (required) and `maxMatches` (optional).
+   ✓ (ruling, 2026-12-21)** Every entry declares the cardinality of its match set, counted per member, per
+   entry, at walk time (zero cost — the walk already enumerates matches):
+   - `minMatches: 1` = required (≥1 match, else the record fails); `minMatches: 0` = validate-when-present;
+     `minMatches: N` = at least N.
+   - `maxMatches: N` = at most N matches (omit = unbounded). `maxMatches: 0` is legal and means *absence
+     asserted* ("this path must never match") — a coherent business rule (e.g. no `fax` anywhere in the member).
+   - `minMatches` is **required, no default** — an entry without it fails config binding at startup. This is the
+     explicitness an `onNoMatch: pass/fail` flag can only approximate: `minMatches: 0` vs `1` is the author
+     stating intent in every entry, with fail-closed as the outcome of forgetting.
+   - Cardinality and `check` are evaluated **independently; both report** (collect-all, ≤10 problems
+     unchanged). At most one cardinality problem per entry (min and max cannot co-fire). When min fails there
+     is nothing for `check` to run on (no double-report); when max fails, each matched element is still
+     checked.
+   - A cardinality failure is a `ValidationProblem` with the entry's `code` and static `message` and **locator
+     `""`** (the document as a whole — there is no position). The RFC 6901 locator contract is never bent;
+     authors wanting cardinality failures distinguishable in logs configure a distinct `code` (e.g.
+     `phones-max`). Docs show this idiom.
+   - Artifact-build poisoning (Decision 6) is orthogonal and unchanged: zero schema-wide candidates is a config
+     bug regardless of `minMatches` — including `minMatches: 0`, so a typo'd when-present rule still fails
+     loudly at first use of the schema. Multiplicity governs zero matches *in this record* only.
+   - Business-domain bounds belong here, not in CEL and not in parent-selection hacks (`size(this['phones'])`
+     mis-attributes the failure and hand-rolls the message outside policy A). Worked examples in the Goal
+     (6 phones) and spouse/children/jobs analogues are the intended use; schema conformance cannot say "at most
+     one legal spouse" either.
+   - The earlier `onNoMatch` flag is **withdrawn**; the `unmatched` metric idea is dropped with it (under
+     explicit `minMatches`, absent-optional is the *expected* case — the metric would be noise). Masking keeps
+     silent no-match (correct for writes) and is out of scope.
 8. **Ordering: conformance first, domain validation second, masking/encryption last.** Business checks run on
    conforming data (post-`SchemaRegistryValidate`), before anything destroys the values being checked
    (`AvroMask`/`ProtobufMask`, `FieldEncrypt`). The plugins cannot enforce ordering across steps; the developer
@@ -159,17 +189,23 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
   Decision 6), compile the predicate per position-type signature with `value`/`this` typed accordingly, cache
   on the artifact (poison cache applies to compile failures too). Per record: walk matches (existing binding),
   convert, evaluate cached program, collect. **Per-record cost: no compilation, no parsing of expressions.**
-- **Problem assembly.** One `ValidationProblem` per failing entry: `code` = entry's `code` (optional, default
-  `domain-validation`), `locator` = `Match.locator()` (bounded 256, escaped), `message` = entry's static
-  `message` (escaped, bounded 512). Problems list capped at 10 (schema-conformance convention).
+- **Problem assembly.** One `ValidationProblem` per failing check per position, and at most one cardinality
+  problem per entry: `code` = entry's `code` (optional, default `domain-validation`), `locator` =
+  `Match.locator()` for check failures (bounded 256, escaped), or `""` for cardinality failures (Decision 7),
+  `message` = entry's static
+  `message` (escaped, bounded 512). Problems list capped at 10 (schema-conformance convention); cardinality
+  problems are emitted first (config order preserved within each class).
 - **Presence model.** Present-positions only (Avro: parsed tree; Protobuf: `getAllFields` + repeated/map
-  elements + explicit-optional defaults) — an absent position cannot be checked (it is not there); `onNoMatch`
-  applies. An explicit `null`/default *present on the wire* **is** checked (it is on the wire).
+  elements + explicit-optional defaults) — an absent position cannot be checked (it is not there);
+  `minMatches`/`maxMatches` (Decision 7) govern the match-set cardinality per entry. An explicit `null`/default
+  *present on the wire* **is** checked (it is on the wire).
 - **Limits.** 1024 walk depth (core guard); 4 KiB expression source; ≤10 problems per member; `validations`
-  list non-empty at config; no cap on entries (config budget is the Proxy User's) but a compile-time warning
+  list non-empty at config; match bounds bound-checked at config binding (non-negative integers,
+  `minMatches` ≤ `maxMatches`); no cap on entries (config budget is the Proxy User's) but a compile-time warning
   past ~100 entries is cheap and useful.
 - **Performance.** Parse dominates (shared with any other consumer of the artifact; #14/#39 address it). The
-  walk is O(nodes) per entry; `..name` entries are O(nodes) each — heavy configs are the user's CPU, bounded by
+  walk is O(nodes) per entry (match cardinality is counted in the same walk, at zero extra cost); `..name`
+  entries are O(nodes) each — heavy configs are the user's CPU, bounded by
   the tree ceiling. Conversion allocates per *matched* position only. CEL evaluation is microseconds; RE2 is
   linear; there is no I/O anywhere. Add a domain-validation scenario to the #40 benchmark harness. Numbers are
   measured, not asserted.
@@ -197,7 +233,9 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
   carries many).
 - Config v1: `service` (required, registry named service — optional for JSON in unframed mode, see the JSON
   plan), `treeType` (optional pin), format parse limits
-  (optional), `validations` (required, non-empty list of `{path, check, message, code?, onNoMatch?}`).
+  (optional), `validations` (required, non-empty list of `{path, check, message, code?, minMatches, maxMatches?}`
+  — `minMatches` required per entry; `minMatches` > `maxMatches` / negative values fail config binding at
+  startup).
   Step-level `compilerDefaults` are deliberately not in v1.
 
 ## Owner rulings (2026-12-21)
@@ -205,8 +243,11 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 1. **Message policy — option A (predicate + static message).** ✓ Ruled: approved.
 2. **Failure type — new `ValidationException` in the SPI module** (sibling of `SchemaConformanceException`,
    reusing `ValidationProblem`); `SchemaConformanceException` is *not* reused. ✓ Ruled, recorded in Decision 1.
-3. `onNoMatch: fail` default — **pending owner ruling** (recommendation stands: `fail`, per-entry
-   `onNoMatch: pass` opt-out with metric).
+3. Multiplicity replaces `onNoMatch`. ✓ Ruled 2026-12-21 (design session): entries carry **`minMatches`**
+   (required integer ≥ 0; no default — the explicit `1` = required / `0` = when-present spelling) and
+   **`maxMatches`** (optional integer ≥ `minMatches`; omit = unbounded). Cardinality enforced at walk time;
+   cardinality failures are `ValidationProblem`s with locator `""` and the entry's static message/`code`.
+   See Decision 7.
 4. CEL admission — ✓ settled via the option-A ruling (CEL in `manipulation-validation-check` only).
 5. **Build order — validation before masking.** ✓ Ruled: `manipulation-path-core` → Avro binding → validation
    (before the masking plugins consume the binding).
@@ -229,18 +270,23 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
    position-type-signature checking, `this`/`value` environment, RE2, 4 KiB cap), problem assembly, policy
    enforcement (static message cannot be influenced by the expression — tested). Unit tests: model semantics,
    compile matrix (typed/untyped positions, union/oneof branches, `this` binding), RE2 presence, source cap,
-   problem bounds, deterministic ordering of problems (config order), zero-candidate-position poisoning logic.
+   problem bounds, deterministic ordering of problems (config order), zero-candidate-position poisoning logic,
+   cardinality evaluation (`minMatches: 0`/`1`, `maxMatches: N`, `maxMatches: 0` absence assertion,
+   `min > max`/negative rejection, combined min/max co-evaluation with `check`, locator `""` on cardinality
+   failures).
 2. **Avro** — see `2026-12-domain-validation-avro.md`.
 3. **Protobuf** — see `2026-12-domain-validation-protobuf.md`.
 4. **JSON** — see `2026-12-domain-validation-json.md`.
 5. **IT + docs + ADR** — `DomainValidateIT` (produce-side: valid record passes, invalid fails `INVALID_RECORD`
-   with locator + static message; unrelated member untouched; no-match default and `pass` opt-out);
+   with locator + static message; unrelated member untouched; `minMatches: 1` rejects an absent position;
+   `maxMatches: 1` rejects a duplicated position; `maxMatches: 0` asserts absence);
    proxy-user-reference entries (`AvroDomainValidate`, `ProtobufDomainValidate`, `JsonDomainValidate`);
    developer-guide section
-   (ordering rule; "write a mask, not a fix-up"; conformance vs business-rule failure attribution);
+   (ordering rule; "write a mask, not a fix-up"; conformance vs business-rule failure attribution;
+   min/max multiplicity idiom with the phone/spouse/jobs examples);
    docs note for failure-message rule (option A wording);
    ADR for the domain-validation layer (message policy decision; `ValidationException` vs conformance exception;
-   onNoMatch; CEL admission);
+   min/max multiplicity; CEL admission);
    final sweep; delete the four plans in the closing PR.
 
 ## Acceptance criteria
@@ -253,8 +299,10 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
   records it as an additive change.
 - A zero-candidate path against a live schema poisons the artifact: first record fails permanently naming entry
   + schema id; later records under the same id fail identically; a *different* artifact is unaffected.
-- A path that exists in the schema but matches nothing in *this* record fails (default) / passes with metric
-  (opt-out) — both asserted.
+- Entry with `minMatches: 1` fails a record whose path matches nothing (asserted); with `minMatches: 0` the same
+  record passes (asserted); `maxMatches: 1` fails on the second match (asserted); `maxMatches: 0` fails on any
+  match and passes on absence (asserted); cardinality failures carry locator `""` and the entry's static
+  message/`code` (asserted).
 - Checks compile at artifact-build time only: zero cel compilation on the per-record path (asserted with a
   counting check harness); typed-compile failure messages name the entry and the schema id, never a value.
 - Decimal `19.99` vs check `value == 19.99` is documented as double-approximate; integer-typed positions are
@@ -272,8 +320,9 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 - Exact decimal predicates (`decimal_eq`, `decimal_cmp`) — or a Java backend — for scale-sensitive business
   rules; demand-gated.
 - Observe-only mode (metric + pass) and violation-counting aggregation beyond the log line — demand-gated.
-- `onNoMatch` for masking entries (same silent-absence hazard in `AvroMask`/`ProtobufMask` configs) — decide
-  there or in a shared note; not decided in this plan.
+- `minMatches`/`maxMatches` bounds for masking entries (the same match-set counting could make `AvroMask`/
+  `ProtobufMask` fail when a selection matches unexpectedly many — or zero — positions) — demand-gated
+  follow-up; not decided in this plan.
 - Whether schema-conformance and domain validation should ever merge into one plugin with two rule lists —
   rejected by the owner's ruling: they are distinct failure classes (`SchemaConformanceException` vs
   `ValidationException`) with distinct causes; revisit only with user evidence.

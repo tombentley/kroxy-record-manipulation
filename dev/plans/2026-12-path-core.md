@@ -189,5 +189,6 @@ Not filed here: the `#42` field-number decision (family-wide — see Open questi
   naturally; explicitly untested until a plan needs it.
 - **Depth cap configurability** — fixed at 1024 in v1; open only with evidence from both masking ITs and
   domain-validation ITs.
-- **`onNoMatch` semantics** (what a zero-match selector means for the enclosing step) — owned by the consuming
-  plans (domain validation defaults to fail-closed); the core defines matching, never policy.
+- **Match-cardinality policy** (what a zero-match, or cardinality-mismatched, selector means for the
+  enclosing step) — owned by the consuming plans (domain validation expresses this as `minMatches` /
+  `maxMatches` per entry; masking keeps silent no-match identity). The core defines matching, never policy.

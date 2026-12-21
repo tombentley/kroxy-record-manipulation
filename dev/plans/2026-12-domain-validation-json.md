@@ -2,7 +2,7 @@
 
 **Status:** proposed 2026-12-21. Scheduled, for uniformity with the Avro/Protobuf plans (owner ruling,
 2026-12-21) — not demand-gated. Companion to `2026-12-domain-validation.md` (read it first: message policy,
-module architecture, `onNoMatch`, `ValidationException`, failure semantics — all carry over). Depends on
+module architecture, min/max multiplicity, `ValidationException`, failure semantics — all carry over). Depends on
 `2026-12-path-core.md` and lands a new binding: `manipulation-json-path`. JSON is the uniformity case: same
 entry shape, same check engine, same failure type — with no position typing and two parse modes (framed vs
 unframed).
@@ -13,6 +13,7 @@ unframed).
 ```yaml
 - path: $.address.postcode
   code: gb-postcode-format
+  minMatches: 1                 # every record must carry a postcode
   check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$')"
   message: postcode is not a GB format
 ```
@@ -35,7 +36,7 @@ backend). JSON-specific:
    Walk present keys/elements; `$`/name/bracket/wildcard/deep-scan/index all map directly onto the tree
    (object → string keys, array → indices). Locator: RFC 6901 from object keys (escaped `~0`/`~1`) / array
    indices (decimal). No schema context, no union/oneof, no presence model beyond file-carries-it: an absent
-   key is uncheckable (`onNoMatch` governs); a key present at `""`/`null`/`false`/`0` on the wire **is** checked.
+   key is uncheckable (`minMatches` governs); a key present at `""`/`null`/`false`/`0` on the wire **is** checked.
    Duplicate object keys: the strict JSON codec rejects them before this plugin ever sees the tree (the parse
    path, Decision 2), so duplicate-key semantics never arise — unlike Protobuf, say so in the README.
 2. **Two parse modes, one config discriminator: `service`.**
@@ -58,7 +59,8 @@ backend). JSON-specific:
    zero-candidate warning**: when a framed schema is in play and a `.name` segment matches no property name
    anywhere in the compiled schema (open-object rules permitting), log a startup/artifact-time warning naming
    the entry — explicitly **not** an error (`additionalProperties`/`patternProperties`/open objects defeat it).
-   `onNoMatch` remains the guard; the default stays `fail`.
+   `minMatches: 1` is the presence guard (no schema-wide poisoning in JSON); `minMatches: 0` is the explicit
+   when-present spelling.
 4. **Conversion matrix (JsonNode → `CheckValue`) — exact, the nicest of the three formats.** Per matched
    position, lazily; declaration (file) order for objects; arrays as lists:
 
@@ -84,7 +86,7 @@ backend). JSON-specific:
 6. **Walk allocation sanity.** Deep scan allocates nothing on positions it doesn't select; conversion allocates
    per *matched* position only (umbrella Performance section). The JSON tree itself is already materialised by
    the parse — validation adds no copy of unselected data.
-7. **Uniformity is the acceptance bar.** Same entry shape (`path`, `check`, `message`, `code?`, `onNoMatch?`),
+7. **Uniformity is the acceptance bar.** Same entry shape (`path`, `check`, `message`, `code?`, `minMatches`, `maxMatches?`),
    same `ValidationException` on failure, same `{plugin, outcome}` metric, same `INVALID_RECORD` mapping, same
    ORDERING (conformance first, then domain, then nothing-else-destroys-the-values). A Proxy User migrating
    from `AvroDomainValidate` to JSON changes one plugin name and nothing else.
@@ -104,13 +106,13 @@ configured order; collect-all; ≤10 problems; `code` per entry (default `domain
    escapes, indices bounds, `$` root, empty-document edge cases).
 2. **`manipulation-json-validate`** — module + pom + README (internal; threat model): `CheckValues` converter
    (matrix above; `DecimalNode` exactness tests first), `JsonDomainValidate` plugin (config-time untyped CEL
-   compilation, `service`-discriminated framed/unframed modes, `onNoMatch`, problem assembly, config
+   compilation, `service`-discriminated framed/unframed modes, min/max multiplicity, problem assembly, config
    rejections). Unit tests: dyn compile (syntax/arity/unknown-function errors at init; unknown names pass
    compile and fail false at runtime — documented), framed vs unframed, dyn `this` invariants, zero-candidate
-   **warning** (not error) with a framed schema containing no such property; metric on `onNoMatch: pass`.
+   **warning** (not error) with a framed schema containing no such property; no poisoning, by design.
 3. **IT + docs fold-in** — `JsonDomainValidateIT` alongside the umbrella task-5 `DomainValidateIT` (unframed
    AND framed produce-side cases; `INVALID_RECORD` carries locator + static message with hostile
-   interpolation payload; unrelated member untouched; `onNoMatch` both ways). Proxy-user-reference gains the
+   interpolation payload; unrelated member untouched; `minMatches: 1` and `minMatches: 0` both asserted). Proxy-user-reference gains the
    `JsonDomainValidate` entry (docs land with the umbrella task-5 sweep, not here).
 
 ## Acceptance criteria
@@ -125,7 +127,8 @@ configured order; collect-all; ≤10 problems; `code` per entry (default `domain
 - `DecimalNode` exactness: `Decimal('123456789012345678.90').compareTo`-backed bounds hold exactly; `1e400`
   (out of `double` range) parses and checks as exact decimal per the strict codec (asserted).
 - Deep scan `$..postcode` checks every occurrence; wildcard `$.items[*].sku` checks all elements; missing key
-  ⇒ `onNoMatch` semantics (default fail / opt-out pass+metric) asserted.
+  ⇒ cardinality semantics (`minMatches: 1` rejects absence, `minMatches: 0` accepts it, `maxMatches: N` rejects
+  excess matches — `maxMatches: 0` asserts absence) asserted.
 - A framed schema with no matching property name for `$.nope` logs the warning naming the entry; the artifact is
   **not** poisoned (asserted) — JSON has no zero-candidate poisoning, by design.
 

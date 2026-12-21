@@ -1,7 +1,7 @@
 # Plan — Domain validation: Protobuf (`ProtobufDomainValidate`)
 
 **Status:** proposed 2026-12-21. Companion to `2026-12-domain-validation.md` (the cross-format plan — message
-policy, module architecture, compilation flow, `onNoMatch`, failure semantics); read that first. Depends on
+policy, module architecture, compilation flow, min/max multiplicity, failure semantics); read that first. Depends on
 `2026-12-path-core.md`, on `2026-12-protobuf-masking.md` (`manipulation-format-protobuf`, and its
 `manipulation-protobuf-path` binding — land with or before this plan), and shares the value-codec knowledge
 gathered in the field-encryption plan's hardening (uint64 bounds, open enums).
@@ -58,8 +58,9 @@ backend, no JSON). Protobuf-specific:
    → mechanical `Map`/`List`. Proto3 `JsonValue`-style dynamic sugar: not coerced (non-goal).
 4. **Present positions only** (masking plan's rule, restated): `getAllFields()` singular set + every repeated
    element + every map entry + explicit-optional at default. Implicit-presence scalars at default are not on
-   the wire and are not checked — `value.size() == 0` cannot fire on a field that isn't there; `onNoMatch`
-   governs. Explicit `optional string x = 1` at `""` **is** checked.
+   the wire and are not checked — `value.size() == 0` cannot fire on a field that isn't there; `minMatches`
+   (and `maxMatches`) count the entry's total match set, including implicit-presence absence. Explicit
+   `optional string x = 1` at `""` **is** checked.
 5. **`this` binding.** Whole converted document as a nested `Map` (declaration order), typed as the root
    message's map shape; `value` per position. Cross-field invariants as for Avro. Unknown fields are carried
    but unaddressable (they convert into *nothing* — absent from the Map; checks cannot see them; documented).
@@ -97,10 +98,11 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
    plugin; unit tests: full matrix (incl. duplicate map keys, unknown enum values, oneof branches, WKT
    `Timestamp`/`Duration`/wrappers, Any opacity, proto2 `required` positions — all checked — and proto3
    implicit-presence at default — not checked), `this` binding, per-branch union/oneof compile, zero-candidate
-   poisoning per message descriptor, `onNoMatch` default/opt-out, config rejections.
+   poisoning per message descriptor, `minMatches`/`maxMatches` evaluation, config rejections.
 2. **IT + docs** — `ProtobufDomainValidateIT` (produce-side pass/fail with `INVALID_RECORD` carrying locator +
    static message; hostile-interpolation payload asserted not to leak; unknown-enum-value record checked and
-   passed; `onNoMatch` both ways; unrelated member untouched); proxy-user-reference entry; developer-guide
+   passed; `minMatches: 1` rejects an absent position and `minMatches: 0` passes it; `maxMatches: 1` rejects a
+   duplicated position; unrelated member untouched); proxy-user-reference entry; developer-guide
    ordering note (conformance → domain → mask); final sweep. (The umbrella plan's task 5 owns the
    cross-format IT/docs/ADR items and plan deletion.)
 
@@ -112,8 +114,8 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
   or YAML-freeCEL uint literal) — exact, no truncation to `long` (asserted).
 - Open-enum position holding undeclared value `17` checks `value == 17` true and `value == 'SYMBOL'` compiles
   against the number branch without fabricating symbols (asserted).
-- Implicit-presence scalar at default: entry selects nothing; `onNoMatch: fail` (default) fails; with
-  `onNoMatch: pass` it passes and increments the metric (asserted both).
+- Implicit-presence scalar at default: entry selects nothing; `minMatches: 1` fails the record; `minMatches: 0`
+  passes it (asserted both).
 - Zero-candidate path (e.g. `$.nope`) poisons the artifact at first fetch; the same config under a different
   schema id behaves independently (asserted).
 - `$.created.seconds` (Timestamp) checks an int position correctly; `Any` position checks its declared
