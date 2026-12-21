@@ -1,6 +1,8 @@
 # Plan — Avro data masking (path selection for generic Avro trees)
 
-**Status:** proposed 2026-12-21.
+**Status:** proposed 2026-12-21. Amended by `2026-12-path-core.md` (2026-12-21): the grammar/locator/`Match`
+core is factored out into `manipulation-path-core` (owned and ADRed there); `manipulation-avro-path` is the
+Avro *binding* of it. The selector grammar table and locator rules live in the path-core plan, not here.
 
 **Goal.** A Proxy User masks selected parts of Confluent-framed Avro records in flight: the schema is
 loaded from the registry (the #31 machinery), the payload is deserialized into the Avro generic tree, and
@@ -22,17 +24,13 @@ each configured *mask* — a binding `{path, with}` — replaces the values the 
 
 ## Settled decisions (from the pre-plan thrash, 2026-12-21)
 
-- **Selection engine: our own grammar**, an RFC 9535-flavoured subset. Rejected with reasons: **CEL**
-  (ideal predicate layer, but no address-of/location model — it sits *behind* our tree walk, adds
-  ANTLR+protobuf+Guava+RE2/J, and removes none of the work; possible optional predicate backend later,
-  behind an internal interface); **Jayway JsonPath** (legacy non-9535 dialect, `GenericRecord` needs a
-  custom `JsonProvider` shim, emits Jayway-syntax paths not RFC 6901, known-vulnerability listings);
-  **JMESPath** (read-only, values not locations); **JSONata** (heavy, JsonNode-only, no locations);
-  **RFC 6901 alone** (locator format, too weak as selector — no wildcards); script engines (sandboxing).
-- **Two new modules.** `manipulation-avro-path` (grammar/evaluator/locator library; no registry deps —
-  reusable by `manipulation-format-avro-generic` for #38) and `manipulation-avro-mask` (the `AvroMask`
-  plugin; depends on `manipulation-schema-registry`, `manipulation-format-avro-generic`,
-  `manipulation-framing-confluent`, `manipulation-avro-path`).
+- **Selection engine: our own grammar**, an RFC 9535-flavoured subset — specified, with the rejected alternatives
+  (CEL, Jayway, JMESPath, JSONata, RFC 6901 alone, scripts), in `2026-12-path-core.md` and the ADRs filed from
+  it. CEL remains a possible optional predicate backend later, behind the internal predicate seam (demand-gated).
+- **Two new modules.** `manipulation-avro-path` (the Avro **binding**: schema-context walk over the compiled
+  schema; depends on `manipulation-path-core`; no registry deps — reusable by `manipulation-format-avro-generic`
+  for #38) and `manipulation-avro-mask` (the `AvroMask` plugin; depends on `manipulation-schema-registry`,
+  `manipulation-format-avro-generic`, `manipulation-framing-confluent`, `manipulation-avro-path`).
 - **Zero SPI changes.** New plugin, new library; payload-scope steps are composed with existing
   `ApplyTo`/`Chain`. Both modules unfrozen; `manipulation-avro-path` is internal (not SPI-policy covered).
 - **Masking is schema-preserving by construction** — replacements are coerced to the position's schema;
@@ -41,33 +39,12 @@ each configured *mask* — a binding `{path, with}` — replaces the values the 
 
 ## The locator (semi-constraint, kept)
 
-Every match reports an **RFC 6901 JSON Pointer** (`""` = root; `~0`/`~1` escaping for `~`/`/`; decimal
-indices). Record field → field name; map key → escaped key; array item → index; unions contribute no
-segment (Avro's tree carries no union wrapper). The library keeps locators **unbounded** — bounded only
-at the `ValidationProblem` boundary (256, with `…`) — so the future encryption header can carry full
-path locators. Deliberate properties and limits, to be documented in the module README: unambiguous only
-where map keys are unique along the path (Avro permits duplicate wire keys; reader last-wins); control
-characters in keys pass through raw — escaping is the sink's job. This is the same RFC 6901 shape the JSON
-artifacts use, reusable for #38. Selector segments and locator segments share one vocabulary, and the
-selector grammar is a superset of RFC 6901 — the "standard locator syntax for Avro" semi-constraint is
-satisfied exactly, and "selector ⊇ locator" keeps one parser for both directions.
-
-## Selector grammar (v1, RFC 9535 subset)
-
-| Token | Meaning |
-|---|---|
-| `$` | root; must be first |
-| `.name` | record field / map key (raw string; `..` handling below) |
-| `['name']` | same, bracket-quoted (single quotes; `\'` and `\\` escapes) |
-| `*` | wildcard wherever a selector is expected — all field values / map values / array items |
-| `..name`, `..*` | deep scan — apply the segment at every depth |
-| `[n]` | array index; non-negative; negative rejected at compile (JsonRemoveProperties precedent) |
-
-Whitespace insignificant. Compile errors throw at startup; the plugin wraps them in
-`PluginConfigurationException` naming the mask entry index. **Exclusions, documented:** filters,
-slices, `[a,b]` unions, scripts — v1 has no expression language at all, so termination is structural
-(tree walk, depth-capped at 1024 defensively) and there is nothing to ReDoS (no regex anywhere; #35 does
-not apply).
+Every match reports an **RFC 6901 JSON Pointer**. Locator semantics, escaping, bounds (unbounded inside the
+core; 256 at the `ValidationProblem` boundary) and the selector-⊇-locator property are specified in
+`2026-12-path-core.md`; this plan records only the Avro-specific decisions: Record field → field name; map key →
+escaped key; array item → index; unions contribute no segment (Avro's tree carries no union wrapper). Duplicate
+map keys along a locator path are an accepted, documented ambiguity (Avro permits duplicate wire keys; reader
+last-wins). This is the same RFC 6901 shape the JSON artifacts use, reusable for #38.
 
 ## Replacement values (`with`) — YAML literal, coerced per position schema
 
@@ -111,17 +88,18 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
 
 ## Architecture and decisions
 
-- **Layer split.** `manipulation-avro-path`: compiled `AvroPath` (thread-safe), schema-context tree walk
-  (record field schemas by name/index; array element via `getSchema().getElementType()`; map value schema
-  from the enclosing context — maps carry no schema themselves; union branch via
-  `GenericData.get().resolveUnion`; decimal via the schema's `LogicalType`). API:
-  `forEachMatch(root, schema, Match)` where `Match` exposes `locator()` (RFC 6901 `String`), `value()`,
-  `schema()` and `replace(Object)`; depth cap 1024. No Avro-container mutation helpers beyond
-  `Record.put`/`List.set`/`Map.put`/`EnumSymbol` construction — the walker never encodes.
+- **Layer split (grammar in core, walk here).** The grammar, compiler, locator and `Match` live in
+  `manipulation-path-core` (see `2026-12-path-core.md`); `manipulation-avro-path` adds the schema-context
+  tree walk (record field schemas by name/index; array element via `getSchema().getElementType()`; map value
+  schema from the enclosing context — maps carry no schema themselves; union branch via
+  `GenericData.get().resolveUnion`; decimal via the schema's `LogicalType`). The walk consumes the compiled
+  program from the core and delivers the core's `Match` (Avro-pinned: `position()` → `Schema`). API:
+  `forEachMatch(root, schema, Match)`; the core guard enforces the 1024 depth cap. No Avro-container mutation
+  helpers beyond `Record.put`/`List.set`/`Map.put`/`EnumSymbol` construction — the walker never encodes.
 - The **plugin never sees registry content** beyond the compiled artifact — same posture as #31.
 - **Dependency direction.** Plugin depends on the registry/framing modules (like `SchemaRegistryValidate`);
-  the path library depends on Avro only. `format-avro-generic` does **not** depend on either new module
-  yet (that is #38's PR).
+  the Avro binding depends on `manipulation-path-core` + Avro only. `format-avro-generic` does **not** depend
+  on either new module yet (that is #38's PR).
 - **Duplication accepted:** the encode path duplicates ~30 lines of what the codec plan wants; the codec
   plan absorbs the plugin onto a `PayloadCodec` later. Note in the module README.
 - New modules → READMEs per AGENTS.md; `docs` proxy-user-reference gains an `AvroMask` entry;
@@ -131,18 +109,20 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
 
 ## Task breakdown (one PR each)
 
-1. **`manipulation-avro-path`** — module + parent pom + README: grammar, compiler, schema-context walk,
-   RFC 6901 locator, `Match` API; unit tests: grammar (compile errors, escapes, deep scan, wildcard,
-   index bounds), locator shape/bounds, walk over records/arrays/maps/unions/enums/bytes/decimals,
-   1024-depth cap.
+1. **`manipulation-avro-path`** — module + parent pom + README (the Avro **binding**): schema-context walk
+   over records/arrays/maps/unions/enums/bytes/decimals, delivering the core's compiled program and `Match`
+   (`position()` → `Schema`); locator shape assertions (escaping is core's — tested there); 1024-depth cap
+   via the core guard. Grammar/compiler/locator unit tests live in `manipulation-path-core`
+   (`2026-12-path-core.md`).
 2. **`manipulation-avro-mask`** — module + pom + README: `AvroMask` plugin (config binding & startup
    validation, registry plumbing mirroring `SchemaRegistryValidate`, mask pass, coercion engine); unit
    tests: coercion matrix (int/long/float/double/bool/string/enum/decimal/bytes/fixed/null/union/
    subtree), overlap ordering, no-match identity, framing/registry/conformance failure mapping,
    `withBase64` exclusivity, config rejections.
 3. **IT + docs** — `AvroMaskIT` (masked record produces & consumes through the proxy; unrelated member
-   untouched); proxy-user-reference entry; developer-guide note (failure-message rule); ADR for the
-   path/locator decision; final sweep; delete this plan in the closing PR.
+   untouched); proxy-user-reference entry; developer-guide note (failure-message rule); the path/locator
+   ADRs are filed from `2026-12-path-core.md`, not from this plan's closing PR; final sweep; delete this
+   plan in the closing PR.
 
 ## Acceptance criteria
 

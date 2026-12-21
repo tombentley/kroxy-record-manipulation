@@ -1,7 +1,9 @@
 # Plan — Protobuf data masking (path selection for dynamic protobuf trees)
 
 **Status:** proposed 2026-12-21. Amends `2026-12-avro-masking.md` (module split: the grammar/locator core
-is hoisted into a shared module; that plan's `manipulation-avro-path` becomes a binding).
+is hoisted into a shared module; that plan's `manipulation-avro-path` becomes a binding). Amended by
+`2026-12-path-core.md` (2026-12-21): the shared core is specified and ADRed there —
+`manipulation-path-core` is a first-class module; this plan's `manipulation-protobuf-path` is a *binding* of it.
 
 **Goal.** A Proxy User masks selected parts of Confluent-framed Protobuf records in flight: the schema is a
 serialized `FileDescriptorSet` loaded from the registry (the #31 machinery), the payload is parsed into a
@@ -49,12 +51,13 @@ referenced files follow it).
   original field names; no wildcards, no repeated-index subscript — repeated allowed only as a terminal
   leaf — no map traversal in stock utilities; lowerCamel spelling in JSON; merge semantics for RPC
   updates): a useful idiom for paths-as-data, **not a selector** — reuse RFC 6901 instead.
-- **Shared core, new binding.** `manipulation-path-core` (new, internal): compiled grammar, deep-scan,
-  wildcard, RFC 6901 locator, the `Match` API (`locator()`, `value()`, `schema()`, `replace()`), the
-  1024 depth cap — no protobuf/Avro imports, no registry deps. `manipulation-avro-path` and
-  `manipulation-protobuf-path` are bindings: schema-context walk (Avro: `Schema`; Protobuf: `Descriptor`/
-  `FieldDescriptor`). The Avro plan's module split is amended accordingly; `manipulation-protobuf-mask`'s
-  dependency direction mirrors the Avro mask plugin. Hoist lands here (task 0), not as tech debt.
+- **Shared core, new binding.** `manipulation-path-core` — now specified in `2026-12-path-core.md`, which owns
+  the grammar, the compiler, deep-scan, wildcard, the RFC 6901 locator, the `Match` API and the 1024 depth cap
+  (no protobuf/Avro imports, no registry deps). `manipulation-avro-path` and `manipulation-protobuf-path` are
+  bindings: schema-context walk (Avro: `Schema`; Protobuf: `Descriptor`/`FieldDescriptor`), delivering the
+  core's compiled program and `Match` (Protobuf-pinned: `position()` → `FieldDescriptor`). The Avro plan's
+  module split is amended accordingly; `manipulation-protobuf-mask`'s dependency direction mirrors the Avro
+  mask plugin. The binding lands after (or with) the core.
 - **A format module, not plugin internals.** `manipulation-format-protobuf` implements `SchemaCompiler`
   (raw type `"PROTOBUF"`, `treeType() = TreeType.ProtobufDynamic.INSTANCE` — the schema model already
   anticipates this) producing `ProtobufSchemaParser`, a `PayloadParser<T>`: pass (a) allocation-free
@@ -73,9 +76,9 @@ referenced files follow it).
 - **Confluent framing gets a protobuf variant** in `manipulation-framing-confluent` (below); the existing
   `ConfluentFraming` (magic + id + payload) is unchanged — JSON and Avro keep it.
 - **Zero SPI changes.** New modules unfrozen; internal; READMEs per AGENTS.md from first commit.
-- New modules: `manipulation-path-core`, `manipulation-format-protobuf`, `manipulation-protobuf-path`,
-  `manipulation-protobuf-mask`. `manipulation-framing-confluent` and the Avro modules are amended, not
-  replaced.
+- New modules: `manipulation-protobuf-path`, `manipulation-format-protobuf`,
+  `manipulation-protobuf-mask` (the core is `2026-12-path-core.md`'s deliverable).
+  `manipulation-framing-confluent` and the Avro modules are amended, not replaced.
 
 ## Framing (the one structural delta vs the Avro plan)
 
@@ -136,31 +139,33 @@ repeated fields and every map entry. Consequences, all documented in the module 
 
 ## The locator (semi-constraint, kept)
 
-RFC 6901 JSON Pointer, same as Avro/JSON: `""` = root; `~0`/`~1` escaping for `~`/`/`; decimal indices.
-Field → field name (field names match `[a-z][a-z0-9_]*`, so escaping is needed only for string map keys);
-map key → escaped key (integer keys as canonical decimal, `bool` as `true`/`false`, parsed position-typed
-by the walker); repeated item → index; oneof contributes no segment. Segments are **discriminated by the
-schema position, not by the token**: `[n]` under a repeated field is an index; `['k']` under a map with
-string keys is a key; bare `[123]`/`[true]` under an integer/bool-keyed map is a key; bare `[123]` under a
-repeated field is an index. Under a map with integer keys, `['123']` is also an integer key (the quotes
-carry no type) — one rule: subscripts are parsed against the position's key/index type, always.
+RFC 6901 JSON Pointer — grammar, escaping, bounds (unbounded; `ValidationProblem` boundary truncation the
+only bound) and the superset-of-RFC 6901 property are specified in `2026-12-path-core.md`. This plan records
+only the protobuf-specific rules: Field → field name (field names match `[a-z][a-z0-9_]*`, so escaping is
+needed only for string map keys); map key → escaped key (integer keys as canonical decimal, `bool` as
+`true`/`false`, parsed position-typed by the walker); repeated item → index; oneof contributes no segment.
+Segments are **discriminated by the schema position, not by the token**: `[n]` under a repeated field is an
+index; `['k']` under a map with string keys is a key; bare `[123]`/`[true]` under an integer/bool-keyed map is
+a key; bare `[123]` under a repeated field is an index. Under a map with integer keys, `['123']` is also an
+integer key (the quotes carry no type) — one rule: subscripts are parsed against the position's key/index
+type, always.
 
 Unambiguous only where map keys are unique along the path (duplicates match **all** such entries;
 protovalidate-style key discrimination is documented, not enforced). A `#<number>` segment syntax for
-field-number paths is **reserved and rejected at compile time in v1** — it is the documented escape hatch
-if name-based masks prove too fragile under renames (renames are wire-compatible in protobuf but break
-name-based masks silently; numbers are protobuf's stable identity; protovalidate pairs both).
+field-number paths is **reserved and rejected at compile time in this version** — it is the documented escape
+hatch if name-based masks prove too fragile under renames (renames are wire-compatible in protobuf but break
+name-based masks silently; numbers are protobuf's stable identity; protovalidate pairs both). The `#` reservation
+and any future `#<number>` adoption is a family-wide decision for `manipulation-path-core`'s grammar, not this
+binding's (see that plan's Open questions).
 
-Locators are kept unbounded; `ValidationProblem` boundary truncation stays the only bound. The selector
-grammar is a superset of RFC 6901 — one parser for both directions, as in the Avro plan.
+## Selector grammar (v1 — the core's table, unchanged)
 
-## Selector grammar (v1, RFC 9535 subset — identical table)
-
-`$` root · `.name` field/map-key · `['name']` bracket-quoted · `*` wildcard · `..name` / `..*` deep scan ·
-`[n]` non-negative index (reject negative at compile). Whitespace insignificant; compile errors throw at
-startup, wrapped in `PluginConfigurationException` naming the mask entry index. Exclusions documented:
-filters, slices, `[a,b]`, scripts, `#number` segments — v1 has no expression language; termination is
-structural (tree walk, depth-capped at 1024 defensively; the wire parser caps nesting at 100).
+The grammar is the one specified in `2026-12-path-core.md` (RFC 9535 subset: `$`, `.name`, `['name']`, `*`,
+`..name`, `..*`, `[n]`; whitespace insignificant; compile errors throw at startup, wrapped in
+`PluginConfigurationException` naming the mask entry index). This binding adds one stricter rule: subscripts
+are parsed against the position's key/index type (typed subscripts, above). Exclusions documented: filters,
+slices, `[a,b]`, scripts, `#number` segments — v1 has no expression language; termination is structural
+(tree walk, depth-capped at 1024 defensively; the wire parser caps nesting at 100).
 
 ## Replacement values (`with`) — YAML literal, coerced per position
 
@@ -218,15 +223,16 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
 
 ## Architecture and decisions
 
-- **Layer split.** `manipulation-path-core`: format-agnostic compiled path (no Avro/protobuf imports);
-  `manipulation-protobuf-path`: `Descriptor`-bound walk (field schemas by
+- **Layer split.** The grammar, compiler, locator, `Match` and the depth cap live in
+  `manipulation-path-core` (`2026-12-path-core.md`); `manipulation-protobuf-path`: `Descriptor`-bound walk
+  (field schemas by
   `FieldDescriptor`; repeated via `getRepeatedField`/`setRepeatedField` element-wise; maps as
   `List<MapEntry>` via the entry descriptor, rebuilt entry-by-entry; oneof via `getContainingOneof()` +
   presence; bytes via `ByteString`; unknown fields carried, never addressed). API:
-  `forEachMatch(root, descriptor, Match)` where `Match` exposes `locator()` (RFC 6901), `value()`,
-  `schema()` (the `FieldDescriptor`), `replace(Object)`, and — from day one — an internal predicate seam
-  (`boolean predicate(Message)` consulted before `replace`, never public API, never null in v1; the CEL
-  follow-up binds it). Depth cap 1024 (the wire parser caps at 100 first).
+  `forEachMatch(root, descriptor, Match)` where the core's `Match` exposes `locator()` (RFC 6901), `value()`,
+  `position()` (binding-pinned: the `FieldDescriptor`), `replace(Object)`, and — from day one — the core's
+  internal predicate seam (`PositionPredicate`, consulted before `replace`, never public API, never null in
+  v1; the CEL follow-up binds it). Depth cap 1024 via the core guard (the wire parser caps at 100 first).
 - The **plugin never sees registry content** beyond the compiled artifact — same posture as #31.
 - **Dependency direction.** Plugin → registry/framing/format modules (like `SchemaRegistryValidate`);
   format → schema-model/spi only; protobuf-path → path-core + protobuf-java only; path-core → nothing.
@@ -266,10 +272,9 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
 
 ## Task breakdown (one PR each)
 
-0. **Hoist `manipulation-path-core`** — grammar/compiler/RFC 6901 locator/`Match` + depth cap extracted from
-   the Avro plan's `manipulation-avro-path`; Avro path module reduced to a binding with no behaviour change;
-   Avro plan text amended to match. Unit tests move with the code; new property test: superset-of-RFC 6901
-   round-trip.
+0. **~~Hoist `manipulation-path-core`~~ → moved to `2026-12-path-core.md`** (module, grammar, locator,
+   `Match`, depth cap, ADRs for the path/locator decision). Not repeated here; this plan's task 2 rebases
+   onto it.
 1. **`manipulation-format-protobuf`** — module + pom + README: `ProtobufCompiler` (raw type `PROTOBUF`,
    `ProtobufDynamic`; FDSet → `DescriptorPool` topo-build; `protobuf.maxDeclaredItems` pre-flight walk on by
    default; static failure messages) and `ProtobufSchemaParser` artifact; unit tests: declared-items bomb,
@@ -291,8 +296,9 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
    mapping, `withBase64` exclusivity, config rejections.
 5. **IT + docs** — `ProtobufMaskIT` (masked record produces & consumes through the proxy; unrelated member
    untouched; unknown-field bytes preserved end-to-end); proxy-user-reference entry; developer-guide
-   failure-message note; ADR for the path/locator decision (path-core hoist, protobuf binding, CEL deferral);
-   final sweep; delete this plan in the closing PR.
+   failure-message note; the path/locator ADRs are filed from `2026-12-path-core.md`, not from this plan's
+   closing PR — this plan's closing PR files only the protobuf-binding/CEL-deferral ADR; final sweep; delete
+   this plan in the closing PR.
 
 ## Acceptance criteria
 

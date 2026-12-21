@@ -2,7 +2,8 @@
 
 **Status:** proposed 2026-12-21. Depends on `2026-12-payload-header-editing.md` (the `appendHeader` /
 `removeLastHeader` SPI); requires the Avro/Protobuf masking plans to land first (the mask passes, path
-library, registry machinery).
+library, registry machinery). The path selection core is specified in `2026-12-path-core.md` (factored out
+2026-12-21); references to `manipulation-path-core` below point there.
 
 **Goal.** A Proxy User performs **schema-preserving field-level encryption** of selected Confluent-framed
 Avro/Protobuf record fields: every value a configured selector selects is (a) replaced in the tree with the
