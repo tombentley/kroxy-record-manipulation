@@ -2,7 +2,8 @@
 
 Status: Accepted
 Date: 2026-12-18
-Origin: `dev/plans/2026-12-skip-on-failure.md` (owner sign-off granted 2026-12-18, both gates);
+Origin: `dev/plans/2026-12-skip-on-failure.md` (deleted; see git history; owner sign-off
+2026-12-18, both gates);
 steps landed as `8798c53` (contract), `f6dfc71` (absorption reporting, #6), `d8c2b34` (renames),
 `bb3613b` (manipulation-as-block, #25); release notes for 0.1.0 (#12); issues #6, #25, #28, #29
 

@@ -2,7 +2,8 @@
 
 Status: Accepted
 Date: 2026-12-21 (decided 2026-12-17)
-Origin: `dev/plans/2026-12-payload-member-presence.md` (steps 1–3 landed as `634248a`, `7136f0f`,
+Origin: `dev/plans/2026-12-payload-member-presence.md` (deleted; see git history; steps 1–3
+landed as `634248a`, `7136f0f`,
 `95da466`); step 3 executed against the two-channel contract of ADR 0020; the payload-scope
 validation model (ADR 0023) is built on this; release notes for 0.1.0 (#12)
 

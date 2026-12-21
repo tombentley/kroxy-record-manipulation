@@ -11,7 +11,7 @@ set -euo pipefail
 #
 # The record-axis input view was renamed StageInput -> StepInput and the record-axis
 # initialisation context was renamed TransformInitializationContext -> RecordInitializationContext
-# (see dev/plans/2026-12-skip-on-failure.md). This is a mechanical gate, not a substitute for
+# (see dev/adrs/0020-skip-on-failure.md). This is a mechanical gate, not a substitute for
 # review: it fails the build if a retired token reappears anywhere tracked.
 #
 # dev/adrs and dev/plans are append-only records of past decisions and work; the retired names
@@ -22,7 +22,7 @@ set -euo pipefail
 if git grep -n -i -E 'stageinput|transforminitializationcontext' -- ':!dev/adrs' ':!dev/plans' ':!etc/check-renamed-tokens.sh'; then
     cat >&2 <<'EOF'
 error: retired SPI name(s) found (see matches above).
-The names are StepInput and RecordInitializationContext (dev/plans/2026-12-skip-on-failure.md).
+The names are StepInput and RecordInitializationContext (dev/adrs/0020-skip-on-failure.md).
 dev/adrs and dev/plans are excluded (append-only history); everywhere else must use the new names.
 EOF
     exit 1
