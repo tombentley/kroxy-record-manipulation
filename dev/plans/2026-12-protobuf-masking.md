@@ -4,6 +4,7 @@
 is hoisted into a shared module; that plan's `manipulation-avro-path` becomes a binding). Amended by
 `2026-12-path-core.md` (2026-12-21): the shared core is specified and ADRed there —
 `manipulation-path-core` is a first-class module; this plan's `manipulation-protobuf-path` is a *binding* of it.
+Amended 2026-12-21 (owner ruling): zero-candidate artifact poisoning adopted family-wide (see Settled decisions).
 
 **Goal.** A Proxy User masks selected parts of Confluent-framed Protobuf records in flight: the schema is a
 serialized `FileDescriptorSet` loaded from the registry (the #31 machinery), the payload is parsed into a
@@ -40,7 +41,20 @@ referenced files follow it).
 - No Apicurio/Glue framing beyond Confluent ccompat; no `use.latest.version` reader-schema migration mode
   (we mask the writer's message, before Confluent's migration rules ever see it).
 
-## Settled decisions (carried from the pre-plan analysis, 2026-12-21)
+## Settled decisions (carried from the pre-plan analysis, 2026-12-21; amended by owner ruling 2026-12-21)
+
+- **Zero candidates anywhere in the schema ⇒ the artifact is poisoned (owner ruling, 2026-12-21; adopted family-wide).**
+  At the same boundary where the registry artifact is compiled and poison-cached (per `(schemaId, flavor)`), every
+  configured selector is enumerated against the compiled descriptor graph — decidable for Tier-0 selectors: oneof
+  and map fields are explicit finite disjunctions, the descriptor graph is finite even under recursion
+  (visited-set walk), and candidates are **over-approximated, never under** (a truly-dead selector poisons; a
+  possibly-dead one we fail to flag — benign direction; we never drop a syntactically present branch). **Zero
+  candidates ⇒ the artifact is poisoned permanently** — first record fails permanently naming the entry and the
+  schema id; every later record under that id fails identically; with a pinned schema, the check runs at startup.
+  Record-level absence of an optional selected position is normal and passes (poisoning only fires when *no*
+  record under this schema could ever match). Per-record no-match semantics unchanged (masking of absent data is
+  a no-op); failure messages name entry + schema id, never values. The masking silent-no-match hazard (renamed
+  or restructured field ⇒ mask silently stops) is closed by this, not by a second addressing dialect.
 
 - **Selection engine: our own grammar**, the same RFC 9535-flavoured subset the Avro plan settles on.
   Rejected with reasons (shared with Avro): **Jayway/JMESPath/JSONata** (wrong tree, values-not-locations,
@@ -285,7 +299,9 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
 2. **`manipulation-protobuf-path`** — module + pom + README: present-positions walk (message/repeated/map
    with int/bool/string/uint64 keys, duplicate map keys both matched, oneof, enum incl. unknown values,
    bytes, unknown fields preserved-but-unaddressable, WKT fields mechanical), typed subscripts, depth cap;
-   unit tests mirror every case in the verified-semantics list.
+   the binding gains a **schema-enumeration mode** (a walk of the descriptor graph, not the datum, for the
+   artifact-build zero-candidate check; poison handling shared with the registry compile cache); unit tests
+   mirror every case in the verified-semantics list, plus artifact poisoning on a zero-candidate selector.
 3. **`manipulation-framing-confluent` — `ProtobufFraming`** — `ProtobufFrame { id, messageIndexes (verbatim
    bytes), payload }`; read/write the index preamble; resolution of indexes → nested-message `Descriptor`
    path (verify semantics against Confluent's `toMessageName` before freezing); tests incl. malformed
@@ -318,6 +334,9 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
   fails permanently.
 - `[-1]`, `[1.5]`, `#42`, unknown `path`, both `with` and `withBase64`, empty `masks`, uncompilable path →
   startup failure naming the entry; `with: null` on proto2 `required` fails at mask time, naming path + type.
+- A mask path absent anywhere in the schema poisons the artifact (first record permanent failure naming
+  entry + schema id; later records under the same id fail identically; a different artifact is unaffected;
+  a record lacking only an optional selected position passes).
 - An unknown enum value present on the wire round-trips through a mask that does not touch it;
   `with: 7` replaces it by number; `with: "UNKNOWN_ENUM_VALUE_Color_7"` is rejected.
 - IT proves end-to-end masking on produce; failure modes (unframed, bad id, non-conformant) map as for
@@ -331,9 +350,9 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
 - **Field-number segments** (`#42`) — ruled 2026-12-21: names only for this version of the family; `#n` stays
   reserved and compile-rejected (see `2026-12-path-core.md`, Open questions, for the ruling and the recorded
   `name#42` assertion follow-up for tombstone-recreate, to be adopted only on proven need). Protobuf renames
-  are wire-compatible and break name-based selectors — the masking silent-no-match hazard would be handled by
-  the proposed family-wide artifact-build zero-candidate poisoning (domain-validation plan, Decision 6; applying
-  it to masking is pending owner ruling), not by a second addressing dialect. The remaining silent gap
+  are wire-compatible and break name-based selectors — the masking silent-no-match hazard is closed by the
+  family-wide artifact-build zero-candidate poisoning adopted 2026-12-21 (see Settled decisions), not by a
+  second addressing dialect. The remaining silent gap
   (selector name matches a *different*, recycled field) is the documented `name#42` follow-up.
 - **`#number` vs protovalidate-style structured `FieldPath` as the cross-boundary locator** (the future
   encryption header) — RFC 6901 names suffice in-config; a structured form is the safer carrier there;

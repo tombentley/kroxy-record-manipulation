@@ -261,6 +261,12 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 9. (From ruling 2, to note for the docs): `SchemaConformanceException` and `ValidationException` are distinct
    failure classes with distinct causes; metrics and docs must not collapse them into one "validation failed"
    label.
+10. **Zero-candidate artifact poisoning is family-wide.** ✓ Ruled 2026-12-21: the masking plugins
+    (`AvroMask`/`ProtobufMask`) and `FieldEncrypt` adopt the same Decision 6 mechanism (selector enumeration
+    at artifact-build; zero candidates ⇒ poisoned artifact; permanent failure naming entry + schema id;
+    startup check when the schema is pinned). Record-level absence of an optional position passes — poisoning
+    only fires when *no* record under the schema could ever match. The JSON format keeps the degraded form
+    (best-effort property-name warning; no poisoning) for the reasons in the JSON plan.
 
 ## Task breakdown (one PR each)
 

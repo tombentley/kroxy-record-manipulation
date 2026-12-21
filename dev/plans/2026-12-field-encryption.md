@@ -3,7 +3,8 @@
 **Status:** proposed 2026-12-21. Depends on `2026-12-payload-header-editing.md` (the `appendHeader` /
 `removeLastHeader` SPI); requires the Avro/Protobuf masking plans to land first (the mask passes, path
 library, registry machinery). The path selection core is specified in `2026-12-path-core.md` (factored out
-2026-12-21); references to `manipulation-path-core` below point there.
+2026-12-21); references to `manipulation-path-core` below point there. Amended 2026-12-21 (owner ruling):
+zero-candidate artifact poisoning adopted family-wide — this is where it matters most, see Decision 17.
 
 **Goal.** A Proxy User performs **schema-preserving field-level encryption** of selected Confluent-framed
 Avro/Protobuf record fields: every value a configured selector selects is (a) replaced in the tree with the
@@ -130,6 +131,20 @@ partial outcome.
 16. **One record, one envelope, one header occurrence in v1.** Multiple occurrences are rejected at unmask.
     A `member` byte inside the AEAD reserves key-member targeting; two `ApplyTo` blocks (key and value) would
     each need one — deferred, deliberately.
+17. **Zero candidates anywhere in the schema ⇒ the artifact is poisoned (owner ruling, 2026-12-21; adopted
+    family-wide).** The no-match path (a selector silently matching nothing ⇒ reference-identical plaintext flows)
+    must never hide a dead selector — a typo'd path or a producer-side rename would otherwise flow secrets
+    transparently while looking healthy. At the same boundary where the registry artifact is compiled and
+    poison-cached (per `(schemaId, flavor)`), every configured selector is enumerated against the compiled
+    schema (union/oneof explicit branch disjunctions; finite type graph; candidates over-approximated, never
+    under — a truly-dead selector poisons, a possibly-dead one we fail to flag, benign direction).
+    **Zero candidates ⇒ the artifact is poisoned permanently** — first record fails permanently naming the
+    entry and the schema id; every later record under that id fails identically; with a pinned schema, the
+    check runs at startup. Record-level absence of an optional selected position is normal and passes;
+    poisoning only fires when *no* record under this schema could ever match. Failure messages name entry +
+    schema id, never values. This is the same mechanism as the masking plans' and the domain-validation plan's
+    (Decision 6 there); it is the last line keeping "encrypts a field that no longer exists" from being a
+    silent data path.
 
 ## Plugin behaviour
 
@@ -216,8 +231,11 @@ Position values are carried as their *wire-encoded subtree bytes*, never a canon
    Avro and Protobuf value codecs; DEK cache + counter IV wiring; in-repo `KmsServiceFactory` service plugin
    (or record-encryption dependency — resolve here); module + README (threat model) + fuzz/unit tests.
 2. **`FieldEncrypt`** — plugin (`service`/`kekAlias`/`keyId` wiring, capture handler, envelope build,
-   failure mapping, `onAlreadyEncrypted`, limits); unit tests: coercion interplay, overlap dedupe
-   (first-capture-wins), limits, idempotence, null/empty, frame/registry failure mapping; IT scaffold with
+   failure mapping, `onAlreadyEncrypted`, limits); the binding gains a schema-enumeration mode (for the
+   artifact-build zero-candidate check; poison handling shared with the registry compile cache); unit tests:
+   coercion interplay, overlap dedupe
+   (first-capture-wins), limits, idempotence, null/empty, artifact poisoning on a zero-candidate selector,
+   frame/registry failure mapping; IT scaffold with
    the in-memory KMS.
 3. **`FieldDecrypt`** — plugin (strict verification order, bottom-up apply with position type checks,
    `removeLastHeader` strip on `Value` only, `allowedSchemaIds`, `onAbsentHeader`); unit tests: tag tamper,
@@ -236,7 +254,9 @@ Position values are carried as their *wire-encoded subtree bytes*, never a canon
   schema-valid both ways; framing schema id and message-index preamble unchanged.
 - Fields selected by two overlapping selectors are sealed once (first-capture-wins), appear once in the
   envelope; mask replacement is last-write-wins; no position is double-sealed.
-- No match ⇒ member reference-identical and **no header added** (asserted).
+- No match ⇒ member reference-identical and **no header added** (asserted); a mask path absent anywhere in
+  the schema poisons the artifact (first record permanent failure naming entry + schema id; a record lacking
+  only an optional selected position passes).
 - Envelope parse rejects: wrong version, unknown cipher id, bad tag, digest mismatch, trailing garbage,
   duplicate locators, count/bounds overflow, multiple occurrences (v1) — all permanent failures; record
   never forwarded.

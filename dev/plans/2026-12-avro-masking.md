@@ -3,6 +3,7 @@
 **Status:** proposed 2026-12-21. Amended by `2026-12-path-core.md` (2026-12-21): the grammar/locator/`Match`
 core is factored out into `manipulation-path-core` (owned and ADRed there); `manipulation-avro-path` is the
 Avro *binding* of it. The selector grammar table and locator rules live in the path-core plan, not here.
+Amended 2026-12-21 (owner ruling): zero-candidate artifact poisoning adopted family-wide (see below).
 
 **Goal.** A Proxy User masks selected parts of Confluent-framed Avro records in flight: the schema is
 loaded from the registry (the #31 machinery), the payload is deserialized into the Avro generic tree, and
@@ -33,6 +34,19 @@ each configured *mask* — a binding `{path, with}` — replaces the values the 
   `manipulation-format-avro-generic`, `manipulation-framing-confluent`, `manipulation-avro-path`).
 - **Zero SPI changes.** New plugin, new library; payload-scope steps are composed with existing
   `ApplyTo`/`Chain`. Both modules unfrozen; `manipulation-avro-path` is internal (not SPI-policy covered).
+- **Zero candidates anywhere in the schema ⇒ the artifact is poisoned (owner ruling, 2026-12-21; adopted family-wide).** The
+  no-match⇒reference-identical property must never hide a dead selector (typo'd path, field renamed or
+  restructured by the producer) with PII flowing through. At the same boundary where the registry artifact is
+  compiled and poison-cached (per `(schemaId, flavor)`), every configured selector is enumerated against the
+  compiled schema — decidable for Tier-0 selectors: unions are explicit branch disjunctions, the type graph
+  is finite even under recursion (visited-set walk), candidates are **over-approximated, never under** (a
+  truly-dead selector poisons; a possibly-dead one we fail to flag — benign direction; we never drop a
+  syntactically present branch). **Zero candidates ⇒ the artifact is poisoned permanently** — first record
+  fails permanently naming the entry and the schema id; every later record under that id fails identically;
+  with a pinned schema, the check runs at startup. Record-level absence of an optional selected position is
+  normal and passes (the position exists in the schema — poisoning only fires when *no* record under this
+  schema could ever match). Per-record no-match semantics are unchanged (masking of absent data is a no-op);
+  this is a schema-level config-bug gate. Failure messages name entry + schema id, never values.
 - **Masking is schema-preserving by construction** — replacements are coerced to the position's schema;
   the same schema re-encodes the tree. That is also why the "encryption-in-a-header" future works: the
   locator tells the decryption path where each ciphertext goes back.
@@ -115,9 +129,13 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
    via the core guard. Grammar/compiler/locator unit tests live in `manipulation-path-core`
    (`2026-12-path-core.md`).
 2. **`manipulation-avro-mask`** — module + pom + README: `AvroMask` plugin (config binding & startup
-   validation, registry plumbing mirroring `SchemaRegistryValidate`, mask pass, coercion engine); unit
+   validation, registry plumbing mirroring `SchemaRegistryValidate`, mask pass, coercion engine); the binding
+   gains a **schema-enumeration mode** (a walk of the type graph, not the datum, for the artifact-build
+   zero-candidate check; poison handling shared with the registry compile cache); unit
    tests: coercion matrix (int/long/float/double/bool/string/enum/decimal/bytes/fixed/null/union/
-   subtree), overlap ordering, no-match identity, framing/registry/conformance failure mapping,
+   subtree), overlap ordering, no-match identity, artifact poisoning on zero-candidate selector (a path absent
+   from the schema fails the first record permanently naming entry + schema id; a record lacking only an
+   optional selected position passes), framing/registry/conformance failure mapping,
    `withBase64` exclusivity, config rejections.
 3. **IT + docs** — `AvroMaskIT` (masked record produces & consumes through the proxy; unrelated member
    untouched); proxy-user-reference entry; developer-guide note (failure-message rule); the path/locator
@@ -133,7 +151,9 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
 - Masked records are schema-valid (round-trip through the registry-compiled artifact); a mask whose
   `with` cannot coerce to the position type fails the member permanently naming path + expected type.
 - `[-1]`, unknown `path`, both `with` and `withBase64`, empty `masks`, uncompilable path → startup
-  failure naming the entry.
+  failure naming the entry; a mask path absent anywhere in the schema poisons the artifact (first record
+  permanent failure naming entry + schema id; later records under the same id fail identically; a different
+  artifact is unaffected; a record lacking only an optional selected position passes).
 - IT proves end-to-end masking on produce; failure modes (unframed, bad id, non-conformant) map as for
   `SchemaRegistryValidate`.
 
