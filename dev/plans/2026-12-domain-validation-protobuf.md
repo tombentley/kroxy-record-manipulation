@@ -24,8 +24,9 @@ backend, no JSON). Protobuf-specific:
   sugar (e.g. `"1h30m"`) is not coerced.
 - No `where:` selection in v1; the present-positions model is exactly the masking plan's (implicit-presence
   scalars absent on the wire are not checked; explicit `optional` at default **is** checked — it is on the wire).
-- No field-number path segments (`#42` reserved/rejected, per path-core); name renames break name-based entries
-  silently — documented, and the strongest argument for the family-wide `#42` ADR candidate (owner decision).
+- No field-number path segments (`#42` reserved/rejected, per path-core) — ruled 2026-12-21: names only for
+  this version of the family; name renames break name-based entries but are caught loudly at artifact-build
+  (zero candidates poisons the artifact) or per record under `minMatches: 1`; documented, not silent.
 
 ## Settled decisions (Protobuf-specific; the umbrella plan carries the shared ones)
 
@@ -123,8 +124,12 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
 
 ## Open questions
 
-- `#42` field-number segments — reserved/rejected; the rename-fragility of name-based entries is the strongest
-  reason to revisit; family-wide ADR, owner decision (umbrella Owner sign-off point 6).
+- `#42` field-number segments — ruled 2026-12-21: names only; the recorded follow-up is `name#42`
+  (assertion modifier, protobuf-only, statically enforced at artifact-build, adopted only on proven need) and
+  its multi-number form for tombstone-recreate fleets; see `2026-12-path-core.md`, Open questions. Family-wide
+  ADR at adoption time, per the protobuf plan.
+- The remaining silent gap name-based selection cannot close: a selector matching a same-named field with a
+  different number after tombstone-recreate — above is the answer when it's ever needed.
 - Custom CEL function for duplicate-key multiplicity (`map_values_all(m)`?) — demand-gated.
 - Editions `EXPLICIT` presence — behaviour identical to explicit `optional` by construction; editions vectors
   added to both Avro and Protobuf matrices when the editions work lands.

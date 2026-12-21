@@ -245,11 +245,13 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
   the two grammars stay supersets of RFC 6901's data model.
 - **protovalidate precedent** (`buf.validate`): production-proven pairing of CEL predicates with a structured
   `FieldPath` (`field_number` + `field_name` + `field_type` + typed `subscript`: `index|bool_key|int_key|
-  uint_key|string_key`). Two lessons adopted: field *numbers* (not names) are protobuf's stable identity
-  (names are wire-legacy; renames break name-based masks silently — documented; `#number` segments reserved);
+  uint_key|string_key`). Two lessons adopted: field *numbers* are protobuf's stable identity
+  (renames break name-based paths — the family renames-are-handled-by-artifact-build-poisoning rule plus
+  `names-only` was ruled 2026-12-21; `#number` segments reserved, not adopted);
   and typed map subscripts (adopted in locator parsing, in locator-compatible RFC 6901 form). Their split —
   paths computed structurally during validation, consumed by reporting — is exactly our selector-vs-locator
-  split.
+  split. (The number+name pairing itself is not adopted: our paths are external to the schema, not rules
+  attached to it.)
 - **CEL, re-examined (the one open Avro rejection that flips).** The Avro rejection had four legs: (1) no
   address-of/location model — **unchanged, decisive**: CEL yields values, never slots; (2) adds protobuf,
   Guava — **flips**: protobuf-java is mandatory here, Guava ships with the registry client; the genuinely new
@@ -326,9 +328,13 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
 - **CEL `where:` predicate** — demand-gated; internal `Match` seam exists from task 2; if approved, CEL is
   the candidate on this format (native proto typing, descriptor-checked compilation, presence-correct,
   guaranteed termination); RE2/J only if `matches()` is enabled; never the selector.
-- **Field-number segments** (`#42`) — reserved in grammar, rejected at compile in v1; revisit if name-based
-  masks break under field renames in practice (the rename is wire-compatible; the mask break is silent —
-  the strongest argument, shared by protovalidate's number+name pairing).
+- **Field-number segments** (`#42`) — ruled 2026-12-21: names only for this version of the family; `#n` stays
+  reserved and compile-rejected (see `2026-12-path-core.md`, Open questions, for the ruling and the recorded
+  `name#42` assertion follow-up for tombstone-recreate, to be adopted only on proven need). Protobuf renames
+  are wire-compatible and break name-based selectors — the masking silent-no-match hazard would be handled by
+  the proposed family-wide artifact-build zero-candidate poisoning (domain-validation plan, Decision 6; applying
+  it to masking is pending owner ruling), not by a second addressing dialect. The remaining silent gap
+  (selector name matches a *different*, recycled field) is the documented `name#42` follow-up.
 - **`#number` vs protovalidate-style structured `FieldPath` as the cross-boundary locator** (the future
   encryption header) — RFC 6901 names suffice in-config; a structured form is the safer carrier there;
   decide when the header exists.

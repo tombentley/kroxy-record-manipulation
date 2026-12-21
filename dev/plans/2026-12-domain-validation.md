@@ -251,8 +251,10 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 4. CEL admission — ✓ settled via the option-A ruling (CEL in `manipulation-validation-check` only).
 5. **Build order — validation before masking.** ✓ Ruled: `manipulation-path-core` → Avro binding → validation
    (before the masking plugins consume the binding).
-6. `#42` field-number segments — not ruled; family-wide ADR candidate (with the protobuf plan); reserved in the
-   grammar regardless.
+6. `#42` field-number segments — ✓ Ruled 2026-12-21: **names only** for this version of the family; `#n` stays
+   reserved and compile-rejected. The recorded follow-up is `name#42` (assertion on a name segment;
+   multi-number form for tombstone-recreate fleets), adopted only on proven need; see
+   `2026-12-path-core.md`, Open questions.
 7. **CEL function packs demand-gated.** ✓ Ruled.
 8. **JSON is scheduled, for uniformity** (not demand-gated). ✓ Ruled; the JSON plan carries the full binding +
    plugin design.

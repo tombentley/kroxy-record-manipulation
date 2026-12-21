@@ -66,8 +66,10 @@ field-level encryption, domain validation) and one follow-up (#38) already depen
    predicate. Masking, encryption and validation all inherit the seam for free; none of them implements a
    predicate in v1.
 7. **`#number` segments are reserved and rejected at compile time in this version.** Protobuf's stable field
-   identity is the field number; reserving the syntax keeps the door open (see Open questions — the family
-   decides `#42` once, in an ADR, not per plugin).
+   identity is the field number; the reservation keeps every `#`-spelling unambiguous and un-claimable today,
+   and leaves the door open for a single, family-wide decision *if ever demanded* — see Open questions
+   (ruling 2026-12-21: names only for v1; `name#42` assertion recorded as the named follow-up, to be adopted
+   only on proven need).
 8. **Compile errors throw at startup; plugins wrap them** in `PluginConfigurationException` naming the entry
    index. The compiler never reads files, never touches the network, and never allocates per call beyond the
    compiled program (thread-safe, shared).
@@ -147,7 +149,8 @@ core-provided constant/guard.
    depth cap via the core guard). Notes reuse by #38, field-encryption and domain validation as the consumers
    that justify the split.
 
-Not filed here: the `#42` field-number decision (family-wide — see Open questions) and protobuf typed subscripts
+Not filed here: the field-number follow-up (declined for this version of the family — see Open questions,
+2026-12-21 ruling) and protobuf typed subscripts
 (protobuf plan's binding decision, not a core decision).
 
 ## Task breakdown (one PR each)
@@ -178,8 +181,28 @@ Not filed here: the `#42` field-number decision (family-wide — see Open questi
 
 ## Open questions (deliberately deferred, not silently decided)
 
-- **`#42` field-number segments** — a family-wide ADR candidate (protobuf rename is wire-safe but breaks
-  name-based config silently). Reserved in the grammar now; decided once, with the protobuf plan, not here.
+- **Field-number segments — ruled 2026-12-21: names only for this version of the family.** Bare `#42` as an
+  addressing mode is rejected for now: it reads as archaeology, matches field 42 in *every* message under `..`
+  (almost never intended), is protobuf-only, and fails invisibly under number-repurposing — while name-based
+  selectors are caught loudly at artifact-build time (zero candidates poisons the artifact; see the domain
+  validation plan, Decision 6) or by `minMatches: 1` per record. The genuine gap in name-based selection is
+  **tombstone-and-recreate** (a field is deleted and re-added with the same name and a new number — the
+  spec-endorsed evolution path): the selector silently re-targets the *different* field. The recorded
+  follow-up, to be adopted **only on proven need** (an observed incident or a named operator requirement —
+  never speculatively):
+  - `name#42` — an **assertion modifier on a name segment**, not an addressing mode: match the field named
+    `name` only if its number is 42; checked statically at artifact-build (the descriptor resolves every name
+    segment to (field, number)); poisoning failure semantics identical to zero-candidate detection; zero
+    per-record cost. Rooted segments first; `..name#42` semantics deliberately undecided until then (deep scan
+    across heterogeneous messages makes per-match assertion noisy).
+  - `name#42#85` (multi-number disjunction — spelling TBD, comma-separated likely) — for a mixed-version
+    fleet straddling a tombstone-recreate: the rule matches whichever wire-era number is present on the field,
+    selecting the *same logical field* in both schema eras. Suggested by the owner, 2026-12-21. This is the
+    strongest form of the idea and is still demand-gated.
+  Both are protobuf-only (Avro and JSON reject `#` outright) and add to the same reserved `#` grammar family —
+  hence the reservation above. Avro's rename answer, if ever wanted, is `aliases:`-aware matching (one walker
+  change; wire-correct; name-readable) — also an evidence-gated follow-up, not this version. When any of these
+  are adopted, it lands as a family-wide decision recorded in an ADR, per the protobuf plan.
 - **Typed subscripts** — protobuf's binding parses subscripts against the position's key/index type (stricter
   than RFC 9535). Core stays stringly; the binding may reject at *its* compile-adjacent step. Decided in the
   protobuf plan.
