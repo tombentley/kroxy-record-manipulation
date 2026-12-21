@@ -2,8 +2,8 @@
 
 Status: Accepted
 Date: 2026-12-21 (decided 2026-12-17 – 2026-12-18)
-Origin: `dev/plans/2026-12-format-extraction.md` (steps 1–10 and 12 landed as `8a6873d`…`cbcccec`,
-`a3ef93b`); owner decision 2026-12-17/18 to reopen ADR 0018 with no benchmark gate; release notes
+Origin: `dev/plans/2026-12-format-extraction.md` (deleted; see git history; steps 1–10 and 12
+landed as `8a6873d`…`cbcccec`, `a3ef93b`); owner decision 2026-12-17/18 to reopen ADR 0018 with no benchmark gate; release notes
 for 0.1.0 (#12). Builds on ADR 0021 (the two-phase compiler contract) and ADR 0022 (the presence
 model whose `Value | Problems` vocabulary the parser returns)
 

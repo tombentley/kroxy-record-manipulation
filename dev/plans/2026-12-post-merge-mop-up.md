@@ -1,6 +1,6 @@
-# Plan — Post-merge mop-up and the 0.1.0 release (revised 2026-12-17, updated 2026-12-18)
+# Plan — Post-merge mop-up and the 0.1.0 release (revised 2026-12-17, updated 2026-12-21)
 
-**Status (2026-12-17, updated 2026-12-18):**
+**Status (2026-12-17, updated 2026-12-21):**
 
 - **§1 landing sequence: done.** PR #15 merged on 2026-12-16 (`cad74c5`), and PR #13 is closed as
   superseded. CI is green on `main`; the living-document sweeps are clean.
@@ -14,22 +14,37 @@
   - #12's body was rewritten from §2 and §4.
   - The API-compatibility gate is disabled in CI until the freezing release (ADR 0008).
   - The stability wording in `con-stability.adoc` was corrected.
-- **What remains:** one unverified item from §1 (the demo — now slated for retirement and
-  replacement, see below), and the release decisions and mechanics (§4). None of it is scheduled —
-  0.1.0 is cut when explicitly wanted.
+- ~~**What remains:** one unverified item from §1 (the demo — now slated for retirement and
+  replacement, see below)~~ Superseded — the demo was retired and the replacement operator-verified
+  with Podman (merged with #31); what remains is §4 (release decisions and mechanics) and the #12
+  sync (see the 2026-12-21 update below). None of it is scheduled — 0.1.0 is cut when explicitly
+  wanted.
 - **Updated 2026-12-18 (owner decisions):**
-  - #16 is **subsumed by `2026-12-format-extraction.md`** (the recast is its step 7; the benchmark
-    gate dissolved with the owner's ADR 0018 supersession). Close or re-scope #16 when that plan's
-    step 7 lands.
+  - #16 is **subsumed** by the format-module extraction work (the recast is its step 7; the benchmark
+    gate dissolved with the owner's ADR 0018 supersession — now ADR 0023). It landed with #31
+    (`6df5048`); close #16 at the #12 review.
   - The demo (`demo/schema-registry-enforce/`) will be **retired and replaced** by a new
-    payload-scope demo (`demo/schema-registry-validate/`) per the format-extraction plan's
-    step 9. The existing unverified demo stands until then.
+    payload-scope demo (`demo/schema-registry-validate/`) — the format-module extraction plan's
+    step 9, executed and operator-verified (merged with #31).
   - **0.1.0 does not freeze** — 0.x breakage is not a concern ahead of the separately-designated
     freezing release (ADR 0008 unchanged). A proper test kit and benchmarks are deferred; they will
     be done later, not at the 0.1.0 review.
-  - PR #31 was re-pointed at the ADRs; the plan set has since been substantially reworked on
+  - PR #31 was re-pointed at the ADRs; the plan set was substantially reworked on
     `plan-format-modules` (presence plan, `service-factory-context` revision, format-extraction
-    rework). The branch is the record.
+    rework). The branch was the record.
+- **Updated 2026-12-21:**
+  - **PR #31 merged (2026-12-21T00:54Z, `6df5048`)** — carrying skip-on-failure (ADR 0020), payload
+    member presence (ADR 0022), format-module extraction (ADR 0023) and ADR 0021
+    (`ServiceInitializationContext`). #16's recast landed as `SchemaRegistryValidate`; the
+    non-gating benchmark follow-up is #40.
+  - The three executed plans (skip-on-failure, payload-member-presence, format-extraction) are
+    deleted in the follow-up `docs(plans)` change; their durable decisions live in ADRs
+    0020/0022/0023 (git history preserves them).
+  - The `demo/schema-registry-enforce/` retirement is done; `demo/schema-registry-validate/` was
+    operator-verified with Podman (not CI) — see §1.
+  - What remains: §4's release decisions and mechanics (0.1.0 is cut when explicitly wanted), and
+    the #12 sync — #12's body still lacks the ADR 0020 and ADR 0022 sections (it was copied from
+    §2 on 2026-12-17, before they were added here on 2026-12-18/2026-12-21).
 
 **Governing constraint:** 0.1.0 (issue #12) is the release boundary. It is **no longer the freezing
 release** (`a835171`; ADR 0008) — the freezing release is designated separately by the project
@@ -50,11 +65,12 @@ This plan predates the `dev/README.md` process and keeps its original shape.
    - ~~Sweep living documents for `dependen`, `manipulation-payload-spi`, bare
      `manipulation-format-json`.~~ Done on 2026-12-17. The only hits are the intentional history line
      in `docs/spi-compatibility.adoc` and the `-jackson3` naming example.
-   - **Open:** the demo (`demo/schema-registry-enforce/run-demo.sh`) needs Podman (KRaft +
-     `cp-schema-registry`) and is not in CI. It has not been run since #15, which moved
-     `ServiceFactory` and changed config spellings. Someone with Podman needs to run it — or wait
-     for its retirement: the format-extraction plan (step 9) replaces it with a new
-     `demo/schema-registry-validate/` demonstrating the payload-scope validation path.
+   - ~~**Open:** the demo (`demo/schema-registry-enforce/run-demo.sh`) needs Podman (KRaft +
+     `cp-schema-registry`) and is not in CI.~~ Superseded: the enforcer demo was retired and
+     replaced by `demo/schema-registry-validate/` (format-module extraction step 9; merged with
+     #31). The replacement was operator-verified with Podman — conformant records accepted,
+     non-conformant and unframed rejected with `INVALID_RECORD` naming the step, tombstones pass —
+     so there is no unverified demo outstanding.
    - ~~Close PR #13 as superseded by #15.~~ Done.
 4. ~~`review1.md` / `review2.md` stay as records.~~ Superseded: both were deleted in `aef7b65`,
    fully absorbed into #15 and the follow-on issues.
@@ -90,7 +106,7 @@ SPI and engine (breaking, pre-freeze):
   position or on writing through a view breaks.
 - **Payload trees have one owner at a time** (`60606a3`). This is a contract clarification.
 
-The pipeline failure model (ADR 0020, breaking) — added 2026-12-18, lead with this:
+The pipeline failure model (ADR 0020, breaking) — added 2026-12-18, lead with this; not yet in #12's body (see Status above):
 
 - **`onError: passthrough` in a multi-manipulation pipeline is now scoped to the failing
   manipulation.** A record that fails manipulation A no longer loses manipulation B's edits: A
@@ -180,7 +196,7 @@ Docs:
 | # | Issue |
 |---|---|
 | #14 | Cross-step codec memo — benchmark-gated |
-| #16 | Recast `SchemaRegistryEnforce` as a payload plugin + benchmark suite (ADR 0018) | **Subsumed** by `2026-12-format-extraction.md` — the recast is its step 7, and the benchmark gate dissolved with the owner's supersession of ADR 0018; close or re-scope to the plan's non-gating benchmark follow-up once step 7 lands |
+| #16 | Recast `SchemaRegistryEnforce` as a payload plugin + benchmark suite (ADR 0018) | **Subsumed** — the recast landed as `SchemaRegistryValidate` with #31 (`6df5048`); the benchmark gate dissolved with the owner's ADR 0018 supersession (ADR 0023); the non-gating benchmark follow-up is filed as #40; close #16 at the #12 review |
 | #17 | Header-framed wire format |
 | #18 | Subject/topic enforcement |
 | #19 | Config naming norms (feeds #12) |
@@ -195,13 +211,13 @@ Docs:
 | #28 | `StepOutcome` cannot carry an edit alongside a pending failure (needs-decision) |
 | #29 | Record steps fail open by default (needs-decision) |
 
-#25, #28 and #29 question ADR 0004's absorption model. **Decided** by
-`dev/plans/2026-12-skip-on-failure.md` (owner sign-off granted 2026-12-18, both gates); its steps
-1–5 land before the presence plan's `ApplyTo` rewrite. #6 closes within it (step 2).
+#25, #28 and #29 questioned ADR 0004's absorption model. **Decided** (owner sign-off granted
+2026-12-18, both gates) and **implemented** — the skip-on-failure work landed with #31
+(`6df5048`); the durable record is ADR 0020. #6 closed within that work (step 2).
 
-PR #31 was re-pointed at the ADRs (the `2026-12-spi-redesign.md` citation is gone). The plan set
-has since been substantially reworked on `plan-format-modules`; the branch is the record. #16 is
-subsumed (see the table).
+PR #31 merged 2026-12-21 (`6df5048`), carrying all the December plans' work. The three executed
+plans are deleted; git history and ADRs 0020/0022/0023 are the record. #16 is subsumed (see the
+table).
 
 ## 4. Release decisions and mechanics — **0.1.0** (open; decide at the #12 review)
 
@@ -235,7 +251,7 @@ Mechanics:
 ## 5. Explicitly not doing
 
 - The cross-step **memo**, except under #14 with chain-deployment evidence in hand.
-- Recasting the enforcer outside the format-extraction plan (ADR 0018, reopened and superseded
-  there).
+- Recasting the enforcer outside the format-module extraction work (ADR 0018, reopened and
+  superseded by ADR 0023).
 - Exposing topics at record scope beyond what ADR 0012 added — that's #18's decision.
 - Anything that would require changing a contract after it has been designated frozen.
