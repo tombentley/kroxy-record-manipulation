@@ -1,59 +1,142 @@
-# Plan — Domain validation: JSON (`JsonDomainValidate`) — demand-gated, not scheduled
+# Plan — Domain validation: JSON (`JsonDomainValidate`)
 
-**Status:** proposed 2026-12-21 as a design direction only. **Not scheduled; not in any task sequence.** Do not
-implement against this document. It exists so the umbrella plan can state precisely why JSON is deferred and
-what adoption would require. If a named requirement appears, this plan gets rewritten (against the umbrella
-plan's decisions) before any code lands.
+**Status:** proposed 2026-12-21. Scheduled, for uniformity with the Avro/Protobuf plans (owner ruling,
+2026-12-21) — not demand-gated. Companion to `2026-12-domain-validation.md` (read it first: message policy,
+module architecture, `onNoMatch`, `ValidationException`, failure semantics — all carry over). Depends on
+`2026-12-path-core.md` and lands a new binding: `manipulation-json-path`. JSON is the uniformity case: same
+entry shape, same check engine, same failure type — with no position typing and two parse modes (framed vs
+unframed).
 
-**Goal (if ever adopted).** A `JsonDomainValidate` payload-scope plugin (nested in `ApplyTo`) running the same
-`{path, check, message}` entries `2026-12-domain-validation.md` specifies against Jackson-tree JSON members —
-so a business rule that makes sense for Avro/Protobuf ("postcode must match the GB pattern", "end ≥ start") can
-be enforced for JSON-framed or unframed JSON members without a bespoke plugin.
+**Goal.** A `JsonDomainValidate` payload-scope plugin (nested in `ApplyTo`) running the same
+`{path, check, message}` entries against JSON members. Example:
 
-## Why JSON is not in the Avro/Protobuf sequence
+```yaml
+- path: $.address.postcode
+  code: gb-postcode-format
+  check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$')"
+  message: postcode is not a GB format
+```
 
-1. **JSON Schema already covers much of the niche.** `pattern`, `minimum`/`maximum`, `minLength`/`maxLength`,
-   `enum`, `const` — networknt's validator enforces them today (with #35 RE2-backed patterns in flight). The
-   genuinely uncovered ground is: cross-field invariants (schema can express `if/then` but operators resist
-   writing it), exact-integer/decimal comparisons at scale, and business vocabulary the schema author doesn't
-   want to encode. Narrower than Avro/Protobuf, where *no* domain-rule machinery exists at all.
-2. **The selection machinery does not exist.** There is no `manipulation-json-path`; the only own-grammar
-   path code today is planned for Avro/Protobuf. JSON today selects via Jayway (`JsonRemoveProperties`) —
-   dialect drift, legacy filter syntax, and not the Tier-0 grammar. Reusing Jayway would fork the family's
-   selection semantics per format, which is exactly what path-core exists to prevent. Adopting JSON means
-   **first** landing a JSON binding of `manipulation-path-core` (`manipulation-json-path`: present-key walk
-   over `JsonNode`, locator from object keys/array indices — straightforward, the walk is the simplest of the
-   three, no schema context for positions since JSON has no position typing).
-3. **Fetch-time enumeration is unavailable.** Decision 6 of the umbrella plan (zero-candidate poisoning at
-   artifact-build time) relies on schema enumerability; JSON Schema does declare property names, so an
-   approximation is possible (warn when a `.name` segment matches no property name *anywhere* in the schema) —
-   but it is an approximation (open objects, `additionalProperties`, `patternProperties` defeat it).
-   `onNoMatch` would carry more weight; the plan must re-examine Decision 7 for JSON rather than copy it.
-4. **Conversion is trivial but exact.** `JsonNode → CheckValue` is lossless and obvious (`DecimalNode` keeps
-   exact `BigDecimal` — better than Avro's logical-typing gymnastics; `IntNode`/`LongNode`/`BigIntegerNode` →
-   `Int`/`Uint`; `TextNode` → `String`; `BinaryNode` → `Bytes`; objects/arrays recursive; `NullNode` → `Null`).
-   This is the one part of JSON that is strictly *easier* than Avro/Protobuf.
+**Non-goals.** The cross-format non-goals apply (no expression language in the selector, no mutation, no Java
+backend). JSON-specific:
 
-## What adoption would require (sketch, not committed)
+- **No Jayway.** Selection is the Tier-0 grammar over `JsonNode` via a new binding; the family does not grow a
+  second selection dialect for one format (Jayway stays where it is, for `JsonRemoveProperties`, untouched).
+- **No JSON Schema authoring in this plugin.** Schema conformance stays with `SchemaRegistryValidate` /
+  `JsonSchemaParser`; this plugin only runs business-domain checks. Ordering docs show conformance → domain
+  → (any) mask steps.
+- **No schema-aware position typing.** JSON has no schema position types; position identity = the node class at
+  the position. `checks` compile against an untyped environment (see Decisions).
+- **No observe-only mode** (umbrella Decision: fail or pass).
 
-1. `manipulation-json-path` — a path-core binding over Jackson `JsonNode` (the simplest binding: no schema
-   context, positions typed by node class). Unit tests mirror the core's binding contract.
-2. `JsonDomainValidate` — plugin; registry machinery is the existing `JsonSchemaParser` path (unframed JSON or
-   Confluent-framed JSON — decide framing surface then); no artifact-compile-time poisoning (no position
-   typing) — checks compile against an **untyped** (`dyn`) environment at config time; `this`/`value` untyped.
-3. Umbrella decisions 1–5, 8–10 carry over unchanged (message policy, read-only, fail-closed, ordering,
-   threat model). Decision 6 degrades to "best-effort schema-hint warning" or is dropped. Decision 7 likely
-   becomes load-bearing (default stays `fail`).
-4. IT + docs + the same umbrella acceptance criteria otherwise unchanged.
+## Settled decisions (JSON-specific; the umbrella plan carries the shared ones)
 
-## Acceptance criteria (when scheduled)
+1. **`manipulation-json-path`: a path-core binding over Jackson `JsonNode` — the simplest of the three.**
+   Walk present keys/elements; `$`/name/bracket/wildcard/deep-scan/index all map directly onto the tree
+   (object → string keys, array → indices). Locator: RFC 6901 from object keys (escaped `~0`/`~1`) / array
+   indices (decimal). No schema context, no union/oneof, no presence model beyond file-carries-it: an absent
+   key is uncheckable (`onNoMatch` governs); a key present at `""`/`null`/`false`/`0` on the wire **is** checked.
+   Duplicate object keys: the strict JSON codec rejects them before this plugin ever sees the tree (the parse
+   path, Decision 2), so duplicate-key semantics never arise — unlike Protobuf, say so in the README.
+2. **Two parse modes, one config discriminator: `service`.**
+   - `service` configured (a registry named service): the member is **Confluent-framed JSON** — framing
+     `require` → `schemaForIdAsync(id)` → `JsonSchemaParser` artifact (compile-at-fetch, poison-cached per
+     `(schemaId, flavor)` as for the other formats) → strict parse → **domain checks only** (conformance is the
+     previous step's job; if the Proxy User wants schema enforcement they run `SchemaRegistryValidate` first or
+     after — either way, this plugin never re-checks conformance). The schema, when present, is used **only**
+     for the best-effort warning in Decision 3.
+   - `service` absent: the member is **unframed strict JSON** — parsed with the same strict codec
+     (`readFeatures`/`deserializationFeatures` overrides as for `JsonRemoveProperties`); no registry, no
+     schema, no framing bytes are read or written. Framed-magic-byte members in this mode fail as malformed
+     JSON (fail closed, correct).
+   There is no half-framed ambiguity: presence of `service` *is* the declaration of framing.
+3. **No artifact-build-time enumeration; checks compile untyped at plugin-config time.** With no position
+   typing, there is no Decision-6 poisoning for JSON. Instead: every entry's predicate is compiled **at plugin
+   initialization** against an untyped environment (`value`: `dyn`; `this`: `dyn`) — type errors the CEL checker
+   can prove without type information (unknown functions, arity, syntax) surface at startup; misspellings of
+   `value`/`this` surface at startup; everything else is a runtime `false` on the record path. **Best-effort
+   zero-candidate warning**: when a framed schema is in play and a `.name` segment matches no property name
+   anywhere in the compiled schema (open-object rules permitting), log a startup/artifact-time warning naming
+   the entry — explicitly **not** an error (`additionalProperties`/`patternProperties`/open objects defeat it).
+   `onNoMatch` remains the guard; the default stays `fail`.
+4. **Conversion matrix (JsonNode → `CheckValue`) — exact, the nicest of the three formats.** Per matched
+   position, lazily; declaration (file) order for objects; arrays as lists:
 
-Same as the umbrella plan, with Decision 6 replaced by: zero cel compilation on the record path (compile once
-at config time against the dynamic environment), and unmatched-in-record behaviour per Decision 7.
+   | JsonNode | CheckValue | CEL type | Note |
+   |---|---|---|---|
+   | `TextNode` | `String` | `string` | |
+   | `IntNode`, `ShortNode`, `ByteNode` | `Int` | `int` | within int64 |
+   | `LongNode` | `Int(long)` | `int` | |
+   | `BigIntegerNode` | `Int` (≤ int64) else `Uint(BigInteger)` | `int` / `uint` | exact |
+   | `DecimalNode`, `FloatNode` | `Decimal(BigDecimal)` | `double` | exact in model; CEL double approximation (umbrella Decision 3) |
+   | `DoubleNode` | `Double` | `double` | relaxation path only (`DecimalNode` otherwise) |
+   | `BooleanNode` | `Bool` | `bool` | |
+   | `BinaryNode` | `Bytes` | `bytes` | |
+   | `NullNode` / missing field | `Null` | `null` | missing field ⇒ no position (not `Null`) |
+   | `ObjectNode` | `Map` (file order) | `map` | |
+   | `ArrayNode` | `List` | `list` | |
 
-## Why this is the right shape of "no"
+   The `JsonCodec` produces `DecimalNode` for every non-integer literal, so the `DoubleNode` row is reachable
+   only under a configured relaxation (`USE_FLOAT_FOR_DOUBLE`) — documented, same rule as `con-numbers-in-trees`.
+5. **`this` binding.** Whole converted document as nested `Map`/`List` (untyped); `value` per position.
+   Cross-field invariants identical in shape to the Avro/Protobuf plans (`this['end'] >= this['start']`),
+   evaluated untyped.
+6. **Walk allocation sanity.** Deep scan allocates nothing on positions it doesn't select; conversion allocates
+   per *matched* position only (umbrella Performance section). The JSON tree itself is already materialised by
+   the parse — validation adds no copy of unselected data.
+7. **Uniformity is the acceptance bar.** Same entry shape (`path`, `check`, `message`, `code?`, `onNoMatch?`),
+   same `ValidationException` on failure, same `{plugin, outcome}` metric, same `INVALID_RECORD` mapping, same
+   ORDERING (conformance first, then domain, then nothing-else-destroys-the-values). A Proxy User migrating
+   from `AvroDomainValidate` to JSON changes one plugin name and nothing else.
 
-JSON gets its plan rewritten when a concrete operator asks for it, at which point the umbrella decisions are
-settled and the work is one binding + one plugin. Until then this file is a placeholder so the deferral is
-written down with its reasons, not folklore — the failure mode of "JSON support, obviously" sneaking into an
-Avro PR.
+## Plugin behaviour
+
+Payload-scope step, nested in `ApplyTo`. With `service`: mirrors `SchemaRegistryValidate` minus conformance
+(framing `require` → `schemaForIdAsync` → JSON parse artifact → checks → reference-identical member on success /
+`ValidationException` on any failure). Without `service`: unframed strict parse → checks → same outcomes. Empty
+member ⇒ fail closed; `Payload.Null` ⇒ reference-identical pass (presence-model default). `validations` in
+configured order; collect-all; ≤10 problems; `code` per entry (default `domain-validation`); static `message`.
+
+## Task breakdown (one PR each)
+
+1. **`manipulation-json-path`** — module + pom + README: path-core binding over `JsonNode`; locator from
+   object keys/indices; unit tests (nested objects/arrays, deep scan, wildcard, bracket-quoted names with
+   escapes, indices bounds, `$` root, empty-document edge cases).
+2. **`manipulation-json-validate`** — module + pom + README (internal; threat model): `CheckValues` converter
+   (matrix above; `DecimalNode` exactness tests first), `JsonDomainValidate` plugin (config-time untyped CEL
+   compilation, `service`-discriminated framed/unframed modes, `onNoMatch`, problem assembly, config
+   rejections). Unit tests: dyn compile (syntax/arity/unknown-function errors at init; unknown names pass
+   compile and fail false at runtime — documented), framed vs unframed, dyn `this` invariants, zero-candidate
+   **warning** (not error) with a framed schema containing no such property; metric on `onNoMatch: pass`.
+3. **IT + docs fold-in** — `JsonDomainValidateIT` alongside the umbrella task-5 `DomainValidateIT` (unframed
+   AND framed produce-side cases; `INVALID_RECORD` carries locator + static message with hostile
+   interpolation payload; unrelated member untouched; `onNoMatch` both ways). Proxy-user-reference gains the
+   `JsonDomainValidate` entry (docs land with the umbrella task-5 sweep, not here).
+
+## Acceptance criteria
+
+- Success ⇒ reference-identical member (asserted) in **both** modes. Any failing entry ⇒ permanent
+  `ValidationException`; `recordErrors` carry code + RFC 6901 locator + static message only (hostile
+  interpolation payload asserted).
+- Unframed mode rejects framed bytes as malformed JSON (fail closed); framed mode rejects unframed bytes as
+  framing failure (fail closed); the mode is decided by `service` presence and nothing else (asserted both).
+- Checks compile at plugin-init time: syntax/arity/undefined-function errors fail startup; record path performs
+  zero cel compilation (counting harness).
+- `DecimalNode` exactness: `Decimal('123456789012345678.90').compareTo`-backed bounds hold exactly; `1e400`
+  (out of `double` range) parses and checks as exact decimal per the strict codec (asserted).
+- Deep scan `$..postcode` checks every occurrence; wildcard `$.items[*].sku` checks all elements; missing key
+  ⇒ `onNoMatch` semantics (default fail / opt-out pass+metric) asserted.
+- A framed schema with no matching property name for `$.nope` logs the warning naming the entry; the artifact is
+  **not** poisoned (asserted) — JSON has no zero-candidate poisoning, by design.
+
+## Open questions
+
+- Whether the framed mode should *also* run conformance when `service` is set (i.e., domain validate implies
+  schema-validate unless `skipConformance: true`) — rejected as default (ordering is the Proxy User's to
+  compose; plugins stay single-purpose) but revisit with operator evidence.
+- Startup-grade path/property checking for JSON — possible in principle against the compiled JSON Schema
+  (property-name hints, warning-tier); demand-gated refinement of Decision 3.
+- JSON Schema `$data`-style unevaluated pruning interplay — JSON Schema's problem, not ours; noted.
+- `manipulation-json-path` reuse for masking-style JSON steps (`JsonRemoveProperties` migration onto the
+  own-grammar binding) — a separate, later plan; this binding is deliberately masking-compatible (Match
+  `replace()` semantics) so that migration costs nothing when wanted.

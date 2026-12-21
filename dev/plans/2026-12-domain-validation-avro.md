@@ -76,7 +76,7 @@ Mirrors `AvroMask` plumbing minus mask pass:
 - `Payload.Null` ⇒ reference-identical pass; `Payload.Empty` ⇒ permanent failure (fail closed).
 - `Present` ⇒ framing require → `schemaForIdAsync(id)` → artifact → parse → for each entry: walk
   (`manipulation-avro-path`) → convert (Decision 2) → evaluate cached program → collect problems (config
-  order, ≤10) ⇒ none: reference-identical member; any: `SchemaConformanceException` permanent (umbrella
+  order, ≤10) ⇒ none: reference-identical member; any: `ValidationException` permanent (umbrella
   Decision 1).
 - Config v1: `service` (required), `treeType` (optional pin, `avro-generic`), `avroMaxDecodedItems` (optional),
   `validations` (required, non-empty; entries `{path, check, message, code?, onNoMatch?}`). Failure messages
@@ -94,7 +94,7 @@ Mirrors `AvroMask` plumbing minus mask pass:
 2. **IT + docs** — `AvroDomainValidateIT` (produce-side: pass-through on valid; `INVALID_RECORD` with locator +
    static message on invalid — asserted with values designed to leak into a naïve message; unrelated member
    untouched; zero-candidate poisoning; `onNoMatch: pass` metric); proxy-user-reference entry; developer-guide
-   ordering note (conformance → domain → mask); final sweep. (The umbrella plan's task 4 owns the cross-format
+   ordering note (conformance → domain → mask); final sweep. (The umbrella plan's task 5 owns the cross-format
    IT/docs/ADR items and plan deletion.)
 
 ## Acceptance criteria

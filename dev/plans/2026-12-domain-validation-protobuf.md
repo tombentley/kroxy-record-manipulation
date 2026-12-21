@@ -85,7 +85,7 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
   `protobuf.maxDeclaredItems` on) → framing indexes resolve the message `Descriptor` → pre-flight +
   materialising parse → for each entry: walk (present positions) → convert (Decision 2) → evaluate cached
   program → collect problems (config order, ≤10) ⇒ none: reference-identical member; any:
-  `SchemaConformanceException` permanent (umbrella Decision 1).
+  `ValidationException` permanent (umbrella Decision 1).
 - Config v1: `service` (required), `treeType` (optional pin, `protobuf-dynamic`), `protobufMaxDecodedItems`
   (optional, feeds `formatLimits["protobuf.maxDeclaredItems"]`), `validations` (required, non-empty).
   Failure messages name path token + expected position type; never values.
@@ -101,7 +101,7 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
 2. **IT + docs** — `ProtobufDomainValidateIT` (produce-side pass/fail with `INVALID_RECORD` carrying locator +
    static message; hostile-interpolation payload asserted not to leak; unknown-enum-value record checked and
    passed; `onNoMatch` both ways; unrelated member untouched); proxy-user-reference entry; developer-guide
-   ordering note (conformance → domain → mask); final sweep. (The umbrella plan's task 4 owns the
+   ordering note (conformance → domain → mask); final sweep. (The umbrella plan's task 5 owns the
    cross-format IT/docs/ADR items and plan deletion.)
 
 ## Acceptance criteria

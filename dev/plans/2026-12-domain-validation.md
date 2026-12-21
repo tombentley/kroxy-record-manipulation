@@ -1,9 +1,10 @@
-# Plan — Domain validation for Avro/Protobuf payloads (`{path, check}`)
+# Plan — Domain validation for Avro/Protobuf/JSON payloads (`{path, check}`)
 
-**Status:** proposed 2026-12-21. Companion plans: `2026-12-domain-validation-avro.md`,
-`2026-12-domain-validation-protobuf.md` (scheduled) and `2026-12-domain-validation-json.md` (demand-gated, not
-scheduled). Depends on `2026-12-path-core.md` (the selection core and the ADRs filed from it) and, per format,
-on the path binding landed by the masking work (`manipulation-avro-path` / `manipulation-protobuf-path`).
+**Status:** proposed 2026-12-21; owner rulings of 2026-12-21 applied (see "Owner rulings"). Companion plans:
+`2026-12-domain-validation-avro.md`, `2026-12-domain-validation-protobuf.md`, `2026-12-domain-validation-json.md`
+(all scheduled — JSON added for uniformity by owner ruling). Depends on `2026-12-path-core.md` (the selection
+core and the ADRs filed from it) and, per format, on the path binding landed by the masking work
+(`manipulation-avro-path` / `manipulation-protobuf-path`) or by the JSON plan (`manipulation-json-path`).
 
 **Goal.** A Proxy User declares, for a payload member, a list of *validations* — `{path, check, message}`
 entries — and the pipeline evaluates each check against the position(s) the path selects. The check is a
@@ -36,27 +37,36 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
   plus (demand-gated) registered CEL function packs cover the realistic cases (see Decision 4).
 - **No mutation.** Validation never writes the tree; on success the member is reference-identical; there is no
   "fix-up" mode.
-- **No JSON in v1** — see `2026-12-domain-validation-json.md` (demand-gated; the marginal value over JSON
-  Schema is narrower and none of the selection machinery exists there yet).
+- **JSON is in the sequence** — uniformity, by owner ruling (2026-12-21); see
+  `2026-12-domain-validation-json.md`. It carries its own path binding (`manipulation-json-path`) because none
+  exists yet; the machinery is the same, the typing story differs (checks compile untyped at config time).
 - **No observe-only/report-only mode** in v1 (fail or pass, that is all). Demand-gated follow-up; the design
   (problems are data) makes it one flag.
 - **No coercion-to-position, no re-encode.** Read-only; strictly less machinery than masking or field
   encryption.
 
-## Settled decisions (pre-plan thrash, 2026-12-21; forks flagged ⚑ for owner sign-off)
+## Settled decisions (pre-plan thrash, 2026-12-21; owner rulings applied in-line, marked ✓; ⚑ = still pending)
 
-⚑ marks the decisions that need the owner's explicit confirmation before task 1 (all have a recommended default
-so the plan is actionable; see "Owner sign-off points").
-
-1. **Read-only, fail-closed, problems are data.** Any failing check fails the member permanently with one
-   `ValidationProblem` per failing entry (capped like schema conformance, 10 max). Problems ride the same
-   channel as conformance failures — **`SchemaConformanceException`** ⚑ (reuse) — same `INVALID_RECORD`
-   mapping, same absorption semantics, zero SPI growth. Success ⇒ member returned reference-identical.
-2. **Predicate + static message (message policy option A). ⚑** The CEL expression is a **boolean predicate**;
-   the failure message is the entry's **static configured `message`**, verbatim. The expression cannot
-   contribute to the message; the no-record-content-in-failure-messages rule (docs,
-   `con-errors-and-failure-semantics.adoc`) holds **mechanically**, not by author discipline. The configured
-   `code` is a machine token for logs/`recordErrors` (never a metrics label; metric cardinality is
+1. **Read-only, fail-closed, problems are data. ✓ (ruling, 2026-12-21)** Any failing check fails the member
+   permanently with one `ValidationProblem` per failing entry (capped like schema conformance, 10 max).
+   Problems are carried by a **new `ValidationException` in the SPI module** (`spi.error`), *not* by
+   `SchemaConformanceException` — the owner's objection is recorded: non-conformance and a business-rule
+   violation are different causes (a payload that won't deserialize/doesn't match its schema is a producer
+   fault; a member that breaks a postcode rule violates an operator-authored business constraint), with
+   different attribution and different causes a deployer should be able to distinguish in logs. *Deserialization
+   inability is SCE's; business-domain violation is `ValidationException`'s.* The exception is a sibling of
+   `SchemaConformanceException` — both extend `PermanentTransformException`, both carry a capped,
+   defensive-copied, non-empty `List<ValidationProblem>` (same `ParseOptions.MAX_PROBLEMS` cap, same bounded
+   joined message shape, re-using `ValidationProblem` wholesale). It is an **additive SPI addition** (no existing
+   type changes), recorded in `spi-compatibility.adoc`; `SchemaConformanceException`'s Javadoc gains a
+   cross-reference to its sibling. Absorption/`INVALID_RECORD` mapping, `recordErrors` and the failure-message
+   rules are identical on both paths — the distinction is semantic and operational (which is the point).
+   Success ⇒ member returned reference-identical.
+2. **Predicate + static message (message policy option A) — ✓ approved by owner, 2026-12-21.** The CEL
+   expression is a **boolean predicate**; the failure message is the entry's **static configured `message`**,
+   verbatim. The expression cannot contribute to the message; the no-record-content-in-failure-messages rule
+   (docs, `con-errors-and-failure-semantics.adoc`) holds **mechanically**, not by author discipline. The
+   configured `code` is a machine token for logs/`recordErrors` (never a metrics label; metric cardinality is
    `{plugin, outcome}` only). Rejected alternative (option B): a message-returning expression — richer messages,
    but it embeds attacker-controlled bytes in `recordErrors` and logs and can only be held by convention; the
    SPI is shaped so B can be added without a wire break (`CheckOutcome`, not `boolean`).
@@ -72,16 +82,18 @@ so the plan is actionable; see "Owner sign-off points").
    decimal predicates are a demand-gated custom-function follow-up). `Uint` (protobuf) maps to CEL `uint`
    (exact to `2^64-1`). Nothing narrows silently: `float→double` is lossless; `int64→CEL int` is exact;
    `double→float` never happens.
-4. **CEL is the only expression engine in v1; Java escape hatch is a seam, not a surface.** `dev.cel:cel`
-   (pinned; ~0.11.x line) is a dependency of `manipulation-validation-check` only. Checks **compile at
-   artifact-build time** (see Decision 6), never per record; cel-java's type checker plus the compiled
+4. **CEL is the only expression engine in v1; Java escape hatch is a seam, not a surface. ✓ (settled via the
+   option-A ruling, 2026-12-21)** `dev.cel:cel` (pinned; ~0.11.x line) is a dependency of
+   `manipulation-validation-check` only. Checks **compile at artifact-build time** (see Decision 6), never per
+   record; cel-java's type checker plus the compiled
    descriptor/conversion context give **startup-grade errors reported as configuration failures** (naming the
    entry index), not mid-traffic surprises. Constraints, all recorded: RE2-backed regex (no ReDoS; #35 stays
    irrelevant), structural termination (no recursion; comprehensions bounded by real collection sizes; 1024
    depth cap in the walk), **no evaluation cost budget in cel-java** (cel-go has one; we do not — safety rests
    on the above plus a **4 KiB source cap** on expressions). Library-backed checks (e.g. libphonenumber for
    real phone validation) arrive, if ever demanded, as **registered custom CEL functions** — typed,
-   compile-time-checked, still terminating — never as free-form Java in the expression. The free-form Java
+   compile-time-checked, still terminating — never as free-form Java in the expression; function packs are
+   demand-gated (owner ruling, 2026-12-21). The free-form Java
    backend ships only against a named requirement, as its own plugin, behind the same `Check` SPI.
 5. **Tier-0 selectors only; checks see `value` and `this`.** The check expression is compiled against an
    environment with two variables: `value` — the converted selected position (type-checked per position-type
@@ -97,7 +109,9 @@ so the plan is actionable; see "Owner sign-off points").
    schema id) — a validation path that can never match is a config bug, surfaced at first use of the schema,
    never mid-traffic. With a pinned schema/subject at startup, the identical check runs at startup. This is the
    decisive advantage over Jayway-style evaluation, and it is only possible because the grammar is static.
-7. **`onNoMatch` is a per-entry knob, default `fail`. ⚑** Zero matches *in this record* (e.g. `..cvv` finds
+   (JSON has no position typing — see the JSON plan: there this degrades to untyped config-time compilation and
+   a best-effort property-name warning; `onNoMatch` is the guard.)
+7. **`onNoMatch` is a per-entry knob, default `fail`. ⚑ (pending owner ruling — recommendation)** Zero matches *in this record* (e.g. `..cvv` finds
    none in *this* datum — distinct from zero schema-wide candidates, Decision 6) means silently no validation
    happened. For validation that is fail-closed's opposite number, so the default fails the record;
    `onNoMatch: pass` opts out and emits `manipulation.domainvalidation.unmatched{plugin}` (bounded labels).
@@ -125,11 +139,21 @@ so the plan is actionable; see "Owner sign-off points").
     backend (`CelCheck`) + problem assembly (entry × locator × static message → `ValidationProblem`).
     Depends on `manipulation-path-core` (locator type for context), the cel artifacts, and the JDK. **Never**
     imports a format. Contains the 4 KiB source cap, RE2 enforcement, compile-time type checking.
-  - `manipulation-avro-validate` / `manipulation-protobuf-validate` (plugins): registry plumbing mirroring
-    `SchemaRegistryValidate` (framing require → `schemaForIdAsync`, fetch-coalesced, poison-cached per
-    `(schemaId, flavor)`), parse via the format module, walk via the binding, per-entry conversion, run checks,
+  - `manipulation-avro-validate` / `manipulation-protobuf-validate` / `manipulation-json-validate` (plugins):
+    registry plumbing mirroring `SchemaRegistryValidate` (framing require → `schemaForIdAsync`, fetch-coalesced,
+    poison-cached per `(schemaId, flavor)`), parse via the format module, walk via the binding, per-entry
+    conversion, run checks,
     assemble problems. Conversion (`CheckValues`) lives **in the plugin module**, format-tested to death.
-    Plugins never see registry content beyond the compiled artifact (posture, as for #31).
+    Plugins never see registry content beyond the compiled artifact (posture, as for #31). JSON has no position
+    typing — checks compile untyped at config time; see the JSON plan.
+- **The SPI addition.** `ValidationException` (`spi.error`, additive): sibling of `SchemaConformanceException`
+  (`extends PermanentTransformException`), carrying the capped, defensive-copied, non-empty
+  `List<ValidationProblem>` — same javadoc-grade contract as its sibling (cap `ParseOptions.MAX_PROBLEMS`,
+  bounded joined message, "emit only from a step that maps problems to a failure"). `ValidationProblem` is
+  reused unchanged — no new problem type. Its javadoc distinguishes it explicitly: `SchemaConformanceException`
+  = payload fails the schema (deserialization/typing); `ValidationException` = payload violates a configured
+  business rule. `SchemaConformanceException`'s javadoc gains the cross-reference (the only edit to an existing
+  SPI javadoc). `spi-compatibility.adoc` records the additive exception.
 - **Compilation flow.** Plugin init: bind config, compile *nothing* expression-wise (no schema yet). First
   artifact for a `(schemaId, flavor)`: walk all candidate positions for each entry (schema-enumerable,
   Decision 6), compile the predicate per position-type signature with `value`/`this` typed accordingly, cache
@@ -155,7 +179,7 @@ so the plan is actionable; see "Owner sign-off points").
   point) or burn CPU proportional to tree size against a fixed parse budget. Static messages + bounded locators
   keep failure output free of payload content. Poison-cached compilation bounds first-use cost per artifact.
 
-## Plugin behaviour (both formats; see format plans for conversion matrices)
+## Plugin behaviour (all formats; see format plans for conversion matrices)
 
 Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`). Mirrors
 `SchemaRegistryValidate` minus the validate-only extras:
@@ -165,34 +189,42 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 - `Present` ⇒ framing `require` → `client.schemaForIdAsync(id)` (coalesced, poison-cached per
   `(schemaId, flavor)`, executor-isolated, compile-at-fetch including these checks) → parse → for each entry,
   walk matches → convert → evaluate → collect → **no failure ⇒ member returned reference-identical**; any
-  failure ⇒ **permanent** failure (`SchemaConformanceException` carrying problems) ⇒ member never forwarded,
+  failure ⇒ **permanent** failure (`ValidationException` carrying problems) ⇒ member never forwarded,
   never partially processed, framing/membership untouched.
 - Frame absent ⇒ permanent; registry 5xx/unreachable ⇒ temporary; non-conformant ⇒ permanent (unchanged
   behaviour; conformance is the previous step's job).
 - `validations` apply in configured order; all entries run (collect-all, not fail-fast — the Problems channel
   carries many).
-- Config v1: `service` (required, registry named service), `treeType` (optional pin), format parse limits
+- Config v1: `service` (required, registry named service — optional for JSON in unframed mode, see the JSON
+  plan), `treeType` (optional pin), format parse limits
   (optional), `validations` (required, non-empty list of `{path, check, message, code?, onNoMatch?}`).
   Step-level `compilerDefaults` are deliberately not in v1.
 
-## Owner sign-off points (recommended defaults in parentheses; confirm before task 1)
+## Owner rulings (2026-12-21)
 
-1. Message policy — (A) predicate + static message [recommended], vs (B) message-returning CEL with an amended
-   `con-errors-and-failure-semantics.adoc`. ⚑
-2. `SchemaConformanceException` reuse for domain-validation failures [recommended] vs a sibling exception. ⚑
-3. `onNoMatch: fail` default [recommended] vs `pass` + metric vs required-per-entry. ⚑
-4. CEL admission (`dev.cel:cel` in `manipulation-validation-check` only) [recommended] vs Java-backend-first. ⚑
-5. Build order — land `manipulation-path-core` + validation before the masking plugins consume them [recommended
-   sequence: path-core → Avro binding (validation can land against it before `AvroMask` needs it) → validation →
-   masking] vs masking first. ⚑
-6. `#42` field-number segments — family-wide ADR candidate (with the protobuf plan), not this plan's. ⚑
-7. Registered CEL function packs (e.g. libphonenumber) — in v1 recon scope or strictly demand-gated
-   [recommended: demand-gated]. ⚑
-8. JSON — confirm demand-gated deferral (`2026-12-domain-validation-json.md`); not in this plan's sequence. ⚑
+1. **Message policy — option A (predicate + static message).** ✓ Ruled: approved.
+2. **Failure type — new `ValidationException` in the SPI module** (sibling of `SchemaConformanceException`,
+   reusing `ValidationProblem`); `SchemaConformanceException` is *not* reused. ✓ Ruled, recorded in Decision 1.
+3. `onNoMatch: fail` default — **pending owner ruling** (recommendation stands: `fail`, per-entry
+   `onNoMatch: pass` opt-out with metric).
+4. CEL admission — ✓ settled via the option-A ruling (CEL in `manipulation-validation-check` only).
+5. **Build order — validation before masking.** ✓ Ruled: `manipulation-path-core` → Avro binding → validation
+   (before the masking plugins consume the binding).
+6. `#42` field-number segments — not ruled; family-wide ADR candidate (with the protobuf plan); reserved in the
+   grammar regardless.
+7. **CEL function packs demand-gated.** ✓ Ruled.
+8. **JSON is scheduled, for uniformity** (not demand-gated). ✓ Ruled; the JSON plan carries the full binding +
+   plugin design.
+9. (From ruling 2, to note for the docs): `SchemaConformanceException` and `ValidationException` are distinct
+   failure classes with distinct causes; metrics and docs must not collapse them into one "validation failed"
+   label.
 
 ## Task breakdown (one PR each)
 
-1. **`manipulation-validation-check`** — module + parent pom + README (internal; threat model): `CheckValue`
+1. **SPI addition + `manipulation-validation-check`** — first the additive SPI change in `manipulation-spi`
+   (`ValidationException`, `spi.error`, sibling of `SchemaConformanceException`; `ValidationProblem` reused
+   unchanged; `SchemaConformanceException` javadoc cross-reference; `spi-compatibility.adoc` additive entry),
+   then the module + parent pom + README (internal; threat model): `CheckValue`
    model, `CheckContext`/`CheckOutcome`, `Check` SPI, CEL backend (compile-at-artifact with per
    position-type-signature checking, `this`/`value` environment, RE2, 4 KiB cap), problem assembly, policy
    enforcement (static message cannot be influenced by the expression — tested). Unit tests: model semantics,
@@ -200,18 +232,25 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
    problem bounds, deterministic ordering of problems (config order), zero-candidate-position poisoning logic.
 2. **Avro** — see `2026-12-domain-validation-avro.md`.
 3. **Protobuf** — see `2026-12-domain-validation-protobuf.md`.
-4. **IT + docs + ADR** — `DomainValidateIT` (produce-side: valid record passes, invalid fails `INVALID_RECORD`
+4. **JSON** — see `2026-12-domain-validation-json.md`.
+5. **IT + docs + ADR** — `DomainValidateIT` (produce-side: valid record passes, invalid fails `INVALID_RECORD`
    with locator + static message; unrelated member untouched; no-match default and `pass` opt-out);
-   proxy-user-reference entries (`AvroDomainValidate`, `ProtobufDomainValidate`); developer-guide section
-   (ordering rule; "write a mask, not a fix-up"); docs note for failure-message rule (option A wording);
-   ADR for the domain-validation layer (message policy decision; exceptions reuse; onNoMatch; CEL admission);
-   `spi-compatibility.adoc` "no SPI change"; final sweep; delete the three plans in the closing PR.
+   proxy-user-reference entries (`AvroDomainValidate`, `ProtobufDomainValidate`, `JsonDomainValidate`);
+   developer-guide section
+   (ordering rule; "write a mask, not a fix-up"; conformance vs business-rule failure attribution);
+   docs note for failure-message rule (option A wording);
+   ADR for the domain-validation layer (message policy decision; `ValidationException` vs conformance exception;
+   onNoMatch; CEL admission);
+   final sweep; delete the four plans in the closing PR.
 
 ## Acceptance criteria
 
 - A record passing all checks is **reference-identical** out (asserted). A record failing any entry fails
   permanently; `recordErrors`/logs carry code + locator + static message — **never payload values** (asserted
   with hostile values designed to break naïve interpolation).
+- `ValidationException` distinguishes business-rule failures from conformance failures in logs/`recordErrors`
+  (asserted by type check on both paths); it reuses `ValidationProblem` unchanged; `spi-compatibility.adoc`
+  records it as an additive change.
 - A zero-candidate path against a live schema poisons the artifact: first record fails permanently naming entry
   + schema id; later records under the same id fail identically; a *different* artifact is unaffected.
 - A path that exists in the schema but matches nothing in *this* record fails (default) / passes with metric
@@ -236,7 +275,8 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 - `onNoMatch` for masking entries (same silent-absence hazard in `AvroMask`/`ProtobufMask` configs) — decide
   there or in a shared note; not decided in this plan.
 - Whether schema-conformance and domain validation should ever merge into one plugin with two rule lists —
-  rejected for now (different failure semantics, different owners of the rules); revisit with user evidence.
+  rejected by the owner's ruling: they are distinct failure classes (`SchemaConformanceException` vs
+  `ValidationException`) with distinct causes; revisit only with user evidence.
 - Proto3 implicit-presence positions (not on the wire) are uncheckable by definition; explicit-presence opt-ins
   *are* checked — documented; editions `EXPLICIT` behaviour re-verified in the protobuf plan's matrices.
 - Duplicate map keys along a locator path — convert last-wins for check purposes (as readers do), documented;
