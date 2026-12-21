@@ -1,6 +1,6 @@
 # 0014. Format modules are `manipulation-format-<format>-<flavour>`, one package per transformation
 
-Status: Accepted
+Status: Superseded in part by 0023
 Date: 2026-12-17 (decided 2026-12-15)
 Origin: `dev/plans/2026-12-spi-redesign.md` N1, G5 (deleted; see git history); `39d22e1`, `7571916`,
 `b075a11`
