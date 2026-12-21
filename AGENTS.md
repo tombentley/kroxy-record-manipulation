@@ -37,8 +37,10 @@ Every module `README.md` uses exactly these sections, in this order:
    - Modules with no requirements to own (`manipulation-it`, `manipulation-test-plugins`, `docs/`, demo) state that
      explicitly and instead describe what they verify or demonstrate.
 4. **Threat model** — after requirements, before design. Mandatory shape:
-   - Who/what is **trusted** (Proxy User, proxy runtime), **semi-trusted** (plugin jars, the registry client), and
-     **untrusted** (Kafka clients, the schema registry, record bytes).
+   - Who/what is **trusted** (Proxy User, proxy runtime, and every plugin on the classpath — first- and third-party,
+     anywhere on it; the Proxy User owns the classpath, and that ownership is the project's accepted top-level risk),
+     and **untrusted** (Kafka clients, the schema registry, record bytes — attacker-controllable input).
+     There is no semi-trusted tier.
    - Where trust boundaries are assumed to exist, and where deliberately not (no sandboxing of plugins; the
      Proxy User's configuration file is trusted; no mitigation for retention of views past their validity window).
    - A threats × mitigations table. Entries with no mitigation say "**no mitigation**" and why that was accepted.

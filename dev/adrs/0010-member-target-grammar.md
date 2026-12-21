@@ -1,6 +1,6 @@
 # 0010. One member-target grammar: `recordMember(s)` with `recordKey` / `recordValue` / `headersWithKey(<name>)`
 
-Status: Accepted
+Status: Superseded in part by 0022
 Date: 2026-12-17 (decided 2026-12-14)
 Origin: `dev/plans/2026-12-schema-registry-enforcer.md` H2, T7, T8; `dev/plans/2026-12-spi-redesign.md`
 S2b, S2c (deleted; see git history); `6f3d52d`, `eb216ab`

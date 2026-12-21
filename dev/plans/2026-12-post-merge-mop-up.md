@@ -121,6 +121,22 @@ The pipeline failure model (ADR 0020, breaking) — added 2026-12-18, lead with 
   stands" logic into `recover`. The degrade path is enumerative: no edit happens on a failed record
   unless some step's `recover` completes with one.
 
+The payload member presence model (ADR 0022, breaking) — added 2026-12-21; copied into #12's body at
+the release session (not yet):
+
+- **Plugin SPI breaking:** `Payload` is sealed (`Null`/`Empty`/`Present`); `PayloadTransform` now
+  yields `CompletionStage<Result<Payload>>`, and `Result` gains `Clear`. Plugin authors must handle
+  the presence cases; passthrough is the norm.
+- **`onAbsentMember` is removed.** Absent members — tombstones included — transit the pipeline by
+  default; to fail them, prepend `FailOnNull` (`Chain[FailOnNull, …]`); to strip a null-valued
+  header target, prepend `RemoveMemberOnNull`; synthesize via `SynthesizeIfNull`. No auto-conversion
+  of old config — the migration table is in the user guide.
+- **Behavioural correction:** header `clear` now removes valued **and** null-valued occurrences
+  (matches the long-standing docs; the old code left valued siblings alone).
+- **Threat-model policy change:** plugins are classed *trusted*; classpath ownership is the
+  project's accepted top-level risk; untrusted-input handling is unchanged.
+- Zero-copy/identity property unchanged.
+
 Config (breaking):
 
 - `ApplyTo`: `absent` → `onAbsentMember`; `to:` → `recordMember:`; `header(<name>)` →
