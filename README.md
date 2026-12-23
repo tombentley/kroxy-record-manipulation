@@ -22,6 +22,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-filter` | The Kroxylicious filter plugin itself |
 | `manipulation-plugins` | Built-in plugins (e.g. `InjectHeader`, `OnError`, the presence gates `FailOnNull`/`RemoveMemberOnNull`/`SynthesizeIfNull`) |
 | `manipulation-path-core` | Format-agnostic path selection: the compiled selector grammar, RFC 6901 locators and the `Match` API consumed by every path-based feature (internal library) |
+| `manipulation-validation-check` | The check engine for business-domain validation: the neutral `CheckValue` model, the `Check` SPI and the CEL backend that evaluates configured checks (internal library) |
 | `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact |
 | `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and its parser artifact (payload validation against a registry schema) |
 | `manipulation-schema-model` | The schema model a registry serves: typed schema ids, tree types, the compiler SPI and the compiled-schema container (library, not a plugin) |

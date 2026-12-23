@@ -51,6 +51,7 @@
         <module>manipulation-filter</module>
         <module>manipulation-plugins</module>
         <module>manipulation-path-core</module>
+        <module>manipulation-validation-check</module>
         <module>manipulation-format-json-jackson2</module>
         <module>manipulation-format-avro-generic</module>
         <module>manipulation-schema-model</module>
@@ -100,6 +101,8 @@
         <micrometer.version>1.17.1</micrometer.version>
         <!-- Aligned with the versions Kroxylicious 0.25.1 builds against (kroxylicious-parent jackson.version / slf4j.version) -->
         <jackson.version>2.22.3</jackson.version>
+        <!-- dev.cel, the CEL expression engine used by manipulation-validation-check for domain-validation checks -->
+        <cel.version>0.11.1</cel.version>
         <!-- Jayway JsonPath, used by manipulation-format-json-jackson2 to evaluate the configured paths -->
         <json-path.version>2.9.0</json-path.version>
         <!-- org.apache.avro, used by manipulation-format-avro-generic to decode-validate Avro payloads -->
@@ -167,6 +170,11 @@
                 <version>${jackson.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>dev.cel</groupId>
+                <artifactId>cel</artifactId>
+                <version>${cel.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.jayway.jsonpath</groupId>

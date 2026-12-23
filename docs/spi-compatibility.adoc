@@ -311,7 +311,7 @@ Anything less explicit is treated as an accident, not a decision.
 [#pre-freeze-changes]
 == Pre-freeze changes, recorded once
 
-Both plans that shaped the covered packages executed before any release was cut, under a
+All plans that shaped the covered packages executed before any release was cut, under a
 POC regime: nothing below was a break of a promise in force. They are recorded here as
 one section because together they are the delta between the packages as originally
 conceived and the packages as they exist — not as a changelog, and not as a promise.
@@ -350,8 +350,18 @@ The *format extraction* change (payload-scope validation vocabulary):
   non-conformance, carrying the capped, defensive-copied problem list. A payload fault is
   not a registry fault: it never poisons a registry cache entry.
 
-Neither set is in force as a compatibility promise yet — the freezing release has not
-been designated (<<freezing-release>>). Both are upstream of the freeze and inside the
+The *domain validation* change (business-rule violation vocabulary):
+
+* New type in `spi.error`: `ValidationException` — the permanent failure for a payload that
+  conforms to its schema but violates a configured business-domain rule, carrying the capped,
+  defensive-copied problem list (`ValidationProblem` reused unchanged; no new problem type).
+  Sibling of `SchemaConformanceException`, distinguished by type so logs and `recordErrors` can
+  tell a producer fault from a deployer-authored constraint; `SchemaConformanceException`'s
+  javadoc cross-references it. Additive only: no existing type changed shape; the sealed
+  `TransformException` root is untouched (subclassing a case is additive).
+
+None of the sets is in force as a compatibility promise yet — the freezing release has not
+been designated (<<freezing-release>>). All are upstream of the freeze and inside the
 silence of it: when the freezing release is designated, the covered surface is simply
 what these modules then export, and <<versioning-rules>> applies from there.
 

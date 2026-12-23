@@ -25,7 +25,10 @@
  *
  * <p>{@link io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException} belongs here
  * for the same reason: a payload-scope, permanent (never a registry fault) outcome of the parse-and-check
- * channel — {@code spi.payload}'s vocabulary mapped to the one failure taxonomy both scopes share.</p>
+ * channel — {@code spi.payload}'s vocabulary mapped to the one failure taxonomy both scopes share.
+ * {@link io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException} is its sibling for the
+ * domain-validation channel — a payload that conforms to its schema but violates a configured business rule;
+ * the two are distinct failure classes with distinct causes, never to be collapsed in metrics or logs.</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)
