@@ -1,6 +1,6 @@
 # 0012. Read-only record context on both scopes; steps never see the wire record
 
-Status: Accepted
+Status: Accepted (amended by 0026)
 Date: 2026-12-17 (decided 2026-12-15 – 2026-12-16)
 Origin: `dev/plans/2026-12-spi-redesign.md` X1, S5, G1 (deleted; see git history); `c49c4ab`,
 `b0089ce`, `ba2adb6`

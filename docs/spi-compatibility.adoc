@@ -309,7 +309,7 @@ Anything less explicit is treated as an accident, not a decision.
 [#pre-freeze-changes]
 == Pre-freeze changes, recorded once
 
-Both plans that shaped the covered packages executed before any release was cut, under a
+Every change recorded in this section executed before any release was cut, under a
 POC regime: nothing below was a break of a promise in force. They are recorded here as
 one section because together they are the delta between the packages as originally
 conceived and the packages as they exist — not as a changelog, and not as a promise.
@@ -348,10 +348,24 @@ The *format extraction* change (payload-scope validation vocabulary):
   non-conformance, carrying the capped, defensive-copied problem list. A payload fault is
   not a registry fault: it never poisons a registry cache entry.
 
-Neither set is in force as a compatibility promise yet — the freezing release has not
-been designated (<<freezing-release>>). Both are upstream of the freeze and inside the
-silence of it: when the freezing release is designated, the covered surface is simply
-what these modules then export, and <<versioning-rules>> applies from there.
+The *payload header editing* change (editing the record's headers from payload scope):
+
+* `spi.payload.PayloadContext` gains two *default* methods: `appendHeader(String key,
+  byte[] value)` and `boolean removeLastHeader(String key)`. Additive by construction;
+  existing implementations keep theirs and inherit defaults that throw
+  `UnsupportedOperationException` (out-of-band, including `simple()`), not a compile-time
+  failure — an interface default-method addition is MINOR-additive. `headers()` is
+  unchanged: still the as-of-this-step snapshot. The two operations are applied in call
+  order when the enclosing bridge folds them into the member edit on a `Result.Value`
+  outcome, and discarded on `Result.Problems`, on a thrown exception and on
+  `Result.Clear`. `key` is non-null, non-empty, anything else is
+  `IllegalArgumentException`.
+
+None of the recorded changes is in force as a compatibility promise yet — the freezing
+release has not been designated (<<freezing-release>>). All are upstream of the freeze
+and inside the silence of it: when the freezing release is designated, the covered
+surface is simply what these modules then export, and <<versioning-rules>> applies from
+there.
 
 [#for-plugin-developers]
 == For plugin developers
@@ -377,7 +391,9 @@ What you may rely on:
   accessors `offset()`/`timestamp()`/`sequence()`/`sizeInBytes()`, and the matching
   `PayloadContext` default methods plus `headers()` with `HeaderView`): the values are
   present in a managed pipeline, frozen as to type and meaning; out-of-band, the
-  payload-scope accessors stay absent (null/empty) — that behaviour is frozen too.
+  payload-scope accessors stay absent (null/empty) — that behaviour is frozen too. The
+  `PayloadContext` header editing operations (`appendHeader`/`removeLastHeader`) are present
+  as default methods from the same point: additive evolution only.
 * Deprecation warnings ahead of removal, and removal only in a major.
 
 What you may not rely on:
