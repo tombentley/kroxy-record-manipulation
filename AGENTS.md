@@ -13,6 +13,7 @@ commit.** For this rule, "module" means any of:
   `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`, `manipulation-schema-model`,
   `manipulation-framing-confluent`,
   `manipulation-schema-registry`,
+  `manipulation-path-core`,
   `manipulation-test-plugins`, `manipulation-it`, `docs`);
 - `demo/schema-registry-validate/` (a standalone demonstration, not a reactor module).
 

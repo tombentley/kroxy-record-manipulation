@@ -50,6 +50,7 @@
         <module>manipulation-budget</module>
         <module>manipulation-filter</module>
         <module>manipulation-plugins</module>
+        <module>manipulation-path-core</module>
         <module>manipulation-format-json-jackson2</module>
         <module>manipulation-format-avro-generic</module>
         <module>manipulation-schema-model</module>
