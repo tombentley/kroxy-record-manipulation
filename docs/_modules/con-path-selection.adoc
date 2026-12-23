@@ -1,0 +1,65 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#path-selection]
+= Path selection and locators: addresses, not expressions
+
+[role="_abstract"]
+Path-based plugins (payload masking, field-level encryption, domain validation) need to say *where* in a
+payload tree a step applies. The selector is this project's answer: a small, static grammar compiled once at
+startup by `manipulation-path-core`, interpreted by a per-format binding that walks the format's own tree.
+The selector names addresses — it never computes values.
+
+The one rule to internalise: **path = address, expression = logic.** A selector locates positions; deciding
+*what to do* with them, or filtering by their content, is the job of the plugin and of any check expression it
+runs. Selection has no functions, no arithmetic, no scripts and no filters — if an idea requires evaluating an
+expression over a value, it does not belong in a selector.
+
+== The grammar in one table
+
+|---|---|
+| Token | Meaning |
+| `$` | the root; the only way to spell it |
+| `.name` / `['name']` | a member of an object / field of a record / map key — `['name']` for names with spaces, quotes or other specials; escapes `\'` and `\\` |
+| `[n]` | the array/repeated item at index `n` — non-negative, no leading zeros |
+| `*` | every member, key or item at this position |
+| `..name` / `..*` / `..['name']` | deep scan — apply the segment at every depth |
+| `#…` | reserved; rejected at compile time |
+
+Whitespace is insignificant. `$.card.number`, `$..cvv`, `$.a[*].b` and `$` are all valid; `$.a[-1]`, `$.a[01]`,
+`#42`, unterminated quotes and trailing garbage are compile-time failures naming the offset and the reason —
+a malformed selector fails at startup, never per record.
+
+== RFC 6901 pointers are accepted too
+
+Every RFC 6901 pointer is also a selector: `/card/number` names exactly the positions `card` then `number`. The
+segments are escaped the usual way (`~0` for `~`, `~1` for `/`); a canonical decimal token is an index, anything
+else is a name, whitespace is significant inside a pointer (it is raw locator text), and the empty string is not
+accepted (the root is spelled `$`). Paths go in as configuration and locators come out as reporting, so a locator
+this project emitted for a match can be pasted into a selector and means the same position.
+
+== What a match carries
+
+A binding's walk delivers a `Match` per matched position:
+
+* `locator()` — the RFC 6901 locator of the position (root → `""`, unbounded, control characters raw;
+  escaping is the sink's job);
+* `value()` / `position()` — the value and the position, typed per the binding's javadoc;
+* `replace(Object)` — replaces the value at the position, with binding-defined semantics; validation-style
+  consumers never call it.
+
+== Guarantees you can rely on
+
+* Compilation happens once, at startup; the compiled program is immutable and thread-safe.
+* Selection terminates structurally — the grammar has no recursion and no expression language — and walks
+  deeper than 1024 nested containers are rejected by the shared depth guard every binding enforces.
+* There is no injection surface: no regex, no evaluation, no per-record allocation beyond the walk itself.
+* `#number` segments are reserved and rejected in this version family; Avro and JSON reject `#` outright.
+
+The binding's javadoc is the contract for the format specifics (the walk, the node types, the position types);
+this section is the map, not the manual — the javadoc wins any disagreement.

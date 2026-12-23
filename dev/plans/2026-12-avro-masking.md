@@ -1,8 +1,8 @@
 # Plan — Avro data masking (path selection for generic Avro trees)
 
-**Status:** proposed 2026-12-21. Amended by `2026-12-path-core.md` (2026-12-21): the grammar/locator/`Match`
+**Status:** proposed 2026-12-21. Amended by ADRs 0024/0025 (2026-12-21): the grammar/locator/`Match`
 core is factored out into `manipulation-path-core` (owned and ADRed there); `manipulation-avro-path` is the
-Avro *binding* of it. The selector grammar table and locator rules live in the path-core plan, not here.
+Avro *binding* of it. The selector grammar table and locator rules live in ADR 0024, not here.
 Amended 2026-12-21 (owner ruling): zero-candidate artifact poisoning adopted family-wide (see below).
 
 **Goal.** A Proxy User masks selected parts of Confluent-framed Avro records in flight: the schema is
@@ -26,8 +26,7 @@ each configured *mask* — a binding `{path, with}` — replaces the values the 
 ## Settled decisions (from the pre-plan thrash, 2026-12-21)
 
 - **Selection engine: our own grammar**, an RFC 9535-flavoured subset — specified, with the rejected alternatives
-  (CEL, Jayway, JMESPath, JSONata, RFC 6901 alone, scripts), in `2026-12-path-core.md` and the ADRs filed from
-  it. CEL remains a possible optional predicate backend later, behind the internal predicate seam (demand-gated).
+  (CEL, Jayway, JMESPath, JSONata, RFC 6901 alone, scripts), in ADR 0024. CEL remains a possible optional predicate backend later, behind the internal predicate seam (demand-gated).
 - **Two new modules.** `manipulation-avro-path` (the Avro **binding**: schema-context walk over the compiled
   schema; depends on `manipulation-path-core`; no registry deps — reusable by `manipulation-format-avro-generic`
   for #38) and `manipulation-avro-mask` (the `AvroMask` plugin; depends on `manipulation-schema-registry`,
@@ -55,7 +54,7 @@ each configured *mask* — a binding `{path, with}` — replaces the values the 
 
 Every match reports an **RFC 6901 JSON Pointer**. Locator semantics, escaping, bounds (unbounded inside the
 core; 256 at the `ValidationProblem` boundary) and the selector-⊇-locator property are specified in
-`2026-12-path-core.md`; this plan records only the Avro-specific decisions: Record field → field name; map key →
+ADR 0024; this plan records only the Avro-specific decisions: Record field → field name; map key →
 escaped key; array item → index; unions contribute no segment (Avro's tree carries no union wrapper). Duplicate
 map keys along a locator path are an accepted, documented ambiguity (Avro permits duplicate wire keys; reader
 last-wins). This is the same RFC 6901 shape the JSON artifacts use, reusable for #38.
@@ -103,7 +102,7 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
 ## Architecture and decisions
 
 - **Layer split (grammar in core, walk here).** The grammar, compiler, locator and `Match` live in
-  `manipulation-path-core` (see `2026-12-path-core.md`); `manipulation-avro-path` adds the schema-context
+  `manipulation-path-core` (see ADR 0025); `manipulation-avro-path` adds the schema-context
   tree walk (record field schemas by name/index; array element via `getSchema().getElementType()`; map value
   schema from the enclosing context — maps carry no schema themselves; union branch via
   `GenericData.get().resolveUnion`; decimal via the schema's `LogicalType`). The walk consumes the compiled
@@ -127,7 +126,7 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
    over records/arrays/maps/unions/enums/bytes/decimals, delivering the core's compiled program and `Match`
    (`position()` → `Schema`); locator shape assertions (escaping is core's — tested there); 1024-depth cap
    via the core guard. Grammar/compiler/locator unit tests live in `manipulation-path-core`
-   (`2026-12-path-core.md`).
+   (see ADR 0025).
 2. **`manipulation-avro-mask`** — module + pom + README: `AvroMask` plugin (config binding & startup
    validation, registry plumbing mirroring `SchemaRegistryValidate`, mask pass, coercion engine); the binding
    gains a **schema-enumeration mode** (a walk of the type graph, not the datum, for the artifact-build
@@ -139,7 +138,7 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
    `withBase64` exclusivity, config rejections.
 3. **IT + docs** — `AvroMaskIT` (masked record produces & consumes through the proxy; unrelated member
    untouched); proxy-user-reference entry; developer-guide note (failure-message rule); the path/locator
-   ADRs are filed from `2026-12-path-core.md`, not from this plan's closing PR; final sweep; delete this
+   ADRs (0024, 0025) are already filed; not this plan's closing PR; final sweep; delete this
    plan in the closing PR.
 
 ## Acceptance criteria

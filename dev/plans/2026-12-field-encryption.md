@@ -2,7 +2,7 @@
 
 **Status:** proposed 2026-12-21. Depends on `2026-12-payload-header-editing.md` (the `appendHeader` /
 `removeLastHeader` SPI); requires the Avro/Protobuf masking plans to land first (the mask passes, path
-library, registry machinery). The path selection core is specified in `2026-12-path-core.md` (factored out
+library, registry machinery). The path selection core is specified in ADRs 0024/0025 (factored out
 2026-12-21); references to `manipulation-path-core` below point there. Amended 2026-12-21 (owner ruling):
 zero-candidate artifact poisoning adopted family-wide — this is where it matters most, see Decision 17.
 

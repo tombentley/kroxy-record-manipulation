@@ -46,6 +46,10 @@ include::_modules/con-codec-development.adoc[leveloffset=+2]
 
 include::_modules/con-registry-compiled-parsers.adoc[leveloffset=+2]
 
+== Path selection and locators
+
+include::_modules/con-path-selection.adoc[leveloffset=+1]
+
 include::_modules/ref-configuration-surface.adoc[leveloffset=+1]
 include::_modules/ref-member-targets-config.adoc[leveloffset=+1]
 include::_modules/con-testing-your-plugin.adoc[leveloffset=+1]

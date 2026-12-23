@@ -2,7 +2,7 @@
 
 **Status:** proposed 2026-12-21. Companion to `2026-12-domain-validation.md` (the cross-format plan — message
 policy, module architecture, compilation flow, min/max multiplicity, failure semantics); read that first. Depends on
-`2026-12-path-core.md`, on `2026-12-protobuf-masking.md` (`manipulation-format-protobuf`, and its
+`manipulation-path-core` (ADRs 0024/0025), on `2026-12-protobuf-masking.md` (`manipulation-format-protobuf`, and its
 `manipulation-protobuf-path` binding — land with or before this plan), and shares the value-codec knowledge
 gathered in the field-encryption plan's hardening (uint64 bounds, open enums).
 
@@ -126,7 +126,7 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
 
 - `#42` field-number segments — ruled 2026-12-21: names only; the recorded follow-up is `name#42`
   (assertion modifier, protobuf-only, statically enforced at artifact-build, adopted only on proven need) and
-  its multi-number form for tombstone-recreate fleets; see `2026-12-path-core.md`, Open questions. Family-wide
+  its multi-number form for tombstone-recreate fleets; see ADR 0024. Family-wide
   ADR at adoption time, per the protobuf plan.
 - The remaining silent gap name-based selection cannot close: a selector matching a same-named field with a
   different number after tombstone-recreate — above is the answer when it's ever needed.

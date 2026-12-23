@@ -3,7 +3,7 @@
 **Status:** proposed 2026-12-21. Scheduled, for uniformity with the Avro/Protobuf plans (owner ruling,
 2026-12-21) — not demand-gated. Companion to `2026-12-domain-validation.md` (read it first: message policy,
 module architecture, min/max multiplicity, `ValidationException`, failure semantics — all carry over). Depends on
-`2026-12-path-core.md` and lands a new binding: `manipulation-json-path`. JSON is the uniformity case: same
+`manipulation-path-core` (ADRs 0024/0025) and lands a new binding: `manipulation-json-path`. JSON is the uniformity case: same
 entry shape, same check engine, same failure type — with no position typing and two parse modes (framed vs
 unframed).
 

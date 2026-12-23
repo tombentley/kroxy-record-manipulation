@@ -2,7 +2,7 @@
 
 **Status:** proposed 2026-12-21. Companion to `2026-12-domain-validation.md` (the cross-format plan — message
 policy, module architecture, compilation flow, min/max multiplicity, failure semantics); read that first. Depends on
-`2026-12-path-core.md` and on `2026-12-avro-masking.md`'s `manipulation-avro-path` binding (lands with or
+`manipulation-path-core` (ADRs 0024/0025) and on `2026-12-avro-masking.md`'s `manipulation-avro-path` binding (lands with or
 before this plan; if masking is descoped, the binding lands standalone — this plan does not duplicate it).
 
 **Goal.** An `AvroDomainValidate` payload-scope plugin (nested in `ApplyTo`) that runs configured

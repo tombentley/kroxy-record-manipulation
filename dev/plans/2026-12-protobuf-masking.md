@@ -2,7 +2,7 @@
 
 **Status:** proposed 2026-12-21. Amends `2026-12-avro-masking.md` (module split: the grammar/locator core
 is hoisted into a shared module; that plan's `manipulation-avro-path` becomes a binding). Amended by
-`2026-12-path-core.md` (2026-12-21): the shared core is specified and ADRed there —
+ADRs 0024/0025 (2026-12-21): the shared core is specified and ADRed there —
 `manipulation-path-core` is a first-class module; this plan's `manipulation-protobuf-path` is a *binding* of it.
 Amended 2026-12-21 (owner ruling): zero-candidate artifact poisoning adopted family-wide (see Settled decisions).
 
@@ -65,7 +65,7 @@ referenced files follow it).
   original field names; no wildcards, no repeated-index subscript — repeated allowed only as a terminal
   leaf — no map traversal in stock utilities; lowerCamel spelling in JSON; merge semantics for RPC
   updates): a useful idiom for paths-as-data, **not a selector** — reuse RFC 6901 instead.
-- **Shared core, new binding.** `manipulation-path-core` — now specified in `2026-12-path-core.md`, which owns
+- **Shared core, new binding.** `manipulation-path-core` — now specified in ADRs 0024/0025, which own
   the grammar, the compiler, deep-scan, wildcard, the RFC 6901 locator, the `Match` API and the 1024 depth cap
   (no protobuf/Avro imports, no registry deps). `manipulation-avro-path` and `manipulation-protobuf-path` are
   bindings: schema-context walk (Avro: `Schema`; Protobuf: `Descriptor`/`FieldDescriptor`), delivering the
@@ -91,7 +91,7 @@ referenced files follow it).
   `ConfluentFraming` (magic + id + payload) is unchanged — JSON and Avro keep it.
 - **Zero SPI changes.** New modules unfrozen; internal; READMEs per AGENTS.md from first commit.
 - New modules: `manipulation-protobuf-path`, `manipulation-format-protobuf`,
-  `manipulation-protobuf-mask` (the core is `2026-12-path-core.md`'s deliverable).
+  `manipulation-protobuf-mask` (the core is `manipulation-path-core`'s deliverable, specified in ADRs 0024/0025).
   `manipulation-framing-confluent` and the Avro modules are amended, not replaced.
 
 ## Framing (the one structural delta vs the Avro plan)
@@ -154,7 +154,7 @@ repeated fields and every map entry. Consequences, all documented in the module 
 ## The locator (semi-constraint, kept)
 
 RFC 6901 JSON Pointer — grammar, escaping, bounds (unbounded; `ValidationProblem` boundary truncation the
-only bound) and the superset-of-RFC 6901 property are specified in `2026-12-path-core.md`. This plan records
+only bound) and the superset-of-RFC 6901 property are specified in ADRs 0024/0025. This plan records
 only the protobuf-specific rules: Field → field name (field names match `[a-z][a-z0-9_]*`, so escaping is
 needed only for string map keys); map key → escaped key (integer keys as canonical decimal, `bool` as
 `true`/`false`, parsed position-typed by the walker); repeated item → index; oneof contributes no segment.
@@ -174,7 +174,7 @@ binding's (see that plan's Open questions).
 
 ## Selector grammar (v1 — the core's table, unchanged)
 
-The grammar is the one specified in `2026-12-path-core.md` (RFC 9535 subset: `$`, `.name`, `['name']`, `*`,
+The grammar is the one specified in ADRs 0024/0025 (RFC 9535 subset: `$`, `.name`, `['name']`, `*`,
 `..name`, `..*`, `[n]`; whitespace insignificant; compile errors throw at startup, wrapped in
 `PluginConfigurationException` naming the mask entry index). This binding adds one stricter rule: subscripts
 are parsed against the position's key/index type (typed subscripts, above). Exclusions documented: filters,
@@ -238,7 +238,7 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
 ## Architecture and decisions
 
 - **Layer split.** The grammar, compiler, locator, `Match` and the depth cap live in
-  `manipulation-path-core` (`2026-12-path-core.md`); `manipulation-protobuf-path`: `Descriptor`-bound walk
+  `manipulation-path-core` (ADRs 0024/0025); `manipulation-protobuf-path`: `Descriptor`-bound walk
   (field schemas by
   `FieldDescriptor`; repeated via `getRepeatedField`/`setRepeatedField` element-wise; maps as
   `List<MapEntry>` via the entry descriptor, rebuilt entry-by-entry; oneof via `getContainingOneof()` +
@@ -288,7 +288,7 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
 
 ## Task breakdown (one PR each)
 
-0. **~~Hoist `manipulation-path-core`~~ → moved to `2026-12-path-core.md`** (module, grammar, locator,
+0. **~~Hoist `manipulation-path-core`~~ → landed as ADRs 0024/0025** (module, grammar, locator,
    `Match`, depth cap, ADRs for the path/locator decision). Not repeated here; this plan's task 2 rebases
    onto it.
 1. **`manipulation-format-protobuf`** — module + pom + README: `ProtobufCompiler` (raw type `PROTOBUF`,
@@ -314,7 +314,7 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
    mapping, `withBase64` exclusivity, config rejections.
 5. **IT + docs** — `ProtobufMaskIT` (masked record produces & consumes through the proxy; unrelated member
    untouched; unknown-field bytes preserved end-to-end); proxy-user-reference entry; developer-guide
-   failure-message note; the path/locator ADRs are filed from `2026-12-path-core.md`, not from this plan's
+   failure-message note; the path/locator ADRs already filed as 0024/0025, not from this plan's
    closing PR — this plan's closing PR files only the protobuf-binding/CEL-deferral ADR; final sweep; delete
    this plan in the closing PR.
 
@@ -348,7 +348,7 @@ materialising read) → mask pass → unless nothing matched, re-encode (`toByte
   the candidate on this format (native proto typing, descriptor-checked compilation, presence-correct,
   guaranteed termination); RE2/J only if `matches()` is enabled; never the selector.
 - **Field-number segments** (`#42`) — ruled 2026-12-21: names only for this version of the family; `#n` stays
-  reserved and compile-rejected (see `2026-12-path-core.md`, Open questions, for the ruling and the recorded
+  reserved and compile-rejected (see ADR 0024 — the ruling and the recorded
   `name#42` assertion follow-up for tombstone-recreate, to be adopted only on proven need). Protobuf renames
   are wire-compatible and break name-based selectors — the masking silent-no-match hazard is closed by the
   family-wide artifact-build zero-candidate poisoning adopted 2026-12-21 (see Settled decisions), not by a

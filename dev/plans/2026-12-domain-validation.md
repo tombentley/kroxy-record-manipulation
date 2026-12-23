@@ -2,7 +2,7 @@
 
 **Status:** proposed 2026-12-21; owner rulings of 2026-12-21 applied (see "Owner rulings"). Companion plans:
 `2026-12-domain-validation-avro.md`, `2026-12-domain-validation-protobuf.md`, `2026-12-domain-validation-json.md`
-(all scheduled — JSON added for uniformity by owner ruling). Depends on `2026-12-path-core.md` (the selection
+(all scheduled — JSON added for uniformity by owner ruling). Depends on `manipulation-path-core` and ADRs 0024/0025 (the selection
 core and the ADRs filed from it) and, per format, on the path binding landed by the masking work
 (`manipulation-avro-path` / `manipulation-protobuf-path`) or by the JSON plan (`manipulation-json-path`).
 
@@ -37,7 +37,7 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
 - **No expression language in the selector.** v1 is the path-core Tier-0 grammar only (`$`, `.name`,
   `['name']`, `*`, `..name`, `..*`, `[n]`). `where:` predicates are demand-gated and bind the internal seam;
   functions/projections/filters are rejected for paths, permanently (`path = address, expression = logic`; see
-  `2026-12-path-core.md`).
+  ADR 0024).
 - **No scripting, no I/O, no external calls** in checks. No network, no filesystem, no lookups. The record path
   never blocks.
 - **No Java validator plugin in v1.** The `Check` SPI is format- and engine-agnostic (a Java backend is
@@ -254,7 +254,7 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 6. `#42` field-number segments — ✓ Ruled 2026-12-21: **names only** for this version of the family; `#n` stays
    reserved and compile-rejected. The recorded follow-up is `name#42` (assertion on a name segment;
    multi-number form for tombstone-recreate fleets), adopted only on proven need; see
-   `2026-12-path-core.md`, Open questions.
+   ADR 0024.
 7. **CEL function packs demand-gated.** ✓ Ruled.
 8. **JSON is scheduled, for uniformity** (not demand-gated). ✓ Ruled; the JSON plan carries the full binding +
    plugin design.
