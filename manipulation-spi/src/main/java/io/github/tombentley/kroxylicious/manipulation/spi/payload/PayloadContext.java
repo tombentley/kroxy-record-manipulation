@@ -116,10 +116,81 @@ public interface PayloadContext {
     }
 
     /**
+     * Appends a header at the end of the record's header list, in call order: when this record's header list is
+     * finally folded, this header is placed after every header already present and after anything appended
+     * earlier by this invocation (and by earlier steps). A {@code null} value is legal and produces a
+     * null-valued header — the same shape a null-valued occurrence represents on the wire. The value array is
+     * copied at the call site; mutating it afterwards does not affect the recorded header.
+     *
+     * <p>Inside a managed pipeline the addition is applied to the member edit this invocation completes with:
+     * the operations accumulated by this invocation are folded into the emission when — and only when — the
+     * stage completes with {@code Result.Value}, and the header ops are bound to it as one edit. On
+     * {@code Result.Problems}, on a thrown exception, and on {@code Result.Clear} the accumulated operations are
+     * discarded, the same all-or-nothing rule the member's bytes follow. {@link #headers()} is <em>not</em>
+     * updated by this call — it remains the as-of-this-step view; the op methods are the order-aware surface.
+     * Operations are applied in call order, and {@link #removeLastHeader(String)} observes appends recorded
+     * earlier in the same invocation.</p>
+     *
+     * <p>Out-of-band — tests, or through {@link #simple()} — this method throws
+     * {@code UnsupportedOperationException} rather than silently dropping the addition. Implementations outside a
+     * managed pipeline either accumulate the operations (and fail loudly otherwise) or reject them outright;
+     * silently discarding a member's header additions is never acceptable.</p>
+     *
+     * @param key the header name (Kafka's "key"); must be non-null and non-empty
+     * @param value the header value, or null for a null-valued header; copied at the call site
+     * @throws IllegalArgumentException if {@code key} is null or empty
+     * @throws UnsupportedOperationException if this context does not support editing the record's headers
+     *         (always, out-of-band; only managed-pipeline contexts accumulate operations)
+     */
+    default void appendHeader(String key, @Nullable byte[] value) {
+        requireKey(key);
+        throw new UnsupportedOperationException(
+                "this payload context does not support header editing (header editing is only available inside a managed pipeline)");
+    }
+
+    /**
+     * Removes the <em>last</em> occurrence (by list order) of the given header name from the record's header
+     * list, and reports whether there was one to remove. Returns {@code true} when an occurrence was removed,
+     * {@code false} when none exists — a no-op, not a failure; what {@code false} means for a step's own rigour
+     * is the step's decision, not the bridge's. The removed occurrence may have been appended earlier in this
+     * same invocation (and by earlier steps): the operations are applied in call order, so an append followed by
+     * a removal of the same name cancels out.
+     *
+     * <p>Inside a managed pipeline the removal is applied to the member edit this invocation completes with:
+     * the operations accumulated by this invocation are folded into the emission when — and only when — the
+     * stage completes with {@code Result.Value}, and the header ops are bound to it as one edit. On
+     * {@code Result.Problems}, on a thrown exception, and on {@code Result.Clear} the accumulated operations are
+     * discarded, the same all-or-nothing rule the member's bytes follow. {@link #headers()} is <em>not</em>
+     * updated by this call — it remains the as-of-this-step view; the op methods are the order-aware surface.</p>
+     *
+     * <p>Out-of-band — tests, or through {@link #simple()} — this method throws
+     * {@code UnsupportedOperationException} rather than silently dropping the removal. Implementations outside a
+     * managed pipeline either accumulate the operations (and fail loudly otherwise) or reject them outright;
+     * silently discarding a member's header operations is never acceptable.</p>
+     *
+     * @param key the header name (Kafka's "key"); must be non-null and non-empty
+     * @return {@code true} when the last occurrence of {@code key} was removed, {@code false} when no occurrence exists
+     * @throws IllegalArgumentException if {@code key} is null or empty
+     * @throws UnsupportedOperationException if this context does not support editing the record's headers
+     *         (always, out-of-band; only managed-pipeline contexts accumulate operations)
+     */
+    default boolean removeLastHeader(String key) {
+        requireKey(key);
+        throw new UnsupportedOperationException(
+                "this payload context does not support header editing (header editing is only available inside a managed pipeline)");
+    }
+
+    /**
      * The record's headers, as accumulated as of this step — the same view {@code StepInput.resolved()} presents at
      * record scope: edits from steps before this one are visible, edits from steps after it are not. A
      * null-valued header appears with a null {@link HeaderView#value()}. The list and the views' buffers are
      * valid only until the enclosing record's processing completes.
+     *
+     * <p>This view is stable for the duration of this invocation: it is a snapshot taken as the step started,
+     * and it is <em>not</em> updated by {@link #appendHeader(String, byte[])} or
+     * {@link #removeLastHeader(String)}, those operations apply to the member edit this invocation completes
+     * with, not to this view. The asymmetry is deliberate: {@code headers()} is the stable read surface; the op
+     * methods are the order-aware surface.</p>
      *
      * @return the accumulated headers (never null; empty out-of-band, in tests or through {@link #simple()})
      */
@@ -127,12 +198,20 @@ public interface PayloadContext {
         return List.of();
     }
 
+    private static void requireKey(String key) {
+        if (key == null || key.isEmpty()) {
+            throw new IllegalArgumentException("header key must be non-null and non-empty");
+        }
+    }
+
     /**
      * Returns a minimal payload context: {@link #read} behaves as {@link Payload#as(PayloadCodec)} and
      * {@link #write} creates tree-carried payloads. No metrics, no other observation. Intended for tests and
      * for embedding the payload seam outside a managed pipeline. The record context accessors
      * ({@link #topic()}, {@link #partition()}, {@link #subject()}, {@link #headers()}) are absent here: they
-     * return null / null / null / the empty list.
+     * return null / null / null / the empty list — and the header editing methods
+     * ({@link #appendHeader(String, byte[])}, {@link #removeLastHeader(String)}) throw
+     * {@code UnsupportedOperationException} rather than silently discarding a member's header operations.
      * @return a stateless context
      */
     static PayloadContext simple() {

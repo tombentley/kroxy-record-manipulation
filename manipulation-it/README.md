@@ -31,6 +31,7 @@ Owns none; provides the evidence for them. The ITs pin the externally visible co
 | `MultiManipulationIT` — a failing manipulation with `passthrough` contributes nothing; earlier manipulations' edits stand; later manipulations apply on the raw record (#25) | FR-PIPE-01, FR-CFG-04, FR-ERR-04 |
 | `JsonMaskIT` — property removal end-to-end | UC-1, FR-PLG-04 |
 | `InjectHeaderIT` — static header stamping | UC-2, FR-PLG-03 |
+| `PayloadHeaderEditingIT` — produce-side payload steps stamp headers in call order; a reverse-configured consume path unwinds them LIFO with `removeLastHeader`; the member bytes round-trip | FR-PLG-01, FR-PLG-02 |
 | `RecompressionIT` — batch recompression | FR-BATCH-01, UC-4 |
 
 ## Threat model

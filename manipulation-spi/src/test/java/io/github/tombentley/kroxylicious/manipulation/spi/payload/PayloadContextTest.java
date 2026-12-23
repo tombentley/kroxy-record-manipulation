@@ -61,6 +61,57 @@ class PayloadContextTest {
     }
 
     @Test
+    void appendHeaderOutOfBandThrowsUnsupportedOperationException() {
+        assertThatThrownBy(() -> context.appendHeader("x-stamp", new byte[]{ 1, 2, 3 }))
+                .isInstanceOf(UnsupportedOperationException.class);
+        // a null value is a legal, null-valued header — it is the key that is validated, never the value
+        assertThatThrownBy(() -> context.appendHeader("x-stamp", null))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void removeLastHeaderOutOfBandThrowsUnsupportedOperationException() {
+        assertThatThrownBy(() -> context.removeLastHeader("x-stamp"))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void headerEditingKeyValidationIsJavadocMatched() {
+        assertThatThrownBy(() -> context.appendHeader(null, new byte[]{ 1 }))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> context.appendHeader("", new byte[]{ 1 }))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> context.removeLastHeader(null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> context.removeLastHeader(""))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aThirdPartyContextWithoutHeaderEditingInheritsTheThrowingDefaults() {
+        PayloadContext thirdParty = new PayloadContext() {
+            @Override
+            public <T> T read(Payload payload, PayloadCodec<T> codec) {
+                return payload.as(codec);
+            }
+
+            @Override
+            public <T> Payload write(PayloadCodec<T> codec, T tree) {
+                return Payload.Present.tree(codec, tree);
+            }
+        };
+
+        assertThatThrownBy(() -> thirdParty.appendHeader("x-stamp", null))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> thirdParty.removeLastHeader("x-stamp"))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> thirdParty.appendHeader("", null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> thirdParty.removeLastHeader(null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void aContextMaySupplyRecordContextWithoutChangingReadWrite() {
         PayloadContext withContext = new PayloadContext() {
             @Override

@@ -37,7 +37,7 @@ contract including configuration blocks (see each class); this README points at 
 
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
-| FR-PLG-02 | `Chain` runs payload steps in order; a step's `Result.Problems` (like a thrown exception) aborts the sequence with attribution `chain step <k> ('<plugin>')`; a step's `Result.Clear` short-circuits the remaining steps and is returned as the chain's outcome (not an error, not attributed); chain-in-chain is rejected at configuration time. | `Chain`; `ChainTest` |
+| FR-PLG-02 | `Chain` runs payload steps in order; a step's `Result.Problems` (like a thrown exception) aborts the sequence with attribution `chain step <k> ('<plugin>')`; a step's `Result.Clear` short-circuits the remaining steps and is returned as the chain's outcome (not an error, not attributed); chain-in-chain is rejected at configuration time; header operations recorded by one link accumulate across the links in call order and fold at the enclosing bridge. | `Chain`; `ChainTest`, `ApplyToTest` |
 | FR-PLG-03 | `InjectHeader` sets a static UTF-8 header (`replace: first\|last\|none`, `whenAbsent: noop\|addFirst\|addLast`) against the accumulated record; `OnError` absorbs a failure standing from an earlier step (`on: permanent\|any`) by clearing key, value and/or headers. | `InjectHeader`, `OnError`; `InjectHeaderTest`, `OnErrorTest`, `InjectHeaderFoldTest` |
 | UC-2 | Stamp a static header on ingress/egress. | `InjectHeaderIT` (`manipulation-it`) |
 | UC-5 | Clear a bad value instead of failing the partition. | `OnErrorTest#permanentFailureAbsorbedByDefault`; `firstAbsorberWins` (`manipulation-filter`) |

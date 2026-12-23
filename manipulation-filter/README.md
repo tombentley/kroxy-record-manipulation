@@ -52,7 +52,7 @@ the wiring are internal and carry comments, not API commitments.
 | FR-ERR-05 | Failures not attributable to a step (decode caps, engine errors) always behave as `fail`. | `terminalPolicyOf` |
 | FR-ERR-06 | The permanent/temporary category survives step boundaries, `ApplyTo` and `Chain`, including subclasses. | `ApplyToTest`, `ChainTest` |
 | FR-RES-01 | An estimated charge per matched message (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating) is reserved from the filter definition's `InflightBudget` before processing and released after forwarding, on every path — a reservation, not a heap quota; unmatched messages are never charged. | `withBudget`, `MessageCharge`; `unmatchedMessageIsNotCharged` |
-| FR-PLG-01 | `ApplyTo` (record scope) applies one payload-scope `via` step to a `recordMember`; every targeted member transits the pipeline in all presence cases — absent (tombstone, keyless record, null-valued header occurrence) as `Payload.Null`, zero-byte as `Payload.Empty` — and the outcome is mapped kind-aware at the write-back: `Value(Present)` sets bytes, `Value(Empty)` sets a zero-byte member, `Value(Null)` leaves the member absent (drops the occurrence), `Clear` ensures the member is absent (`clearKey()`/`clearValue()`, `removeAll(name)` for a header target), `Problems` fails permanently, attributed to the nested plugin. | `ApplyTo`, `ApplyToConfig`; `ApplyToTest` |
+| FR-PLG-01 | `ApplyTo` (record scope) applies one payload-scope `via` step to a `recordMember`; every targeted member transits the pipeline in all presence cases — absent (tombstone, keyless record, null-valued header occurrence) as `Payload.Null`, zero-byte as `Payload.Empty` — and the outcome is mapped kind-aware at the write-back: `Value(Present)` sets bytes, `Value(Empty)` sets a zero-byte member, `Value(Null)` leaves the member absent (drops the occurrence), `Clear` ensures the member is absent (`clearKey()`/`clearValue()`, `removeAll(name)` for a header target), `Problems` fails permanently, attributed to the nested plugin. Header operations recorded by the nested step (`appendHeader` / `removeLastHeader`) fold into the member edit on `Value` only — discarded on `Problems`, exception and `Clear`. | `ApplyTo`, `ApplyToConfig`; `ApplyToTest`, `PayloadHeaderEditingIT` |
 | NFR-SAFE-01 | Fail closed: nothing partly processed is emitted. | `RecordManipulationFilter`; `FailClosedIT` |
 | NFR-SAFE-02 | `passthrough` is opt-in, never default; configuration errors fail startup. | `ErrorPolicy` (`config`); `proxy-user-reference.adoc#startup-validation` |
 | NFR-PERF-01 | Steps do not block the assembly thread; stages may complete on any thread and are marshalled back to the assembly executor. | `RecordManipulationFilter`; `TransformOptions#executor` |
@@ -101,7 +101,10 @@ failures (`UNKNOWN_SERVER_ERROR`) — the filter does not hide them.
   block's edits, so one manipulation's redaction survives another's failure (#25).
 - **`ApplyTo` is the one seam between scopes.** A record-scope step applies one payload-scope plugin to one member;
   nested failures keep their permanent/temporary category (`ApplyTo.viaFailure` preserves the case; anything else
-  is permanent). Keeps configuration flat; chains nest one level (`Chain` refuses nesting at startup).
+  is permanent). A payload-scope step may edit the record's headers through the record context
+  (`appendHeader` / `removeLastHeader`); the operations accumulate per record, are visible across `Chain` links
+  in call order, and fold into the member edit at the bridge on `Result.Value` only — discarded wholesale on
+  `Problems`, exception and `Clear`. Keeps configuration flat; chains nest one level (`Chain` refuses nesting at startup).
 - **Two scopes of error policy deliberately asymmetric.** `drop` exists only fetch-side; produce-side drops are
   rejected at startup *and* at the pipeline. `respond` short-circuits produce (broker never sees the request → no
   broker-side duplicates on client retry) and error-codes only guilty partitions fetch-side.

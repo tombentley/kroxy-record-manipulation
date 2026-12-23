@@ -43,6 +43,8 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
+import edu.umd.cs.findbugs.annotations.Nullable;
+
 /**
  * The bridge between the record scope and the payload scope: applies a nested payload-scope step to one record
  * member — the key, the value, or every header with an exact, configured name — inside an otherwise record-scope
@@ -81,6 +83,23 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
  *   <li><b>Record context.</b> The nested step sees the topic, partition index and client subject of the record
  *       it is working on, and the headers as accumulated as of this step — never the raw wire headers. They are
  *       built fresh for each invocation ({@code PayloadContext.topic()/partition()/subject()/headers()}).</li>
+ *   <li><b>Header operations.</b> The nested step may ask the record context to append a header
+ *       ({@code PayloadContext.appendHeader(name, value)} — a null value is legal and produces a null-valued
+ *       header; the value is copied at the call site) or to remove the last occurrence of one
+ *       ({@code PayloadContext.removeLastHeader(name)} — true when an occurrence was removed, false when none
+ *       exists; false is a no-op, never a failure by itself). The operations are applied in call order and are
+ *       folded into the member edit this step emits — as one edit — only on a {@code Result.Value} outcome;
+ *       they are discarded wholesale on {@code Result.Problems}, on a thrown exception and on
+ *       {@code Result.Clear}, exactly as the member's bytes are. {@code headers()} is <em>not</em> updated by
+ *       these calls; it stays the as-of-this-step snapshot. Operations recorded by one chain link are visible
+ *       to the links after it, and the fold happens once, at this bridge. The context is per record (one for
+ *       the whole {@code transform} invocation), so for a header target — where the stage is invoked once per
+ *       occurrence — an unconditional {@code appendHeader} stamps once per occurrence; a step that wants
+ *       exactly-once-per-record semantics over a multi-occurrence target must arrange that itself (e.g. target
+ *       {@code recordValue}/{@code recordKey} instead). A header operation whose member is itself the targeted
+ *       header-occurrence votes absent: the drop wins (the occurrence is gone from the folded list) — stamping
+ *       headers from a header-target member is legal, but the operations are applied to the post-drop list and
+ *       can differ from what was observed mid-invocation.</li>
  *   <li><b>Identity.</b> A payload-scope step that returns its argument unchanged leaves the record untouched;
  *       if nothing changes, this step emits an edit equivalent to {@code RecordEdit.keep()}. Per occurrence, for
  *       a header target: an occurrence whose stage returns the occurrence's argument reference-identical is left
@@ -199,7 +218,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             // while a failure is standing this step is not invoked (recover is, instead); and a drop edit
             // ends the pipeline before any later step runs
             ResolvedRecord resolved = input.resolved();
-            PayloadContext payloadContext = recordContext(input, resolved);
+            RecordContext payloadContext = recordContext(input, resolved);
             return switch (target.kind()) {
                 case KEY -> applyScalar(resolved, true, payloadContext);
                 case VALUE -> applyScalar(resolved, false, payloadContext);
@@ -211,9 +230,11 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
          * Builds the per-invocation context for the nested payload-scope step: the topic, partition index and
          * client subject of the record being processed, plus the headers as accumulated as of this step (the resolved
          * view this bridge already resolved — never the raw wire headers). The underlying read/write behaviour
-         * is the stateless pass-through of {@link PayloadContext#simple()}.
+         * is the stateless pass-through of {@link PayloadContext#simple()}. The context also accumulates the
+         * header operations the step records while it runs; they are folded onto the emission (on a
+         * {@code Result.Value} outcome) or discarded with the invocation (otherwise).
          */
-        private static PayloadContext recordContext(StepInput input, ResolvedRecord resolved) {
+        private static RecordContext recordContext(StepInput input, ResolvedRecord resolved) {
             return new RecordContext(input.topic(), input.partition(), input.subject(), resolved.headers());
         }
 
@@ -221,7 +242,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             viaService.close(via);
         }
 
-        private CompletionStage<StepOutcome> applyScalar(ResolvedRecord resolved, boolean key, PayloadContext payloadContext) {
+        private CompletionStage<StepOutcome> applyScalar(ResolvedRecord resolved, boolean key, RecordContext payloadContext) {
             ByteBuffer member = key ? resolved.key() : resolved.value();
             String what = key ? "key" : "value";
             // the absent member flows through the pipeline as a Null member — visible to the stage, never skipped
@@ -230,32 +251,33 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             return viaCall(in, what, payloadContext).thenApply(result -> {
                 switch (result) {
                     case Result.Clear<Payload> clear -> {
-                        // "ensure the targeted member is absent"; an already-absent key/value is a no-op
+                        // "ensure the targeted member is absent"; an already-absent key/value is a no-op.
+                        // Clear discards the header operations accumulated by this invocation wholesale.
                         return absent ? new StepEdit(RecordEdit.keep()) : clearEdit(key);
                     }
                     case Result.Value<Payload> value -> {
                         Payload out = value.root();
                         if (out == in) {
-                            return new StepEdit(RecordEdit.keep());
+                            return withHeaderOps(new StepEdit(RecordEdit.keep()), payloadContext);
                         }
                         if (out instanceof Payload.Null) {
                             // the stage voted the member ends absent (an absent member's argument is the
                             // singleton Null and an out of Null is reference-identical, so this arm is
                             // reachable only when the member exists)
-                            return clearEdit(key);
+                            return withHeaderOps(clearEdit(key), payloadContext);
                         }
                         ByteBuffer bytes = ByteBuffer.wrap(toByteArray(out.bytes()));
                         RecordEdit edit = key
                                 ? RecordEdit.builder().key(bytes).build()
                                 : RecordEdit.builder().value(bytes).build();
-                        return new StepEdit(edit);
+                        return withHeaderOps(new StepEdit(edit), payloadContext);
                     }
                     case Result.Problems<Payload> problems -> throw problemsFailure(problems, what); // unreachable: viaCall maps Problems to a permanent failure
                 }
             });
         }
 
-        private CompletionStage<StepOutcome> applyHeader(ResolvedRecord resolved, PayloadContext payloadContext) {
+        private CompletionStage<StepOutcome> applyHeader(ResolvedRecord resolved, RecordContext payloadContext) {
             String name = Objects.requireNonNull(target.headerName());
             List<HeaderView> headers = resolved.headers();
             List<Integer> targets = new ArrayList<>();
@@ -306,18 +328,20 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                     }
                 }
                 if (clearAll) {
-                    // "ensure the header target is absent": every occurrence with the name — valued and null-valued
+                    // "ensure the header target is absent": every occurrence with the name — valued and null-valued.
+                    // Clear discards the header operations accumulated by this invocation wholesale.
                     return removeHeadersEdit(name);
                 }
                 if (!changed) {
-                    return new StepEdit(RecordEdit.keep());
+                    return withHeaderOps(new StepEdit(RecordEdit.keep()), payloadContext);
                 }
                 // occurrences that voted absent are removed, highest index first
                 List<Integer> dropIndices = drop.stream().map(targets::get).sorted(java.util.Comparator.reverseOrder()).toList();
                 for (int index : dropIndices) {
                     resultHeaders.remove(index);
                 }
-                return new StepEdit(RecordEdit.builder().headers(HeaderEdits.replaceWith(resultHeaders)).build());
+                return withHeaderOps(new StepEdit(RecordEdit.builder().headers(HeaderEdits.replaceWith(resultHeaders)).build()),
+                        payloadContext);
             });
         }
 
@@ -325,6 +349,30 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             return new StepEdit(key
                     ? RecordEdit.builder().clearKey().build()
                     : RecordEdit.builder().clearValue().build());
+        }
+
+        /**
+         * Folds the header operations accumulated by this invocation onto the emission: the member edit the
+         * stage produced plus the operations applied in call order, as one edit. Emissions built on a
+         * {@code Result.Value} outcome call this; on {@code Problems}, on a thrown exception and on
+         * {@code Result.Clear} it is not called — the operations are discarded wholesale, the same
+         * all-or-nothing rule the member's bytes follow. The fold is empty (the emission returned
+         * reference-identical) when no operation was recorded.
+         */
+        private static StepEdit withHeaderOps(StepEdit emission, RecordContext context) {
+            List<HeaderOp> ops = context.operations();
+            if (ops.isEmpty()) {
+                return emission;
+            }
+            HeaderEdits.Builder headerOps = HeaderEdits.builder();
+            for (HeaderOp op : ops) {
+                switch (op) {
+                    case HeaderOp.AppendLast append -> headerOps.addLast(append.key(), append.value());
+                    case HeaderOp.RemoveLast remove -> headerOps.removeLast(remove.key());
+                }
+            }
+            RecordEdit headerOpsEdit = RecordEdit.builder().headers(headerOps.build()).build();
+            return new StepEdit(emission.edit().andThen(headerOpsEdit));
         }
 
         private static StepEdit removeHeadersEdit(String name) {
@@ -385,21 +433,102 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         }
 
         /**
+         * One header operation recorded by the nested step during one invocation, in call order. Applied to the
+         * member emission at fold time; also applied to a working copy on each call so
+         * {@code removeLastHeader} can report truthfully.
+         */
+        private sealed interface HeaderOp {
+            /** Append {@code value} (bytes copied at the call site; null = null-valued occurrence) under {@code key}. */
+            record AppendLast(String key, @Nullable byte[] value) implements HeaderOp {
+                public AppendLast {
+                    value = value == null ? null : value.clone();
+                }
+
+                @Override
+                public @Nullable byte[] value() {
+                    return value == null ? null : value.clone();
+                }
+            }
+
+            /** Remove the last occurrence of {@code key} by list order. */
+            record RemoveLast(String key) implements HeaderOp {}
+        }
+
+        /**
          * The per-invocation record context handed to the nested payload-scope step: the topic, partition
          * index and client subject of the record being processed, and the headers as accumulated as of this step.
-         * Read/write delegate to the stateless pass-through of {@link PayloadContext#simple()}.
+         * Read/write delegate to the stateless pass-through of {@link PayloadContext#simple()}. Header operations
+         * recorded through {@link PayloadContext#appendHeader} / {@link PayloadContext#removeLastHeader} are
+         * accumulated here, in call order, against a working copy of the resolved header list; the working copy
+         * is discarded with the invocation and the operations are folded onto the emission by {@link #withHeaderOps}.
          */
-        private record RecordContext(String topic, Integer partition, Subject subject,
-                                     List<HeaderView> headers)
-                implements PayloadContext {
+        private static final class RecordContext implements PayloadContext {
 
             private static final PayloadContext DELEGATE = PayloadContext.simple();
 
+            private final String topic;
+            private final Integer partition;
+            private final Subject subject;
+            private final List<HeaderView> headers; // the as-of-this-step snapshot handed out by headers()
+            private final List<HeaderView> working; // resolved headers with the recorded ops applied in call order
+            private final List<HeaderOp> ops = new ArrayList<>();
+
+            private RecordContext(String topic, Integer partition, Subject subject, List<HeaderView> headers) {
+                this.topic = topic;
+                this.partition = partition;
+                this.subject = subject;
+                this.headers = List.copyOf(headers);
+                this.working = new ArrayList<>(this.headers);
+            }
+
+            /** The operations recorded so far, in call order. */
+            List<HeaderOp> operations() {
+                return ops;
+            }
+
+            @Override
+            public String topic() {
+                return topic;
+            }
+
+            @Override
+            public Integer partition() {
+                return partition;
+            }
+
+            @Override
+            public Subject subject() {
+                return subject;
+            }
+
             @Override
             public List<HeaderView> headers() {
-                // the stored list is already an unmodifiable copy (built by headerViews); hand out another
-                // List.copyOf view so the internal representation never leaks
+                // the stored list is already an unmodifiable copy; hand out another List.copyOf view so the
+                // internal representation never leaks
                 return List.copyOf(headers);
+            }
+
+            @Override
+            public void appendHeader(String key, @Nullable byte[] value) {
+                requireKey(key);
+                byte[] copy = value == null ? null : value.clone();
+                ops.add(new HeaderOp.AppendLast(key, copy));
+                working.add(new HeaderView(key, copy == null ? null : ByteBuffer.wrap(copy).asReadOnlyBuffer()));
+            }
+
+            @Override
+            public boolean removeLastHeader(String key) {
+                requireKey(key);
+                for (int i = working.size() - 1; i >= 0; i--) {
+                    if (working.get(i).name().equals(key)) {
+                        working.remove(i);
+                        ops.add(new HeaderOp.RemoveLast(key));
+                        return true;
+                    }
+                }
+                // record the no-op removal anyway so the fold replays the same sequence the working copy saw
+                ops.add(new HeaderOp.RemoveLast(key));
+                return false;
             }
 
             @Override
@@ -410,6 +539,12 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             @Override
             public <T> Payload write(PayloadCodec<T> codec, T tree) {
                 return DELEGATE.write(codec, tree);
+            }
+
+            private static void requireKey(String key) {
+                if (key == null || key.isEmpty()) {
+                    throw new IllegalArgumentException("header key must be non-null and non-empty");
+                }
             }
         }
     }

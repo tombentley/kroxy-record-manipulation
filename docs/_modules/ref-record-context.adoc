@@ -55,3 +55,47 @@ pipeline) the payload-scope accessors are absent on purpose: `topic()`, `partiti
 and `subject()` return null and `headers()` returns the empty list. If your plugin
 needs the record context, drive it through a managed pipeline (or stub the accessors in
 tests) — the defaults are the deferral, not a promise to back-fill later.
+
+[#editing-the-headers]
+== Editing the headers from a payload-scope step
+
+A payload-scope step nested in a managed pipeline may edit the record's headers:
+`appendHeader(key, value)` appends at the end of the header list, in call order, and
+`removeLastHeader(key)` removes the last occurrence of `key` and returns `true` —
+or `false` when none exists, a no-op, never a failure by itself. A null `value` is
+legal and produces a null-valued occurrence; the value array is copied at the call
+site. `key` must be non-null and non-empty, or `IllegalArgumentException`. Kafka has
+no canonical guidance on header multiplicity, ordering or null values; these
+semantics (call order, last-occurrence removal, null-valued occurrences) are the
+contract — nothing else is implied.
+
+* *Ordering.* Operations are applied in the order the step calls them. Linked steps
+  (in a `Chain`) accumulate in configured order: link A's appends are visible to
+  link B, and to `removeLastHeader`, after link A completes. `appendHeader` then
+  `removeLastHeader` of the same key in one invocation cancels out.
+* *Stacked instances compose LIFO.* Two passes of a stamping step over one record —
+  an outer stamp then an inner stamp, the innermost appended last — unwind in reverse
+  with `removeLastHeader` alone: each strips its own stamp as the last occurrence.
+  Configure the consume path in the reverse of the produce order.
+* *`headers()` does not reflect a step's own operations.* `headers()` stays the
+  as-of-this-step snapshot for the whole invocation; the op methods are the
+  order-aware surface, `headers()` is the stable one. There is no read-your-writes.
+* *The outcome rules are the member's rules.* The operations are folded into the
+  member edit the step completes with — as one edit — only when the step completes
+  with `Result.Value`. On `Result.Problems`, on a thrown exception, and on
+  `Result.Clear` the accumulated operations are discarded wholesale, exactly as the
+  member's bytes are; a failure in one link of a `Chain` discards every link's
+  additions. A step that calls no operations leaves the emission byte- and
+  header-identical to today's.
+* *Out-of-band, both methods throw* `UnsupportedOperationException` instead of
+  silently dropping the operations — `PayloadContext.simple()` and third-party
+  contexts that do not accumulate. Implement header editing by nesting the step in a
+  managed pipeline.
+* *Header targets are subtle.* When the step targets a header, the stage is invoked
+  once per occurrence against one shared context: an unconditional `appendHeader`
+  stamps once per occurrence. Operations whose targeted member itself votes absent
+  are applied to the post-drop list. For exactly-once-per-record stamping, target
+  `recordValue` or `recordKey` instead.
+
+Later steps — record-scope and payload-scope alike — see the folded headers as part
+of the pipeline's resolved view; the raw wire headers are never visible anywhere.

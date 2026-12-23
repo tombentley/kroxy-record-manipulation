@@ -74,6 +74,10 @@ import static org.slf4j.LoggerFactory.getLogger;
  *       later steps are not invoked — and fails the member, attributed to that step: the chain wraps the problems
  *       in a permanent exception naming the 1-based step index and the step's plugin, and the enclosing bridge
  *       adds the member context.</li>
+ *   <li>Operations recorded against the record context by one link — header operations in particular
+ *       ({@code PayloadContext.appendHeader} / {@code removeLastHeader}) — accumulate across the links in call
+ *       order; they are visible to later links and fold onto (or are discarded with) the member edit at the
+ *       enclosing bridge, exactly as the member's bytes do.</li>
  *   <li><b>First failure aborts.</b> If a step fails — or returns a null stage, completes with a null result,
  *       throws, or completes with {@link Result.Problems} — the chain stops and the member fails; later steps are
  *       not invoked. Per the payload-scope contract, a step signals permanent vs temporary by throwing (or
