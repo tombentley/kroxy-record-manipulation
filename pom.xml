@@ -53,6 +53,7 @@
         <module>manipulation-path-core</module>
         <module>manipulation-json-path</module>
         <module>manipulation-validation-check</module>
+        <module>manipulation-json-validate</module>
         <module>manipulation-format-json-jackson2</module>
         <module>manipulation-format-avro-generic</module>
         <module>manipulation-schema-model</module>
@@ -307,6 +308,16 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-json-path</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>manipulation-validation-check</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>manipulation-json-validate</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -16,7 +16,9 @@ is the built-in compiler for registry-served `JSON` documents (strict parse, dia
 `$ref`s never fetched). Its artifact, `JsonSchemaParser`, is one object owning parse and schema check — a
 `PayloadParser<JsonNode>` consumed by the pipeline as a payload-scope step's head. The raw type (`JSON`) and
 the tree token (`jackson2`) identify it across releases. Both sit on one shared strict mapper with pinned
-`StreamReadConstraints`, shared with `JsonCodec`'s parse path.
+`StreamReadConstraints`, shared with `JsonCodec`'s parse path. The artifact exposes `schemaDocument()` — the raw
+schema document, for consumers that reason over the schema itself (the JSON domain-validation plugin's
+best-effort pinned-type warning).
 
 ## Public API
 

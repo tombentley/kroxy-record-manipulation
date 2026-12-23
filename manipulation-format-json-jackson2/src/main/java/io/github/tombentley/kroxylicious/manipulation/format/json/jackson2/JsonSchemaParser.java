@@ -72,6 +72,17 @@ public final class JsonSchemaParser implements PayloadParser<JsonNode> {
         this.schema = Objects.requireNonNull(schema, "schema must not be null");
     }
 
+    /**
+     * The raw schema document this artifact compiled — the schema text as a {@link JsonNode} tree, for
+     * consumers that need to reason over the schema itself rather than validate against it (e.g. the
+     * best-effort pinned-type warnings of the JSON domain-validation plugin). The returned node is the
+     * compiled schema's own tree; treat it as read-only.
+     * @return the schema document (never null)
+     */
+    public JsonNode schemaDocument() {
+        return schema.getSchemaNode();
+    }
+
     @Override
     public Result<JsonNode> parse(ByteBuffer buffer, ParseOptions options) {
         Objects.requireNonNull(buffer, "buffer must not be null");
