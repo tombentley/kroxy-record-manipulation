@@ -16,6 +16,8 @@ Implementations of the record- and payload-scope SPI used only from tests:
 - **EchoPayload / UpperCasePayload / FailingPayload** — minimal payload-scope steps for codec and `ApplyTo`/
   `Chain` tests (uppercase-encode, fail with a configured category, echo). All presence-aware: absent and
   zero-byte members pass through unchanged.
+- **HeaderStamp** — payload-scope header editing for the `ApplyTo`/`Chain` header-operation tests: stamps a
+  (possibly null-valued) header or strips its last occurrence, leaving the member unchanged.
 
 ## Public API
 

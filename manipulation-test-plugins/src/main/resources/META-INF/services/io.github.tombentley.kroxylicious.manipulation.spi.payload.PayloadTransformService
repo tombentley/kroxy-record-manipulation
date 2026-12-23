@@ -1,3 +1,4 @@
 io.github.tombentley.kroxylicious.manipulation.testplugins.UpperCasePayload
 io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload
 io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload
+io.github.tombentley.kroxylicious.manipulation.testplugins.HeaderStamp

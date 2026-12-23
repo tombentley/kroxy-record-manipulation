@@ -924,6 +924,416 @@ class ApplyToTest {
         assertThat(((StepEdit) out).edit().isKeep()).isTrue();
     }
 
+    // --- header operations accumulated by the nested step (payload header editing) ---
+
+    private static PayloadTransformService<Object> stampPlugin(String key, @Nullable String value) {
+        // appends key=value (or a null-valued header when value is null) and passes the member through
+        byte[] bytes = value == null ? null : value.getBytes(StandardCharsets.UTF_8);
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    ctx.appendHeader(key, bytes == null ? null : bytes.clone());
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> unstampPlugin(String key, java.util.concurrent.atomic.AtomicBoolean removed) {
+        // removes the last occurrence of key (recording whether there was one) and passes the member through
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    removed.set(ctx.removeLastHeader(key));
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> appendThenRemovePlugin(String key) {
+        // appends key, then removes it again — the operations must cancel out at the fold
+        byte[] bytes = "trace".getBytes(StandardCharsets.UTF_8);
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    ctx.appendHeader(key, bytes.clone());
+                    ctx.removeLastHeader(key);
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> appendThenProblemsPlugin(String key) {
+        // appends key, then fails the member with Problems — the addition must be discarded wholesale
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    ctx.appendHeader(key, new byte[]{ 1 });
+                    return java.util.concurrent.CompletableFuture.completedFuture(
+                            Result.problems(List.of(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem("parse", "/", "boom"))));
+                };
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> appendThenClearPlugin(String key) {
+        // appends key, then votes Clear — the addition must be discarded wholesale
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    ctx.appendHeader(key, new byte[]{ 1 });
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.clear());
+                };
+            }
+        };
+    }
+
+    private static PayloadTransformService<Object> upperCaseStampingPlugin() {
+        // uppercases the member's bytes and appends x-stamp — used for the header-target fold
+        return new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    ctx.appendHeader("x-stamp", new byte[]{ 1 });
+                    if (member instanceof Payload.Present) {
+                        ByteBuffer in = member.bytes();
+                        byte[] out = new byte[in.remaining()];
+                        in.get(out);
+                        for (int i = 0; i < out.length; i++) {
+                            if (out[i] >= 'a' && out[i] <= 'z') {
+                                out[i] -= 32;
+                            }
+                        }
+                        return java.util.concurrent.CompletableFuture.completedFuture(
+                                Result.value(Payload.ofBytes(ByteBuffer.wrap(out))));
+                    }
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        };
+    }
+
+    @Test
+    void appendHeaderStampsTheHeaderOnAValueOutcome() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("Stamper", stampPlugin("x-stamp", "stamped"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("Stamper", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-stamp");
+        assertThat(read(resolved.headers().get(0).value().duplicate())).isEqualTo("stamped");
+        assertThat(read(resolved.value().duplicate())).isEqualTo("abc"); // the step passes the member through unchanged
+        assertThat(((StepEdit) out).edit().editsHeaders()).isTrue();
+        assertThat(((StepEdit) out).edit().editsValue()).isFalse();
+    }
+
+    @Test
+    void appendHeaderWithNullValueProducesANullValuedHeader() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("NullStamper", stampPlugin("x-stamp", null));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("NullStamper", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).hasSize(1);
+        assertThat(resolved.headers().get(0).name()).isEqualTo("x-stamp");
+        assertThat(resolved.headers().get(0).value()).isNull();
+    }
+
+    @Test
+    void removeLastHeaderRemovesTheLastOccurrenceAndReportsTrue() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        var removed = new java.util.concurrent.atomic.AtomicBoolean();
+        plugins.put("Unstamper", unstampPlugin("x-dup", removed));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("Unstamper", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[]{
+                new RecordHeader("x-dup", "first".getBytes(StandardCharsets.UTF_8)),
+                new RecordHeader("x-keep", "keep".getBytes(StandardCharsets.UTF_8)),
+                new RecordHeader("x-dup", "second".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(removed.get()).isTrue();
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-dup", "x-keep");
+        assertThat(read(resolved.headers().get(0).value().duplicate())).isEqualTo("first");
+    }
+
+    @Test
+    void removeLastHeaderOnAnAbsentKeyReportsFalseAndChangesNothing() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        var removed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        plugins.put("Unstamper", unstampPlugin("x-absent", removed));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("Unstamper", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[]{
+                new RecordHeader("x-keep", "keep".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(removed.get()).isFalse();
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-keep");
+    }
+
+    @Test
+    void appendThenRemoveOfTheSameKeyCancelsOut() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("AppendThenRemove", appendThenRemovePlugin("x-trace"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("AppendThenRemove", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[]{
+                new RecordHeader("x-trace", "wire".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        // the wire occurrence is untouched; the appended one was removed again by the step itself
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-trace");
+        assertThat(read(resolved.headers().get(0).value().duplicate())).isEqualTo("wire");
+        assertThat(read(resolved.value().duplicate())).isEqualTo("abc"); // the member is passed through as-is
+    }
+
+    @Test
+    void multipleAppendsInOneInvocationKeepCallOrder() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("TwoStamps", new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    ctx.appendHeader("x-one", new byte[]{ 1 });
+                    ctx.appendHeader("x-two", new byte[]{ 2 });
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        });
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("TwoStamps", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-one", "x-two");
+    }
+
+    @Test
+    void chainLinksAccumulateInCallOrderAndAFailureDiscardsAllAdditions() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("StampA", stampPlugin("x-a", "a"));
+        plugins.put("StampB", stampPlugin("x-b", "b"));
+        plugins.put("Chain", new io.github.tombentley.kroxylicious.manipulation.plugins.Chain());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
+                new Via("Chain", new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Config(List.of(
+                        new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Step("StampA", null),
+                        new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Step("StampB", null)))));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-a", "x-b");
+
+        // a failing link discards every link's additions wholesale — nothing is emitted
+        var failingConfig = new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
+                new Via("Chain", new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Config(List.of(
+                        new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Step("StampA", null),
+                        new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Step("FailingPayload",
+                                new FailingPayload.Config("kaboom"))))));
+        RecordTransform failingTransform = configure(failingConfig, plugins);
+        assertThatThrownBy(() -> joined(failingTransform.transform(input(record, RecordEdit.keep()))))
+                .isInstanceOf(TransformException.class)
+                .hasMessageContaining("kaboom");
+    }
+
+    @Test
+    void problemsDiscardTheAccumulatedOperations() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("AppendThenProblems", appendThenProblemsPlugin("x-stamp"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("AppendThenProblems", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        assertThatThrownBy(() -> joined(transform.transform(input(record, RecordEdit.keep()))))
+                .isInstanceOf(PermanentTransformException.class);
+    }
+
+    @Test
+    void clearDiscardsTheAccumulatedOperations() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("AppendThenClear", appendThenClearPlugin("x-stamp"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("AppendThenClear", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.value()).isNull(); // the member was cleared
+        assertThat(resolved.headers()).isEmpty(); // the stamp is not
+    }
+
+    @Test
+    void zeroHeaderOperationsKeepTheEmissionReferenceIdenticalToKeep() {
+        var echoConfig = new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
+                new Via("EchoPayload", new EchoPayload.Config()));
+        RecordTransform transform = configure(echoConfig, payloadPlugins());
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+
+        assertThat(out).isInstanceOf(StepEdit.class);
+        assertThat(((StepEdit) out).edit()).isSameAs(RecordEdit.keep()); // reference-identical, not just equivalent
+
+        // an unchanged member with header operations emits only the header edit
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("Stamp", stampPlugin("x-stamp", "s"));
+        var stampConfig = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("Stamp", java.util.Map.of()));
+        RecordTransform stampTransform = configure(stampConfig, plugins);
+        RecordView stampRecord = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome stamped = joined(stampTransform.transform(input(stampRecord, RecordEdit.keep())));
+
+        assertThat(((StepEdit) stamped).edit().editsHeaders()).isTrue();
+        assertThat(((StepEdit) stamped).edit().editsValue()).isFalse();
+        assertThat(((StepEdit) stamped).edit().editsKey()).isFalse();
+    }
+
+    @Test
+    void headersSnapshotDoesNotReflectTheStepsOwnOperations() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        var snapshot = new java.util.concurrent.atomic.AtomicReference<List<HeaderView>>();
+        var after = new java.util.concurrent.atomic.AtomicReference<List<HeaderView>>();
+        plugins.put("Probe", new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    snapshot.set(ctx.headers());
+                    ctx.appendHeader("x-stamp", new byte[]{ 1 });
+                    after.set(ctx.headers());
+                    ctx.removeLastHeader("x-stamp");
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        });
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("Probe", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[]{
+                new RecordHeader("x-wire", "wire".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        joined(transform.transform(input(record, RecordEdit.keep())));
+
+        assertThat(snapshot.get()).extracting(HeaderView::name).containsExactly("x-wire");
+        assertThat(after.get()).extracting(HeaderView::name).containsExactly("x-wire"); // append is invisible to headers()
+    }
+
+    @Test
+    void appendThenRemoveSeesEarlierOperationsInCallOrder() {
+        // append x-x, append x-y, removeLast(x-y): the appended x-y goes, x-x stays
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("TwoAppendsOneRemove", new PayloadTransformService<>() {
+            @Override
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                return (member, ctx) -> {
+                    ctx.appendHeader("x-x", new byte[]{ 1 });
+                    ctx.appendHeader("x-y", new byte[]{ 2 });
+                    ctx.removeLastHeader("x-y");
+                    return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
+                };
+            }
+        });
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"), new Via("TwoAppendsOneRemove", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).extracting(HeaderView::name).containsExactly("x-x");
+    }
+
+    @Test
+    void removeLastHeaderInAChainLinkSeesAppendsFromEarlierLinks() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        var removed = new java.util.concurrent.atomic.AtomicBoolean();
+        plugins.put("StampA", stampPlugin("x-trace", "a"));
+        plugins.put("UnstampB", unstampPlugin("x-trace", removed));
+        plugins.put("Chain", new io.github.tombentley.kroxylicious.manipulation.plugins.Chain());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("recordValue"),
+                new Via("Chain", new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Config(List.of(
+                        new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Step("StampA", null),
+                        new io.github.tombentley.kroxylicious.manipulation.plugins.Chain.Step("UnstampB", null)))));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[0]);
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(removed.get()).isTrue(); // B saw A's append
+        assertThat(resolved.headers()).isEmpty(); // and the append/remove cancelled out
+    }
+
+    @Test
+    void headerTargetFoldStampsOncePerOccurrence() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("UpperCaseStamping", upperCaseStampingPlugin());
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-target)"),
+                new Via("UpperCaseStamping", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[]{
+                new RecordHeader("x-target", "one".getBytes(StandardCharsets.UTF_8)),
+                new RecordHeader("x-other", "untouched".getBytes(StandardCharsets.UTF_8)),
+                new RecordHeader("x-target", "two".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        // both occurrences were rewritten, and the context is per record: each invocation of the
+        // stage appended x-stamp, so the fold carries two stamps — exactly the documented behaviour
+        assertThat(resolved.headers()).extracting(HeaderView::name)
+                .containsExactly("x-target", "x-other", "x-target", "x-stamp", "x-stamp");
+        assertThat(read(resolved.headers().get(0).value().duplicate())).isEqualTo("ONE");
+        assertThat(read(resolved.headers().get(2).value().duplicate())).isEqualTo("TWO");
+    }
+
+    @Test
+    void headerTargetClearDiscardsTheAccumulatedOperations() {
+        Map<String, PayloadTransformService<?>> plugins = payloadPlugins();
+        plugins.put("AppendThenClear", appendThenClearPlugin("x-stamp"));
+        var config = new ApplyToConfig(RecordMemberTarget.parse("headersWithKey(x-target)"),
+                new Via("AppendThenClear", java.util.Map.of()));
+        RecordTransform transform = configure(config, plugins);
+        RecordView record = record(bytes("k"), bytes("abc"), new Header[]{
+                new RecordHeader("x-target", "one".getBytes(StandardCharsets.UTF_8)),
+        });
+
+        StepOutcome out = joined(transform.transform(input(record, RecordEdit.keep())));
+        ResolvedRecord resolved = resolve(out, record);
+
+        assertThat(resolved.headers()).isEmpty(); // Clear removed the occurrence; the stamp is discarded with it
+    }
+
     private static final class TrackingPayloadTransformService implements PayloadTransformService<Object> {
 
         private final java.util.List<PayloadTransform> closed = new java.util.ArrayList<>();
