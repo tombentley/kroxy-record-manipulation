@@ -90,7 +90,17 @@
  *       headers as accumulated as of this step — the same view {@code StepInput.resolved()} presents at record scope —
  *       handed out as {@link io.github.tombentley.kroxylicious.manipulation.records.HeaderView} records (the name
  *       never null; a null buffer value is a null-valued header, and the member arrives as
- *       {@code Payload.Null}). Out-of-band — tests, or
+ *       {@code Payload.Null}). A step nested in a managed pipeline may also ask the bridge to
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#appendHeader(String, byte[])}
+ *       a header or to
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#removeLastHeader(String)}
+ *       the last occurrence of one: the calls accumulate as an ordered list of operations on the context, are
+ *       applied in call order, and — see {@code ApplyTo} — are folded into the member edit the step completes
+ *       with when (and only when) it completes with {@code Result.Value}; on {@code Result.Problems}, on a thrown
+ *       exception and on {@code Result.Clear} the accumulated operations are discarded, wholesale.
+ *       {@code headers()} is a stable snapshot and never reflects a step's own operations; the op methods are
+ *       the order-aware surface. Out-of-band the editing methods throw {@code UnsupportedOperationException}.
+ *       Out-of-band — tests, or
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext#simple()} — the accessors are
  *       absent: null, null, null and the empty list. Of these, only {@code subject()} references a type outside
  *       this project: {@code io.kroxylicious.identity.Subject}, the stable kroxylicious identity model, supplied

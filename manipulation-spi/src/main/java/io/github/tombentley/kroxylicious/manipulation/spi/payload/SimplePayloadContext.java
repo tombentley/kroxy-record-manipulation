@@ -10,7 +10,11 @@ import java.util.Objects;
 
 /**
  * Stateless pass-through backing {@link PayloadContext#simple()}. The behaviour contract is what the javadoc
- * on {@link PayloadContext} promises; this implementation observes nothing.
+ * on {@link PayloadContext} promises; this implementation observes nothing. The record context accessors return
+ * null / null / null / the empty list, and the header editing methods are the inherited throwing defaults:
+ * {@link PayloadContext#appendHeader(String, byte[])} and
+ * {@link PayloadContext#removeLastHeader(String)} throw {@code UnsupportedOperationException} — header editing
+ * is only available inside a managed pipeline.
  */
 final class SimplePayloadContext implements PayloadContext {
 
