@@ -10,14 +10,16 @@
  * format modules and depend on this one — never the reverse, and this package never imports a format.
  *
  * <h2>What this is for</h2>
- * <p>A Proxy User declares, per payload member, a list of validation entries — {@code {path, check, message}} —
- * and every position the entry's path selects is evaluated against the check. The check is a boolean predicate
+ * <p>A Proxy User declares, per payload member, a list of validation entries —
+ * {@code {path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}} — and every position the
+ * entry's path selects is routed to exactly one sub-check, evaluated against the sub-check's boolean predicate
  * written in CEL. If it does not hold, the member fails permanently with a
  * {@link io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException} carrying one
- * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem} per failing entry
- * (capped at {@code ParseOptions.MAX_PROBLEMS}) whose message is the entry's <em>static configured message</em>,
- * verbatim — the expression can never contribute to a failure message, mechanically. This package owns the
- * model, the engine and the assembly; the format plugins own walking their trees and throwing the exception.</p>
+ * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem} per failing sub-check
+ * (capped at {@code ParseOptions.MAX_PROBLEMS}) whose message is the sub-check's <em>static configured
+ * message</em>, verbatim — the expression can never contribute to a failure message, mechanically. This package
+ * owns the model, the engine and the assembly; the format plugins own walking their trees and throwing the
+ * exception.</p>
  *
  * <h2>The pieces</h2>
  * <ul>
@@ -31,19 +33,27 @@
  *       lets a richer outcome be added without a wire break later.</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.validation.check.Check} — the engine SPI.
  *       Format- and engine-agnostic; one implementation exists ({@code CelCheck}).</li>
+ *   <li>{@link io.github.tombentley.kroxylicious.manipulation.validation.check.CheckKind} — the closed
+ *       CEL-name kind vocabulary of a sub-check ({@code bool, int, uint, double, string, bytes, timestamp,
+ *       null, map, list}, plus {@code any}); {@code decimal} positions bind as {@code double}, {@code Date} as
+ *       {@code timestamp} at midnight UTC.</li>
+ *   <li>{@link io.github.tombentley.kroxylicious.manipulation.validation.check.ValidationSubCheck} — one
+ *       sub-check of an entry: the kinds it admits, the boolean predicate, the static message. The first
+ *       sub-check's message is the cardinality-failure message.</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.validation.check.ValidationEntry} — one bound
- *       entry: compiled selector, check source (4 KiB UTF-8 cap), static message, code, multiplicity
- *       ({@code minMatches} required, {@code maxMatches} optional).</li>
+ *       entry: compiled selector, multiplicity ({@code minMatches} required, {@code maxMatches} optional),
+ *       code, and the sub-checks (non-empty; specific sub-checks pairwise disjoint; at most one
+ *       {@code kind: any} catch-all, which specific sub-checks win over).</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.validation.check.CompiledValidation} — the
- *       per-artifact compilation of an entry: one CEL program per candidate position-type signature (or one
- *       untyped program), built at artifact-build time, never per record. Zero candidates under the schema is
- *       {@link io.github.tombentley.kroxylicious.manipulation.validation.check.ZeroCandidatePositionsException}
- *       — the artifact is poisoned. A candidate the predicate cannot type-check against is an uncheckable
- *       branch (excluded, never an error); a configuration failure only when <em>no</em> candidate compiles.</li>
+ *       per-artifact compilation of an entry: one CEL program per candidate position-type signature, routed to
+ *       the admitting sub-check, built at artifact-build time, never per record. Exhaustiveness is enforced
+ *       here (uncovered candidates and unreachable sub-checks are one configuration failure); zero candidates
+ *       under the schema is {@link io.github.tombentley.kroxylicious.manipulation.validation.check.ZeroCandidatePositionsException}
+ *       — the artifact is poisoned.</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.validation.check.ProblemCollector} — problem
- *       assembly: at most one cardinality problem per entry (locator {@code ""}), one problem per failing
- *       check per position, capped at {@code ParseOptions.MAX_PROBLEMS}, cardinality problems first,
- *       configuration order within each class.</li>
+ *       assembly: at most one cardinality problem per entry (locator {@code ""}, first sub-check's message),
+ *       one problem per failing sub-check per position, capped at {@code ParseOptions.MAX_PROBLEMS},
+ *       cardinality problems first, configuration order within each class.</li>
  * </ul>
  *
  * <h2>Compilation and failure semantics</h2>
@@ -55,6 +65,13 @@
  * {@code value} environment is typed per position-type signature; {@code Decimal} positions bind as
  * {@code double} (exact for {@code |v| < 2^53}, documented approximation) and {@code Date} as
  * {@code timestamp} at midnight UTC — CEL has neither type.</p>
+ *
+ * <p>Typed exhaustiveness (Avro/Protobuf): the candidate signatures the schema enumerates for the path must be
+ * covered — every candidate routes to exactly one sub-check, and every sub-check routes at least one candidate;
+ * both failure classes are reported in one complete pass, and the {@code kind: any} catch-all is the only
+ * opt-out (bindings log a per-artifact-build warning). Kind discrimination lives in the entry, never in the
+ * selector — ADR 0026. Untyped (JSON): {@code kind} is a runtime node-class filter — a matched node no
+ * sub-check admits is skipped silently; {@code minMatches: 1} is the only hard presence guard.</p>
  *
  * <h2>Threat model</h2>
  * <p>Trusted: the Proxy User's configuration, the classpath, the proxy runtime. Untrusted: record bytes, the

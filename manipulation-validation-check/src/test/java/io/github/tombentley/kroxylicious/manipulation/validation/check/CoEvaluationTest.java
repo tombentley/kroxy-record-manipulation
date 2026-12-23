@@ -9,6 +9,7 @@ package io.github.tombentley.kroxylicious.manipulation.validation.check;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,8 +26,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CoEvaluationTest {
 
     private static ValidationEntry entry(String path, String code, long minMatches, Long maxMatches) {
-        return new ValidationEntry(PathProgram.compile(path), "value > 5", "must be greater than 5", code,
-                minMatches, maxMatches);
+        return new ValidationEntry(PathProgram.compile(path),
+                List.of(new ValidationSubCheck(Set.of(CheckKind.INT), "value > 5", "must be greater than 5")),
+                code, minMatches, maxMatches);
     }
 
     private static CheckContext ctx(String locator, int value, CheckValue document) {
@@ -51,9 +53,11 @@ class CoEvaluationTest {
         }
         if (compiled.checkDue(count)) {
             for (int i = 0; i < matchedValues.size() && !collector.isFull(); i++) {
-                CheckOutcome outcome = compiled.evaluate(ctx("/x" + i, matchedValues.get(i), document()));
+                CheckContext context = ctx("/x" + i, matchedValues.get(i), document());
+                ValidationSubCheck subCheck = compiled.route(context.value());
+                CheckOutcome outcome = compiled.evaluate(context);
                 if (outcome instanceof CheckOutcome.Fail) {
-                    collector.addCheckFailure(entry, "/x" + i);
+                    collector.addCheckFailure(entry, subCheck, "/x" + i);
                 }
             }
         }

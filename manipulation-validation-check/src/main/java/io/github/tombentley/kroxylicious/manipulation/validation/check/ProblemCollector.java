@@ -13,10 +13,12 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
 /**
- * Assembles the problems for one member: one {@link ValidationProblem} per failing check per position, plus
+ * Assembles the problems for one member: one {@link ValidationProblem} per failing sub-check per position, plus
  * at most one cardinality problem per entry — {@code code} from the entry, {@code locator} from the position
- * (bounded 256, escaped, by the sink) for check failures, {@code ""} for cardinality failures (the document
- * as a whole — there is no position). The message is the entry's static message, verbatim.
+ * (bounded 256, escaped, by the sink) for check failures, {@code ""} for cardinality failures (the document as
+ * a whole — there is no position). The message is the failing sub-check's static message, verbatim; cardinality
+ * failures carry the entry's first sub-check's static message (the entry-level message convention; an
+ * entry-level cardinality message override is a deferred question, not this release).
  *
  * <p>Deterministic ordering: cardinality problems first, then check failures, each class in configuration
  * order (insertion order). The total is capped at {@value ParseOptions#MAX_PROBLEMS} problems, mirroring the
@@ -27,8 +29,8 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  * <p>At most one cardinality problem per entry is the caller's responsibility (one call per entry per member);
  * minimum and maximum cannot co-fire (the config binding rejects {@code minMatches > maxMatches}), so an
  * entry contributes at most one cardinality problem. When the minimum-cardinality rule fires, the caller
- * must not call {@link #addCheckFailure(ValidationEntry, String)} for that entry — there is nothing to check,
- * and no double report. When the maximum fails, each matched element is still checked.</p>
+ * must not call {@link #addCheckFailure(ValidationEntry, ValidationSubCheck, String)} for that entry — there
+ * is nothing to check, and no double report. When the maximum fails, each matched element is still checked.</p>
  *
  * <p>Not thread-safe; one collector per member.</p>
  */
@@ -72,30 +74,34 @@ public final class ProblemCollector {
      * @return false if the collector was already full and the problem was dropped
      */
     public boolean addCardinalityFailure(ValidationEntry entry) {
-        return add(cardinality, entry, "");
+        return add(cardinality, entry, entry.checks().get(0).message(), "");
     }
 
     /**
-     * Records a failing check at a position.
-     * @param entry the entry whose check failed (never null)
+     * Records a failing sub-check at a position.
+     * @param entry the entry whose sub-check failed (never null)
+     * @param subCheck the sub-check that failed (never null)
      * @param locator the RFC 6901 locator of the matched position (never null; {@code ""} names the root)
      * @return false if the collector was already full and the problem was dropped
      */
-    public boolean addCheckFailure(ValidationEntry entry, String locator) {
+    public boolean addCheckFailure(ValidationEntry entry, ValidationSubCheck subCheck, String locator) {
+        if (subCheck == null) {
+            throw new NullPointerException("subCheck must not be null");
+        }
         if (locator == null) {
             throw new NullPointerException("locator must not be null");
         }
-        return add(check, entry, locator);
+        return add(check, entry, subCheck.message(), locator);
     }
 
-    private boolean add(List<ValidationProblem> target, ValidationEntry entry, String locator) {
+    private boolean add(List<ValidationProblem> target, ValidationEntry entry, String message, String locator) {
         if (entry == null) {
             throw new NullPointerException("entry must not be null");
         }
         if (isFull()) {
             return false;
         }
-        target.add(new ValidationProblem(entry.code(), locator, entry.message()));
+        target.add(new ValidationProblem(entry.code(), locator, message));
         return true;
     }
 

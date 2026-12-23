@@ -7,8 +7,9 @@
 package io.github.tombentley.kroxylicious.manipulation.validation.check;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
-import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,71 +17,88 @@ import java.util.Set;
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * The per-artifact compilation of one {@link ValidationEntry}: the check programs, keyed by the position
- * signature they were compiled against, plus the entry itself. Built once per registry artifact (per
- * {@code (schemaId, flavor)}) at artifact-build time — never per record.
+ * The per-artifact compilation of one {@link ValidationEntry}: the check programs, keyed for dispatch, plus the
+ * entry itself. Built once per registry artifact (per {@code (schemaId, flavor)}) at artifact-build time —
+ * never per record.
  *
  * <p>Two shapes:</p>
  * <ul>
- *   <li>{@link #untyped(ValidationEntry)} — no position typing (the JSON binding); one program compiled
- *       against an untyped ({@code dyn}) environment; every position dispatches to it.</li>
- *   <li>{@link #typed(ValidationEntry, Set, PositionSignature)} — the typed path; the entry is compiled once
- *       per candidate position signature the schema in play enumerates. Zero candidates is a
- *       {@link ZeroCandidatePositionsException} — the artifact is poisoned, naming the entry.</li>
+ *   <li>{@link #untyped(ValidationEntry)} — no position typing (the JSON binding); one program per sub-check,
+ *       compiled against an untyped ({@code dyn}) environment; at evaluation the value's node class routes to
+ *       the admitting sub-check (specific wins over the {@code any} catch-all; a node class no sub-check
+ *       admits is skipped silently — the JSON ruling).</li>
+ *   <li>{@link #typed(ValidationEntry, Set, PositionSignature)} — the typed path; the candidate set the schema
+ *       in play enumerates must be <em>covered</em> by the entry's sub-check kinds (ADR 0026): every candidate
+ *       resolves to exactly one sub-check (a specific admitted sub-check wins; the {@code any} catch-all takes
+ *       the rest). Each candidate is compiled against the sub-check it routes to.</li>
  * </ul>
  *
- * <p><strong>Per-branch rule.</strong> Compilation is per candidate signature, independently. A candidate the
- * predicate cannot type-check against is <em>uncheckable for this entry</em> and is silently excluded from
- * the compiled set — the union/oneof rule: for {@code ["null","string"]} with a string-typed predicate the
- * string branch is checked, the null branch is not, and artifact poisoning does not false-positive on it.
- * If <em>no</em> candidate compiles, the entry is a configuration failure: {@link CheckCompileException}
- * carries every issue from every candidate. The excluded candidates are visible via
- * {@link #droppedCandidates()} for the warning a binding may log; excluding a candidate is never an error
- * in itself.</p>
+ * <p><strong>Exhaustiveness.</strong> In the typed shape, every candidate signature admitted by the entry is
+ * compiled — a candidate no sub-check admits, and a sub-check no candidate routes to, are both configuration
+ * failures, reported together in one complete pass ({@link CheckCompileException}). Zero candidates is a
+ * {@link ZeroCandidatePositionsException} — the artifact is poisoned, naming the entry. Strict, including on
+ * schema drift; the only opt-out is the {@code kind: any} catch-all, and {@link #usesAnyCatchAll()} lets the
+ * binding log its warning.</p>
  *
- * <p>At evaluation time, a position whose signature is not in the compiled set is an uncheckable branch for
- * the entry: it evaluates to {@link CheckOutcome#PASS} — it is never checked, it is never a problem — while
- * its caller still counts it toward the entry's match set ({@code minMatches}/{@code maxMatches} apply
- * across all branches). Instances are immutable and thread-safe.</p>
+ * <p>At evaluation time, a position whose signature routes to nothing evaluates to {@link CheckOutcome#PASS}
+ * — in the JSON shape that is the documented skip; in the typed shape it is unreachable (an accepted artifact
+ * routed every candidate) and defensive only. The catch-all's message is the problem message for every position
+ * it swallows; absence of a position is never a match ({@code minMatches}/{@code maxMatches} govern).</p>
+ *
+ * <p>Instances are immutable and thread-safe.</p>
  */
 public final class CompiledValidation {
 
     private final ValidationEntry entry;
-    @Nullable
-    private final CelCheck untyped; // null when typed
-    private final Map<PositionSignature, CelCheck> bySignature; // empty when untyped
-    private final Set<PositionSignature> dropped; // candidates the predicate cannot type-check against
+    private final boolean untyped;
+    private final Map<ValidationSubCheck, CelCheck> bySubCheck; // untyped mode only; empty when typed
+    private final Map<PositionSignature, CelCheck> bySignature; // typed mode only; empty when untyped
 
     private CompiledValidation(ValidationEntry entry,
-                               @Nullable CelCheck untyped,
-                               Map<PositionSignature, CelCheck> bySignature,
-                               Set<PositionSignature> dropped) {
+                               boolean untyped,
+                               Map<ValidationSubCheck, CelCheck> bySubCheck,
+                               Map<PositionSignature, CelCheck> bySignature) {
         this.entry = entry;
         this.untyped = untyped;
+        this.bySubCheck = bySubCheck;
         this.bySignature = bySignature;
-        this.dropped = dropped;
     }
 
     /**
      * Compiles the entry without position typing (untyped {@code dyn} environment, {@code value} and
-     * {@code this}).
+     * {@code this}). One program per sub-check; evaluation routes by node class.
      *
      * @param entry the entry to compile (never null)
      * @return the compiled validation (never null)
-     * @throws CheckCompileException if the check does not compile — a configuration failure naming the issues
+     * @throws CheckCompileException if any sub-check does not compile — one complete report across all sub-checks
      */
     public static CompiledValidation untyped(ValidationEntry entry) {
         if (entry == null) {
             throw new NullPointerException("entry must not be null");
         }
-        return new CompiledValidation(entry,
-                CelCheck.compile(entry.check(), PositionSignature.UNTYPED, PositionSignature.UNTYPED),
-                Map.of(),
-                Set.of());
+        Map<ValidationSubCheck, CelCheck> programs = new HashMap<>();
+        List<String> issues = new ArrayList<>();
+        for (int i = 0; i < entry.checks().size(); i++) {
+            ValidationSubCheck subCheck = entry.checks().get(i);
+            try {
+                programs.put(subCheck,
+                        CelCheck.compile(subCheck.check(), PositionSignature.UNTYPED, PositionSignature.UNTYPED));
+            }
+            catch (CheckCompileException e) {
+                for (String issue : e.issues()) {
+                    issues.add("sub-check at index " + i + " (" + kindsToken(subCheck) + "): " + issue);
+                }
+            }
+        }
+        if (!issues.isEmpty()) {
+            throw new CheckCompileException(issues);
+        }
+        return new CompiledValidation(entry, true, Collections.unmodifiableMap(programs), Map.of());
     }
 
     /**
-     * Compiles the entry once per candidate position signature the schema in play enumerates.
+     * Compiles the entry once per candidate position signature the schema in play enumerates, routing each
+     * candidate to exactly one sub-check.
      *
      * @param entry the entry to compile (never null)
      * @param candidates the candidate position signatures (never null; empty is a poisoned artifact — see below)
@@ -88,8 +106,9 @@ public final class CompiledValidation {
      * @return the compiled validation (never null)
      * @throws ZeroCandidatePositionsException if {@code candidates} is empty — the path can never match, so the
      *         artifact is poisoned whatever the multiplicity
-     * @throws CheckCompileException if the check compiles against no candidate signature at all — carries
-     *         every issue from every failing candidate
+     * @throws CheckCompileException if any candidate is admitted by no sub-check, any sub-check is routed by no
+     *         candidate, or any admitted sub-check fails to type-check — one complete report of every failure
+     *         class found
      */
     public static CompiledValidation typed(ValidationEntry entry,
                                            Set<PositionSignature> candidates,
@@ -103,25 +122,57 @@ public final class CompiledValidation {
         if (candidates.isEmpty()) {
             throw new ZeroCandidatePositionsException(entry.path(), entry.code());
         }
-        // Per-branch rule: each candidate compiles independently; the predicate keeping at least one
-        // signature is enough — the others are uncheckable branches for this entry, never an error.
         Map<PositionSignature, CelCheck> compiled = new EnumMap<>(PositionSignature.class);
-        Set<PositionSignature> dropped = EnumSet.noneOf(PositionSignature.class);
+        Map<ValidationSubCheck, Integer> indexBySubCheck = new java.util.IdentityHashMap<>();
+        for (int i = 0; i < entry.checks().size(); i++) {
+            indexBySubCheck.put(entry.checks().get(i), i);
+        }
+        int[] routedTo = new int[entry.checks().size()];
         List<String> issues = new ArrayList<>();
         for (PositionSignature signature : candidates) {
+            ValidationSubCheck subCheck = entry.route(signature);
+            if (subCheck == null) {
+                issues.add("candidate signature " + signature + " is admitted by no sub-check (entry '"
+                        + entry.path() + "', code '" + entry.code() + "') — cover every candidate, or use a "
+                        + "'kind: any' catch-all");
+                continue;
+            }
+            int index = indexBySubCheck.get(subCheck);
+            routedTo[index]++;
             try {
-                compiled.put(signature, CelCheck.compile(entry.check(), signature, root));
+                compiled.put(signature, CelCheck.compile(subCheck.check(), signature, root));
             }
             catch (CheckCompileException e) {
-                issues.addAll(e.issues());
-                dropped.add(signature);
+                for (String issue : e.issues()) {
+                    issues.add("sub-check at index " + index + " (" + kindsToken(subCheck) + "): " + issue);
+                }
             }
         }
-        if (compiled.isEmpty()) {
-            // Not one branch can hold the predicate — a configuration failure, with the complete report.
+        for (int i = 0; i < entry.checks().size(); i++) {
+            if (routedTo[i] == 0) {
+                ValidationSubCheck subCheck = entry.checks().get(i);
+                issues.add("sub-check at index " + i + " (" + kindsToken(subCheck) + ") is admitted by no candidate "
+                        + "under the schema (entry '" + entry.path() + "', code '" + entry.code() + "') — a check "
+                        + "that can never fire is a configuration failure");
+            }
+        }
+        if (!issues.isEmpty()) {
             throw new CheckCompileException(issues);
         }
-        return new CompiledValidation(entry, null, Map.copyOf(compiled), Set.copyOf(dropped));
+        return new CompiledValidation(entry, false, Map.of(), Map.copyOf(compiled));
+    }
+
+    private static String kindsToken(ValidationSubCheck subCheck) {
+        StringBuilder out = new StringBuilder("kind: [");
+        boolean first = true;
+        for (CheckKind kind : subCheck.kinds()) {
+            if (!first) {
+                out.append(", ");
+            }
+            out.append(kind.token());
+            first = false;
+        }
+        return out.append(']').toString();
     }
 
     /**
@@ -151,24 +202,34 @@ public final class CompiledValidation {
     }
 
     /**
-     * The candidate signatures excluded at artifact build because the predicate could not type-check against
-     * them — positions there are uncheckable for this entry (the union/oneof rule). Bindings that want to
-     * log a warning (e.g. an enum position whose only materialisation the predicate cannot bind to) read
-     * this. The issues are never names of values; they are source locations and types.
-     *
-     * @return the dropped candidate signatures; unmodifiable (never null; empty for the untyped shape)
+     * Whether the entry uses the {@code kind: any} catch-all — bindings log a warning per artifact build for
+     * which this is true (the only opt-out from exhaustiveness; ADR 0026).
+     * @return true when some sub-check is the catch-all
      */
-    public Set<PositionSignature> droppedCandidates() {
-        return Set.copyOf(dropped);
+    public boolean usesAnyCatchAll() {
+        return entry.hasAnyCatchAll();
     }
 
     /**
-     * Evaluates the compiled check against one matched position.
+     * The sub-check a value routes to, or {@code null} when no sub-check admits it — in the JSON shape that is
+     * the documented skip; in the typed shape it is unreachable for accepted artifacts. Specific sub-checks win
+     * over the catch-all.
+     * @param value the converted position value (never null)
+     * @return the routed sub-check, or null when nothing admits the value's class
+     */
+    public @Nullable ValidationSubCheck route(CheckValue value) {
+        if (value == null) {
+            throw new NullPointerException("value must not be null");
+        }
+        return entry.route(PositionSignature.of(value));
+    }
+
+    /**
+     * Evaluates the compiled sub-check routed for one matched position.
      *
-     * <p>An untyped compilation evaluates every position. A typed compilation dispatches on the position's
-     * signature; a position whose signature is not in the compiled set is an uncheckable branch for the
-     * entry (dropped at artifact build) and evaluates to {@link CheckOutcome#PASS} — never checked, never a
-     * problem — while the caller still counts it toward the entry's match set.</p>
+     * <p>A value no sub-check admits (the JSON node-class filter; unreachable in the typed shape) evaluates to
+     * {@link CheckOutcome#PASS} — never checked, never a problem — while the caller still counts it toward the
+     * entry's match set ({@code minMatches}/{@code maxMatches} apply across all branches).</p>
      *
      * @param context the matched position (never null)
      * @return the outcome (never null)
@@ -177,15 +238,18 @@ public final class CompiledValidation {
         if (context == null) {
             throw new NullPointerException("context must not be null");
         }
-        if (untyped != null) {
-            return untyped.check(context);
-        }
-        CelCheck check = bySignature.get(PositionSignature.of(context.value()));
-        if (check == null) {
-            // Uncheckable branch for this entry (excluded at artifact build). No problem; the caller's
-            // match-set count covers it for cardinality purposes.
+        PositionSignature signature = PositionSignature.of(context.value());
+        ValidationSubCheck subCheck = entry.route(signature);
+        if (subCheck == null) {
+            // JSON node-class filter: skipped by the entry. No problem; the caller counts it for cardinality.
             return CheckOutcome.PASS;
         }
-        return check.check(context);
+        CelCheck program = untyped ? bySubCheck.get(subCheck) : bySignature.get(signature);
+        if (program == null) {
+            // Unreachable in the typed shape (routing is decided at artifact build and the programs exist);
+            // defensive only.
+            return CheckOutcome.PASS;
+        }
+        return program.check(context);
     }
 }

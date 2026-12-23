@@ -6,7 +6,8 @@
 
 package io.github.tombentley.kroxylicious.manipulation.validation.check;
 
-import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -16,13 +17,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Config-binding semantics of {@link ValidationEntry}: multiplicity bounds, the source cap, the code and
- * message rules.
+ * Config-binding semantics of {@link ValidationEntry}: multiplicity bounds, the sub-check structure
+ * (non-empty, pairwise disjoint specifics, at most one catch-all) and the routing rule.
  */
 class ValidationEntryTest {
 
+    private static ValidationSubCheck subCheck(Set<CheckKind> kinds, String check, String message) {
+        return new ValidationSubCheck(kinds, check, message);
+    }
+
+    private static ValidationSubCheck intSubCheck() {
+        return subCheck(Set.of(CheckKind.INT), "value > 0", "must be positive");
+    }
+
     private static ValidationEntry entry(long min, Long max) {
-        return new ValidationEntry(PathProgram.compile("$.x"), "value > 0", "must be positive", null, min, max);
+        return new ValidationEntry(PathProgram.compile("$.x"), List.of(intSubCheck()), null, min, max);
     }
 
     @Test
@@ -33,8 +42,111 @@ class ValidationEntryTest {
 
     @Test
     void explicitCodeIsKept() {
-        assertThat(new ValidationEntry(PathProgram.compile("$.x"), "value > 0", "m", "card-number-format", 1, null).code())
-                .isEqualTo("card-number-format");
+        ValidationEntry e = new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(intSubCheck()), "card-number-format", 1, null);
+        assertThat(e.code()).isEqualTo("card-number-format");
+    }
+
+    @Test
+    void checksMustNotBeEmpty() {
+        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), List.of(), null, 1, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("checks");
+    }
+
+    @Test
+    void nullChecksRejected() {
+        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), null, null, 1, null))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void nullSubCheckElementRejected() {
+        java.util.ArrayList<ValidationSubCheck> checks = new java.util.ArrayList<>();
+        checks.add(intSubCheck());
+        checks.add(null);
+        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), checks, null, 1, null))
+                .isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    void overlappingSpecificSubChecksAreRejected() {
+        // [double] admits {DOUBLE, DECIMAL}; [int, double] admits {INT, DOUBLE, DECIMAL} — overlap.
+        ValidationSubCheck specific = subCheck(Set.of(CheckKind.DOUBLE), "value >= 0.0", "non-negative");
+        ValidationSubCheck wider = subCheck(Set.of(CheckKind.INT, CheckKind.DOUBLE), "value >= 0", "non-negative");
+        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(specific, wider), null, 1, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("disjoint");
+    }
+
+    @Test
+    void collapsesMakeDoubleAndDecimalOverlap() {
+        // kind: double admits the DECIMAL candidate too, so a separate kind: double sub-check under it collides.
+        ValidationSubCheck first = subCheck(Set.of(CheckKind.DOUBLE), "value >= 0.0", "non-negative");
+        ValidationSubCheck second = subCheck(Set.of(CheckKind.DOUBLE), "value < 100.0", "under a hundred");
+        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(first, second), null, 1, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void disjointSpecificSubChecksAreAccepted() {
+        ValidationSubCheck stringSpecific = subCheck(Set.of(CheckKind.STRING), "value.size() > 0", "not blank");
+        ValidationSubCheck intSpecific = intSubCheck();
+        ValidationEntry e = new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(stringSpecific, intSpecific), null, 1, null);
+        assertThat(e.checks()).hasSize(2);
+    }
+
+    @Test
+    void twoCatchAllsAreRejected() {
+        ValidationSubCheck first = subCheck(Set.of(CheckKind.ANY), "true", "anything");
+        ValidationSubCheck second = subCheck(Set.of(CheckKind.ANY), "false", "nothing");
+        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(first, second), null, 1, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("any");
+    }
+
+    @Test
+    void catchAllMayCoexistWithSpecificSubChecks() {
+        // Owner ruling 2026-12-23: specific sub-checks win, the catch-all takes the rest.
+        ValidationSubCheck stringSpecific = subCheck(Set.of(CheckKind.STRING), "value.size() > 0", "not blank");
+        ValidationSubCheck catchAll = subCheck(Set.of(CheckKind.ANY), "true", "unconstrained otherwise");
+        ValidationEntry e = new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(stringSpecific, catchAll), null, 1, null);
+        assertThat(e.hasAnyCatchAll()).isTrue();
+    }
+
+    @Test
+    void listValuedAnyCollapsesToTheCatchAll() {
+        ValidationSubCheck collapsed = subCheck(Set.of(CheckKind.INT, CheckKind.ANY), "true", "unconstrained");
+        assertThat(collapsed.kinds()).containsExactly(CheckKind.ANY);
+        assertThat(collapsed.isCatchAll()).isTrue();
+    }
+
+    @Test
+    void routeSpecificWinsOverCatchAll() {
+        ValidationSubCheck stringSpecific = subCheck(Set.of(CheckKind.STRING), "true", "string rule");
+        ValidationSubCheck catchAll = subCheck(Set.of(CheckKind.ANY), "true", "anything else");
+        ValidationSubCheck intSpecific = intSubCheck();
+        ValidationEntry e = new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(stringSpecific, catchAll, intSpecific), null, 1, null);
+        // disjoint: stringSpecific {STRING}, intSpecific {INT}, catchAll yields — disjointness holds.
+        assertThat(e.route(PositionSignature.STRING)).isSameAs(stringSpecific);
+        assertThat(e.route(PositionSignature.INT)).isSameAs(intSpecific);
+        assertThat(e.route(PositionSignature.BOOL)).isSameAs(catchAll);
+        assertThat(e.route(PositionSignature.DECIMAL)).isSameAs(catchAll); // double collapses onto the catch-all
+        // the catch-all's own admission is full; UNTYPED routes nowhere (never a position signature)
+        assertThat(e.route(PositionSignature.NULL)).isSameAs(catchAll);
+    }
+
+    @Test
+    void routeReturnsNullWhenNothingAdmitsAndNoCatchAll() {
+        ValidationEntry e = new ValidationEntry(PathProgram.compile("$.x"), List.of(intSubCheck()), null, 1, null);
+        assertThat(e.route(PositionSignature.STRING)).isNull();
+        assertThat(e.route(PositionSignature.INT)).isSameAs(e.checks().get(0));
     }
 
     @Test
@@ -95,48 +207,21 @@ class ValidationEntryTest {
     }
 
     @Test
-    void blankCheckRejected() {
-        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), "   ", "m", null, 1, null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("check");
-        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), "", "m", null, 1, null))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void blankMessageRejected() {
-        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), "value > 0", " ", null, 1, null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("message");
-    }
-
-    @Test
     void blankCodeRejected() {
-        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), "value > 0", "m", "  ", 1, null))
+        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(intSubCheck()), "  ", 1, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("code");
     }
 
     @Test
     void overlongCodeRejected() {
         String code = "c".repeat(ValidationEntry.MAX_CODE_LENGTH + 1);
-        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), "value > 0", "m", code, 1, null))
+        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"),
+                List.of(intSubCheck()), code, 1, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("code");
         // exactly at the bound is fine
         String atBound = "c".repeat(ValidationEntry.MAX_CODE_LENGTH);
-        assertThat(new ValidationEntry(PathProgram.compile("$.x"), "value > 0", "m", atBound, 1, null).code())
+        assertThat(new ValidationEntry(PathProgram.compile("$.x"), List.of(intSubCheck()), atBound, 1, null).code())
                 .isEqualTo(atBound);
-    }
-
-    @Test
-    void checkSourceCapIsEnforcedInUtf8Bytes() {
-        String ascii = "1".repeat(ValidationEntry.MAX_CHECK_SOURCE_BYTES);
-        assertThat(new ValidationEntry(PathProgram.compile("$.x"), ascii, "m", null, 1, null).check())
-                .isEqualTo(ascii);
-        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), ascii + "1", "m", null, 1, null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("source cap");
-        // Multibyte: 2-byte code points count double against the cap even when the UTF-16 length is smaller.
-        String twoByte = "é".repeat(ValidationEntry.MAX_CHECK_SOURCE_BYTES / 2 + 1); // 2 * (2048 + 1) bytes
-        assertThat(twoByte.length()).isLessThan(ValidationEntry.MAX_CHECK_SOURCE_BYTES);
-        assertThat(twoByte.getBytes(StandardCharsets.UTF_8).length).isGreaterThan(ValidationEntry.MAX_CHECK_SOURCE_BYTES);
-        assertThatThrownBy(() -> new ValidationEntry(PathProgram.compile("$.x"), twoByte, "m", null, 1, null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("source cap");
     }
 }

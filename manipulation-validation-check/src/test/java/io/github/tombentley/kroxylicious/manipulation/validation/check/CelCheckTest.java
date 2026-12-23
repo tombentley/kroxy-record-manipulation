@@ -104,7 +104,9 @@ class CelCheckTest {
         try {
             CompiledValidation.typed(
                     new ValidationEntry(io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram.compile("$.x"),
-                            "value.matches('^x$')", "m", null, 1, null),
+                            List.of(new ValidationSubCheck(java.util.Set.of(CheckKind.INT, CheckKind.BOOL),
+                                    "value.matches('^x$')", "m")),
+                            null, 1, null),
                     java.util.EnumSet.of(PositionSignature.INT, PositionSignature.BOOL),
                     PositionSignature.MAP);
         }
@@ -120,7 +122,8 @@ class CelCheckTest {
     void zeroCandidatesPoisonsTheArtifact() {
         ValidationEntry entry = new ValidationEntry(
                 io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram.compile("$.nope"),
-                "value > 0", "m", "my-code", 1, null);
+                List.of(new ValidationSubCheck(java.util.Set.of(CheckKind.INT), "value > 0", "m")),
+                "my-code", 1, null);
         assertThatThrownBy(() -> CompiledValidation.typed(entry, java.util.EnumSet.noneOf(PositionSignature.class),
                 PositionSignature.MAP))
                 .isInstanceOf(ZeroCandidatePositionsException.class)
@@ -305,12 +308,14 @@ class CelCheckTest {
         String configured = "card number must be 12-19 digits";
         ValidationEntry entry = new ValidationEntry(
                 io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram.compile("$.card.number"),
-                "value.matches('^[0-9]{12,19}$')", configured, "card-number-format", 1, null);
+                List.of(new ValidationSubCheck(java.util.Set.of(CheckKind.STRING),
+                        "value.matches('^[0-9]{12,19}$')", configured)),
+                "card-number-format", 1, null);
         ProblemCollector collector = new ProblemCollector();
-        CelCheck check = CelCheck.compile(entry.check(), PositionSignature.STRING, PositionSignature.MAP);
+        CelCheck check = CelCheck.compile(entry.checks().get(0).check(), PositionSignature.STRING, PositionSignature.MAP);
         CheckOutcome outcome = check.check(ctx(new CheckValue.String("not-a-number"), doc(Map.of())));
         assertThat(outcome).isInstanceOf(CheckOutcome.Fail.class);
-        collector.addCheckFailure(entry, "/card/number");
+        collector.addCheckFailure(entry, entry.checks().get(0), "/card/number");
         assertThat(collector.problems()).singleElement().satisfies(problem -> {
             assertThat(problem.message()).isEqualTo(configured);
             assertThat(problem.code()).isEqualTo("card-number-format");

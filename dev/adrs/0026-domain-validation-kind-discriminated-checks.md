@@ -94,7 +94,24 @@ Rejected alternatives:
 - Protobuf open enums fold into the same rule: cover both materialisations with `kind: [string, int]`,
   separate sub-checks, or `any`. The dual-type compile-time warning idiom is withdrawn (see
   `2026-12-domain-validation-protobuf.md`); the Avro union null-branch wording is likewise superseded.
-- The committed engine (c849d8a) implements the superseded flat shape and refactors in a follow-up task;
-  no format plugin may be written against either it or the revised shape until that lands.
+- The committed engine (c849d8a) implements the superseded flat shape; the nested shape landed with task 1b
+  (the engine refactor, 2026-12-23) — format plugins may now be written against the revised shape.
 - JSON entries are deliberately asymmetric with Avro/Protobuf (runtime filter, warning-tier exhaustiveness).
   The asymmetry is recorded here as deliberate, not forgotten.
+
+## Amendment — 2026-12-23 (owner ruling): `any` is a fallback, not an overlap
+
+Decision 6 read alone implies that a `kind: any` catch-all alongside specific sub-checks violates pairwise
+disjointness. The owner ruled (2026-12-23) that the catch-all is the \*fallback\*: specific sub-checks win,
+`any` takes the rest. Precisely:
+
+- Specific (non-`any`) sub-check kind sets remain pairwise disjoint per entry; overlap is a binding-time
+  rejection, unchanged.
+- At most one catch-all sub-check per entry. A catch-all coexisting with specific sub-checks is legal.
+- Routing per candidate: a specific admitted sub-check wins; the catch-all routes a candidate no specific
+  sub-check admits. A candidate therefore still resolves to exactly one sub-check.
+- A catch-all no candidate routes to (specifics cover the whole candidate set) is an *unreachable sub-check* —
+  a configuration failure at artifact build, reported with the other failure classes in one pass, unchanged.
+- A kind set containing `any` collapses to the catch-all (`kind: [int, any]` ≡ `kind: any`).
+- Exhaustiveness is trivially satisfied by the catch-all; bindings still log the per-artifact-build warning
+  (`CompiledValidation.usesAnyCatchAll()`).

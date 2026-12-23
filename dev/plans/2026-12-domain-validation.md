@@ -218,8 +218,8 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
     feeds `value`, the root signature feeds `this`); candidates not admitted by any sub-check, and sub-checks
     admitted by no candidate, are reported together as one configuration failure (Decision 6). Disjointness is
     checked at binding. **Implemented shape note (2026-12-23):** commit c849d8a landed the flat
-    `{check, message}` first cut; the nested form replaces it in a dedicated refactor task (see Task breakdown,
-    task 1b). No format plugin work may start until it lands.
+    `{check, message}` first cut; the nested form replaced it in task 1b (landed 2026-12-23). No format
+    plugin work may start until task 1b has landed.
 - **Modules and dependency direction.**
   - `manipulation-validation-check` (internal): `CheckValue` model + `CheckContext` (locator, position token,
     `value`, `this`) + `CheckOutcome` (sealed: `Pass` / `Fail(staticDetail)`) + the `Check` SPI + the CEL
@@ -383,7 +383,9 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
    message; cardinality stays entry-level over all branches. Unit tests: disjointness rejection,
    coverage acceptance/rejection (uncovered candidate; unreachable sub-check — both reported), `kind: any`
    acceptance + warning path, per-signature sub-check routing, present-but-null vs absent with explicit null
-   sub-check, open-enum dual materialisation covered by `kind: [string, int]`.
+   sub-check, open-enum dual materialisation covered by `kind: [string, int]`. **Landed 2026-12-23** (the
+   engine refactor; `kind: any` is a fallback — specific sub-checks win, the catch-all takes the rest, owner
+   ruling 2026-12-23).
    **Implementation note:** this task (1b) is a hard prerequisite for tasks 2–4 — no format plugin work may
    start until the nested shape is in.
 2. **Avro** — see `2026-12-domain-validation-avro.md`.

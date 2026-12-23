@@ -35,7 +35,7 @@ import dev.cel.runtime.CelRuntime;
  *
  * <p>Safety properties inherited from cel-java and pinned here: RE2-backed regex in {@code matches(...)}
  * (no ReDoS), no recursion, structurally terminating comprehensions bounded by the real collection sizes, and
- * the 4 KiB source cap enforced at {@link ValidationEntry} construction. cel-java has no evaluation cost
+ * the 4 KiB source cap enforced at {@link ValidationSubCheck} construction. cel-java has no evaluation cost
  * budget; termination rests on those properties.</p>
  *
  * <p>Instances are immutable and thread-safe; the compiled program is shared across records.</p>

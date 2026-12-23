@@ -6,7 +6,9 @@
 
 package io.github.tombentley.kroxylicious.manipulation.validation.check;
 
-import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 
 import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
@@ -14,25 +16,32 @@ import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * One configured domain-validation entry: a selector, a check, the static message a failure reports, the
- * machine token logs and {@code recordErrors} carry, and the match multiplicity the entry demands.
+ * One configured domain-validation entry: a selector, a non-empty list of sub-checks sharing the path, the code
+ * and the match multiplicity — ADR 0026's nested form of {@code {path, code?, minMatches, maxMatches?,
+ * checks: [{kind, check, message}]}}.
  *
  * <p>The selector is held as a compiled {@link PathProgram} — grammar errors are startup configuration
- * failures, never record-time failures. Construction is the only validation of the multiplicity:
- * {@code minMatches} is required (no default); {@code maxMatches} is optional ({@code null} = unbounded);
- * both are non-negative and {@code maxMatches} may not be less than {@code minMatches}.
- * {@code maxMatches: 0} is legal and asserts absence.</p>
+ * failures, never record-time failures. Construction is the only validation of the multiplicity and of the
+ * sub-check structure: {@code minMatches} is required (no default); {@code maxMatches} is optional
+ * ({@code null} = unbounded); both are non-negative and {@code maxMatches} may not be less than
+ * {@code minMatches}. {@code maxMatches: 0} is legal and asserts absence.</p>
  *
- * <p>{@code check} is the check source in the engine's language (CEL in this release), capped at
- * {@value #MAX_CHECK_SOURCE_BYTES} bytes of UTF-8 — the expression budget that, together with RE2-backed
- * regex and structural termination, bounds per-position work. {@code message} is the static operator-facing
- * failure text, verbatim in every problem the entry produces — it never contains payload content and the
- * engine cannot influence it. {@code code} is a machine token for logs and {@code recordErrors}, never a
- * metrics label; it defaults to {@value #DEFAULT_CODE}.</p>
+ * <p>Properties of the sub-checks enforced here (ADR 0026):</p>
+ * <ul>
+ *   <li>at least one sub-check; the first sub-check's static message is the cardinality-failure message
+ *       (the entry-level message convention);</li>
+ *   <li>specific (non-{@link CheckKind#ANY}) sub-checks are pairwise disjoint: no position signature is
+ *       admitted by two of them — an admitted candidate resolves to exactly one sub-check;</li>
+ *   <li>at most one catch-all ({@code kind: any}) sub-check; it catches the candidates no specific sub-check
+ *       admits, and it is admitted at artifact build by whatever remains (unreachable catch-all is a
+ *       configuration failure there, not here).</li>
+ * </ul>
+ *
+ * <p>{@code code} is a machine token for logs and {@code recordErrors}, never a metrics label; it defaults to
+ * {@value #DEFAULT_CODE}.</p>
  */
 public record ValidationEntry(PathProgram program,
-                              String check,
-                              String message,
+                              List<ValidationSubCheck> checks,
                               String code,
                               long minMatches,
                               @Nullable Long maxMatches) {
@@ -43,11 +52,6 @@ public record ValidationEntry(PathProgram program,
     public static final String DEFAULT_CODE = "domain-validation";
 
     /**
-     * The maximum size of the check source, in UTF-8 bytes.
-     */
-    public static final int MAX_CHECK_SOURCE_BYTES = 4096;
-
-    /**
      * The maximum length of {@code code}, in UTF-16 units (mirrors the sink bound).
      */
     public static final int MAX_CODE_LENGTH = 64;
@@ -55,30 +59,29 @@ public record ValidationEntry(PathProgram program,
     /**
      * Validates the entry.
      * @param program the compiled selector (never null)
-     * @param check the check source (never null, not blank, at most {@value #MAX_CHECK_SOURCE_BYTES} UTF-8 bytes)
-     * @param message the static failure message (never null, not blank)
+     * @param checks the sub-checks (never null, not empty; each element non-null; specific sub-checks pairwise
+     *               disjoint; at most one {@code kind: any})
      * @param code the machine token; {@code null} selects {@value #DEFAULT_CODE} (not blank, at most
      *             {@value #MAX_CODE_LENGTH} UTF-16 units)
      * @param minMatches the required minimum match count ({@code >= 0})
      * @param maxMatches the optional maximum match count ({@code null} = unbounded; otherwise {@code >= minMatches})
-     * @throws NullPointerException if {@code program}, {@code check} or {@code message} is null
-     * @throws IllegalArgumentException if a bound is violated or a string is blank
+     * @throws NullPointerException if {@code program} or {@code checks} is null, or a sub-check element is null
+     * @throws IllegalArgumentException if a bound is violated or the sub-check structure is invalid
      */
     public ValidationEntry {
         Objects.requireNonNull(program, "program must not be null");
-        Objects.requireNonNull(check, "check must not be null");
-        Objects.requireNonNull(message, "message must not be null");
-        if (check.isBlank()) {
-            throw new IllegalArgumentException("check must not be blank");
+        Objects.requireNonNull(checks, "checks must not be null");
+        if (checks.isEmpty()) {
+            throw new IllegalArgumentException("checks must not be empty — an entry needs at least one sub-check");
         }
-        if (message.isBlank()) {
-            throw new IllegalArgumentException("message must not be blank");
+        List<ValidationSubCheck> defensive = List.copyOf(checks);
+        for (ValidationSubCheck subCheck : defensive) {
+            if (subCheck == null) {
+                throw new NullPointerException("checks must not contain null");
+            }
         }
-        byte[] checkBytes = check.getBytes(StandardCharsets.UTF_8);
-        if (checkBytes.length > MAX_CHECK_SOURCE_BYTES) {
-            throw new IllegalArgumentException(
-                    "check exceeds the " + MAX_CHECK_SOURCE_BYTES + "-byte source cap: " + checkBytes.length + " bytes");
-        }
+        validateSubChecks(defensive);
+        checks = defensive;
         code = code == null ? DEFAULT_CODE : code;
         if (code.isBlank()) {
             throw new IllegalArgumentException("code must not be blank");
@@ -95,6 +98,35 @@ public record ValidationEntry(PathProgram program,
         }
     }
 
+    private static void validateSubChecks(List<ValidationSubCheck> checks) {
+        int catchAlls = 0;
+        List<IndexedAdmission> seen = new ArrayList<>();
+        for (int i = 0; i < checks.size(); i++) {
+            ValidationSubCheck subCheck = checks.get(i);
+            if (subCheck.isCatchAll()) {
+                catchAlls++;
+                if (catchAlls > 1) {
+                    throw new IllegalArgumentException("at most one 'kind: any' sub-check per entry; found a "
+                            + "second one at index " + i);
+                }
+                continue; // the catch-all yields to every specific sub-check; disjointness does not apply
+            }
+            var admitted = subCheck.admittedSignatures();
+            for (IndexedAdmission prior : seen) {
+                var overlap = EnumSet.copyOf(admitted);
+                overlap.retainAll(prior.admitted());
+                if (!overlap.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "sub-checks at indexes " + prior.index() + " and " + i + " both admit position signatures "
+                                    + overlap + " — within one entry, specific sub-check kind sets must be pairwise disjoint");
+                }
+            }
+            seen.add(new IndexedAdmission(i, admitted));
+        }
+    }
+
+    private record IndexedAdmission(int index, java.util.Set<PositionSignature> admitted) {}
+
     /**
      * The selector text this entry was compiled from — for error messages and diagnostics; never used to
      * evaluate anything.
@@ -102,6 +134,44 @@ public record ValidationEntry(PathProgram program,
      */
     public String path() {
         return program.source();
+    }
+
+    /**
+     * Whether the entry carries a {@code kind: any} catch-all sub-check — the spelling of an unconstrained
+     * position. Bindings log a warning per artifact build of an entry for which this is true.
+     * @return true when some sub-check is the catch-all
+     */
+    public boolean hasAnyCatchAll() {
+        for (ValidationSubCheck subCheck : checks) {
+            if (subCheck.isCatchAll()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The routing: which sub-check a position with the given signature resolves to, or {@code null} when no
+     * sub-check admits it (in the untyped JSON shape that is the documented skip; in the typed shape the
+     * artifact build has already rejected such a configuration). A specific admitted sub-check always wins;
+     * the catch-all takes the rest.
+     * @param signature the position signature to route (never null)
+     * @return the routed sub-check, or null when nothing admits the signature (never null for typed
+     *         compilations of accepted artifacts)
+     */
+    public @Nullable ValidationSubCheck route(PositionSignature signature) {
+        Objects.requireNonNull(signature, "signature must not be null");
+        ValidationSubCheck catchAll = null;
+        for (ValidationSubCheck subCheck : checks) {
+            if (subCheck.isCatchAll()) {
+                catchAll = subCheck; // at most one — enforced at construction
+                continue;
+            }
+            if (subCheck.admits(signature)) {
+                return subCheck; // disjointness — at most one specific sub-check admits
+            }
+        }
+        return catchAll;
     }
 
     /**
