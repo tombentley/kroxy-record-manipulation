@@ -85,7 +85,8 @@ wrap any `PathCompileException` in their own configuration exception naming the 
 
 ## See also
 
-- the Avro/Protobuf/JSON path bindings (not yet landed) — they own the walk and consume this module
+- the JSON path binding `manipulation-json-path` (landed) — it owns the `JsonNode` walk and consumes this module;
+  the Avro/Protobuf bindings are not yet landed
 - `manipulation-format-avro-generic` — a pure consumer of `Locator.build` (path-tracking locators)
 - `docs/plugin-developer-guide.adoc#path-selection` — the selector's role in plugin configuration
 - `dev/adrs/0024-path-selection-static-subset-rfc-6901-locators.md`, `dev/adrs/0025-path-core-internal-library-with-bindings.md` — the durable decisions
