@@ -1,29 +1,52 @@
-# Plan — Domain validation for Avro/Protobuf/JSON payloads (`{path, check}`)
+# Plan — Domain validation for Avro/Protobuf/JSON payloads (`{path, checks}`)
 
-**Status:** proposed 2026-12-21; owner rulings of 2026-12-21 applied (see "Owner rulings"). Companion plans:
+**Status:** proposed 2026-12-21; owner rulings of 2026-12-21 applied (see "Owner rulings"). **Revised 2026-12-23:
+the entry grammar is the kind-discriminated nested form** (owner ruling; ADR 0026 filed; see "Settled
+decisions" — the flat `{path, check, message}` shape is superseded). Companion plans:
 `2026-12-domain-validation-avro.md`, `2026-12-domain-validation-protobuf.md`, `2026-12-domain-validation-json.md`
-(all scheduled — JSON added for uniformity by owner ruling). Depends on `manipulation-path-core` and ADRs 0024/0025 (the selection
+(all scheduled — JSON added for uniformity by owner ruling). Depends on `manipulation-path-core` and ADRs 0024/0025/0026 (the selection
 core and the ADRs filed from it) and, per format, on the path binding landed by the masking work
 (`manipulation-avro-path` / `manipulation-protobuf-path`) or by the JSON plan (`manipulation-json-path`).
 
-**Goal.** A Proxy User declares, for a payload member, a list of *validations* — `{path, check, message}`
-entries — and the pipeline evaluates each check against the position(s) the path selects. The check is a
-boolean predicate written in **CEL**; if it does not hold, the record fails with a `ValidationProblem` whose
-message is the entry's **static** configured message. Match cardinality is explicit per entry (`minMatches`,
-`maxMatches` — see Decision 7). Worked examples:
+**Goal.** A Proxy User declares, for a payload member, a list of *validations* — `{path, code?, minMatches,
+maxMatches?, checks: [{kind, check, message}]}` entries — and the pipeline evaluates each sub-check against the
+position(s) the path selects. Every sub-check is a boolean predicate written in **CEL**; if it does not hold, the
+record fails with a `ValidationProblem` whose message is the sub-check's **static** configured message. Match
+cardinality is explicit per entry (`minMatches`, `maxMatches` — see Decision 7). Worked examples:
 
 ```yaml
 - path: $.card.number
   code: card-number-format
   minMatches: 1                # every record must carry a card number
-  check: "value.matches('^[0-9]{12,19}$')"
-  message: card number must be 12-19 digits
+  checks:
+    - kind: string
+      check: "value.matches('^[0-9]{12,19}$')"
+      message: card number must be 12-19 digits
+```
+
+```yaml
 - path: $.phones[*]
   code: too-many-phones
   minMatches: 0                # optional, but…
   maxMatches: 6                # …never more than six
-  check: "value.matches('^\\+?[0-9]{10,15}$')"
-  message: at most 6 well-formed phone numbers are permitted
+  checks:
+    - kind: string
+      check: "value.matches('^\\+?[0-9]{10,15}$')"
+      message: at most 6 well-formed phone numbers are permitted
+```
+
+And the shape that motivates the nesting — an explicit, exhaustive declaration of what a union position means:
+
+```yaml
+- path: $.card.cvv
+  code: cvv-format
+  minMatches: 1                # present on every record, whichever branch it takes
+  checks:
+    - kind: string
+      check: "value.matches('^[0-9]{3,4}$')"
+      message: cvv must be 3 or 4 digits
+    - kind: null
+      check: "true"            # explicit: the member may carry no cvv — allowed
 ```
 
 This is business-domain validation — postcode formats, phone formats, numeric bounds, cross-field invariants —
@@ -38,6 +61,8 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
   `['name']`, `*`, `..name`, `..*`, `[n]`). `where:` predicates are demand-gated and bind the internal seam;
   functions/projections/filters are rejected for paths, permanently (`path = address, expression = logic`; see
   ADR 0024).
+- **No type predicates in the selector.** Type-discriminated checks live in the entry (`checks[].kind`), never
+  in the path — the grammar stays Tier-0 and format-agnostic (ADR 0026).
 - **No scripting, no I/O, no external calls** in checks. No network, no filesystem, no lookups. The record path
   never blocks.
 - **No Java validator plugin in v1.** The `Check` SPI is format- and engine-agnostic (a Java backend is
@@ -47,7 +72,8 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
   "fix-up" mode.
 - **JSON is in the sequence** — uniformity, by owner ruling (2026-12-21); see
   `2026-12-domain-validation-json.md`. It carries its own path binding (`manipulation-json-path`) because none
-  exists yet; the machinery is the same, the typing story differs (checks compile untyped at config time).
+  exists yet; the machinery is the same, the typing story differs (checks compile untyped at config time; see
+  ADR 0026 §Decision.8).
 - **No observe-only/report-only mode** in v1 (fail or pass, that is all). Demand-gated follow-up; the design
   (problems are data) makes it one flag.
 - **No coercion-to-position, no re-encode.** Read-only; strictly less machinery than masking or field
@@ -55,8 +81,9 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
 
 ## Settled decisions (pre-plan thrash, 2026-12-21; owner rulings applied in-line, marked ✓; ⚑ = still pending)
 
-1. **Read-only, fail-closed, problems are data. ✓ (ruling, 2026-12-21)** Any failing check fails the member
-   permanently with one `ValidationProblem` per failing entry (capped like schema conformance, 10 max).
+1. **Read-only, fail-closed, problems are data. ✓ (ruling, 2026-12-21)** Any failing sub-check fails the member
+   permanently with one `ValidationProblem` per failing sub-check per position (capped like schema conformance,
+   10 max).
    Problems are carried by a **new `ValidationException` in the SPI module** (`spi.error`), *not* by
    `SchemaConformanceException` — the owner's objection is recorded: non-conformance and a business-rule
    violation are different causes (a payload that won't deserialize/doesn't match its schema is a producer
@@ -71,11 +98,11 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
    rules are identical on both paths — the distinction is semantic and operational (which is the point).
    Success ⇒ member returned reference-identical.
 2. **Predicate + static message (message policy option A) — ✓ approved by owner, 2026-12-21.** The CEL
-   expression is a **boolean predicate**; the failure message is the entry's **static configured `message`**,
-   verbatim. The expression cannot contribute to the message; the no-record-content-in-failure-messages rule
+   expression is a **boolean predicate**; the failure message is the sub-check's **static configured
+   `message`**, verbatim. The expression cannot contribute to the message; the no-record-content-in-failure-messages rule
    (docs, `con-errors-and-failure-semantics.adoc`) holds **mechanically**, not by author discipline. The
-   configured `code` is a machine token for logs/`recordErrors` (never a metrics label; metric cardinality is
-   `{plugin, outcome}` only). Rejected alternative (option B): a message-returning expression — richer messages,
+   configured `code` (entry-level, outer `code`) is a machine token for logs/`recordErrors` (never a metrics
+   label; metric cardinality is `{plugin, outcome}` only). Rejected alternative (option B): a message-returning expression — richer messages,
    but it embeds attacker-controlled bytes in `recordErrors` and logs and can only be held by convention; the
    SPI is shaped so B can be added without a wire break (`CheckOutcome`, not `boolean`).
 3. **Neutral `CheckValue` model — lossless-or-fails, lazily per matched position.** One internal sealed model
@@ -89,7 +116,10 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
    otherwise (exact-equality checks on decimals are meaningless in CEL; bounds and formats are fine; exact
    decimal predicates are a demand-gated custom-function follow-up). `Uint` (protobuf) maps to CEL `uint`
    (exact to `2^64-1`). Nothing narrows silently: `float→double` is lossless; `int64→CEL int` is exact;
-   `double→float` never happens.
+   `double→float` never happens. The `kind:` vocabulary of the entry is exactly the CEL simple type names
+   (`bool, int, uint, double, string, bytes, timestamp, null, map, list`) — closed, set by the CEL spec, and
+   it never grows from our side; `decimal` positions select `double` and `date` positions select `timestamp`
+   (the binding collapse above is what makes this coherent). See ADR 0026 §Decision.2.
 4. **CEL is the only expression engine in v1; Java escape hatch is a seam, not a surface. ✓ (settled via the
    option-A ruling, 2026-12-21)** `dev.cel:cel` (pinned; ~0.11.x line) is a dependency of
    `manipulation-validation-check` only. Checks **compile at artifact-build time** (see Decision 6), never per
@@ -106,22 +136,32 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
 5. **Tier-0 selectors only; checks see `value` and `this`.** The check expression is compiled against an
    environment with two variables: `value` — the converted selected position (type-checked per position-type
    signature), and `this` — the whole converted document (so "end ≥ start", "splits sum to total" need **no**
-   grammar change and **no** cross-path selection). One entry = one position-kind = one message; cross-field
-   invariants are expressed over the parent/root position, not over two paths.
+   grammar change and **no** cross-path selection). One sub-check = one position-kind = one message;
+   cross-field invariants are expressed over the parent/root position, not over two paths. The path never
+   gains type predicates — discrimination lives in `checks[].kind` (ADR 0026).
 6. **Paths are validated against the schema at artifact-build time — statically, always.** Tier-0 selectors are
    *schema-enumerable*: every position they can match is decidable from the compiled schema, before any record
    is seen. At the same boundary where the registry artifact is compiled and poison-cached (per `(schemaId,
-   flavor)`), each validation entry is **type-checked once per candidate position-type signature**; compilation
-   failures are configuration failures naming entry + schema id, cached with the artifact. **Zero candidate
-   positions anywhere in the schema → the artifact is poisoned** (permanent failure naming the entry and
+   flavor)`), each validation entry is **type-checked once per candidate position-type signature it admits**, and
+   — new in the 2026-12-23 revision — the candidate set is required to be **covered** by the entry's sub-check
+   kinds: every candidate admits at least one sub-check (see ADR 0026 §Decision.5). The two failure classes are
+   reported in the same complete pass: an *uncovered candidate* (schema can produce a signature no `kind:`
+   admits) and an *unreachable sub-check* (a `kind:` admits no candidate anywhere in the schema). **Zero
+   candidate positions anywhere in the schema → the artifact is poisoned** (permanent failure naming the entry and
    schema id) — a validation path that can never match is a config bug, surfaced at first use of the schema,
-   never mid-traffic. With a pinned schema/subject at startup, the identical check runs at startup. This is the
-   decisive advantage over Jayway-style evaluation, and it is only possible because the grammar is static.
-   (JSON has no position typing — see the JSON plan: there this degrades to untyped config-time compilation and
-   a best-effort property-name warning; `minMatches` is the guard.)
+   never mid-traffic. With a pinned schema/subject at startup, the identical check runs at startup. Because
+   `kind:` pins the admitted type, a predicate that type-checks against no admitted candidate is *always* a
+   configuration failure — silent pass-through of a well-formed entry is unrepresentable. Kinds within one entry
+   are pairwise disjoint (a binding-time rejection). Escape hatch for genuinely unconstrained positions: one
+   sub-check with `kind: any` (bindings log a warning per artifact build that uses it). Exhaustiveness is strict
+   for Avro and Protobuf, including on schema drift (owner rulings 10 and 11; ADR 0026 §Decision.7);
+   JSON has no position typing and keeps the degraded form (best-effort warning; see the JSON plan and ADR 0026
+   §Decision.8). CEL type checking failures name entry + candidate signature + schema id, cached with the
+   artifact.
 7. **Match multiplicity is explicit per entry: `minMatches` (required) and `maxMatches` (optional).
-   ✓ (ruling, 2026-12-21)** Every entry declares the cardinality of its match set, counted per member, per
-   entry, at walk time (zero cost — the walk already enumerates matches):
+   ✓ (ruling, 2026-12-21; semantics pinned 2026-12-23 — see ADR 0026 §Decision.4.)** Every entry declares the cardinality of its match set, counted per member, per
+   entry, at walk time (zero cost — the walk already enumerates matches), **over all positions the path selects,
+   whatever branch produced them**:
    - `minMatches: 1` = required (≥1 match, else the record fails); `minMatches: 0` = validate-when-present;
      `minMatches: N` = at least N.
    - `maxMatches: N` = at most N matches (omit = unbounded). `maxMatches: 0` is legal and means *absence
@@ -129,14 +169,16 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
    - `minMatches` is **required, no default** — an entry without it fails config binding at startup. This is the
      explicitness an `onNoMatch: pass/fail` flag can only approximate: `minMatches: 0` vs `1` is the author
      stating intent in every entry, with fail-closed as the outcome of forgetting.
-   - Cardinality and `check` are evaluated **independently; both report** (collect-all, ≤10 problems
-     unchanged). At most one cardinality problem per entry (min and max cannot co-fire). When min fails there
-     is nothing for `check` to run on (no double-report); when max fails, each matched element is still
-     checked.
-   - A cardinality failure is a `ValidationProblem` with the entry's `code` and static `message` and **locator
-     `""`** (the document as a whole — there is no position). The RFC 6901 locator contract is never bent;
-     authors wanting cardinality failures distinguishable in logs configure a distinct `code` (e.g.
-     `phones-max`). Docs show this idiom.
+   - Multiplicity and the sub-checks' predicates are evaluated **independently; both report** (collect-all, ≤10
+     problems unchanged). At most one cardinality problem per entry (min and max cannot co-fire). When min fails
+     there is nothing for the predicates to run on (no double-report); when max fails, every matched element is
+     still checked.
+   - A cardinality failure is a `ValidationProblem` with the entry's `code`, the **first sub-check's static
+     message** (convention — no sub-check *ran* on a min failure, and the cardinality problem is emitted
+     independently of check evaluation on a max failure), and **locator `""`** (the document as a whole — there is no position). The RFC 6901 locator contract is never bent; authors wanting
+     cardinality failures distinguishable in logs configure a distinct `code` (e.g. `phones-max`). Docs show this
+     idiom. (Whether an entry-level `message` override for cardinality failures is worth adding is deferred —
+     see Open questions.)
    - Artifact-build poisoning (Decision 6) is orthogonal and unchanged: zero schema-wide candidates is a config
      bug regardless of `minMatches` — including `minMatches: 0`, so a typo'd when-present rule still fails
      loudly at first use of the schema. Multiplicity governs zero matches *in this record* only.
@@ -147,6 +189,11 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
    - The earlier `onNoMatch` flag is **withdrawn**; the `unmatched` metric idea is dropped with it (under
      explicit `minMatches`, absent-optional is the *expected* case — the metric would be noise). Masking keeps
      silent no-match (correct for writes) and is out of scope.
+   - The 2026-12-21-era "uncheckable branch → silently pass" rule is **withdrawn** (ADR 0026): there are no
+     uncheckable branches under the nested form — every admitted candidate resolves to exactly one sub-check
+     (disjointness), and artifact-build exhaustiveness guarantees one exists (unreachable/uncovered is a
+     configuration failure). Presence vs absence remains entirely governed by `minMatches`; present-but-null is
+     an ordinary match that `kind: null` (or `any`) covers explicitly.
 8. **Ordering: conformance first, domain validation second, masking/encryption last.** Business checks run on
    conforming data (post-`SchemaRegistryValidate`), before anything destroys the values being checked
    (`AvroMask`/`ProtobufMask`, `FieldEncrypt`). The plugins cannot enforce ordering across steps; the developer
@@ -163,10 +210,20 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
 
 ## Architecture and decisions
 
+- **The `manipulation-validation-check` engine.** A `ValidationEntry` is bound as `{program, code, minMatches,
+    maxMatches, checks[]}` where each sub-check is `{kinds: Set<PositionSignature>, source, message}` (bound
+    at config time; selector compiled there, fail-fast). The artifact boundary binds each entry via
+    `CompiledValidation.typed` (or `untyped` for JSON): for every candidate position signature admitted by the
+    schema walk, every sub-check whose `kind` set admits the signature is compiled against it (the signature
+    feeds `value`, the root signature feeds `this`); candidates not admitted by any sub-check, and sub-checks
+    admitted by no candidate, are reported together as one configuration failure (Decision 6). Disjointness is
+    checked at binding. **Implemented shape note (2026-12-23):** commit c849d8a landed the flat
+    `{check, message}` first cut; the nested form replaces it in a dedicated refactor task (see Task breakdown,
+    task 1b). No format plugin work may start until it lands.
 - **Modules and dependency direction.**
   - `manipulation-validation-check` (internal): `CheckValue` model + `CheckContext` (locator, position token,
     `value`, `this`) + `CheckOutcome` (sealed: `Pass` / `Fail(staticDetail)`) + the `Check` SPI + the CEL
-    backend (`CelCheck`) + problem assembly (entry × locator × static message → `ValidationProblem`).
+    backend (`CelCheck`) + problem assembly (entry × position × static sub-check message → `ValidationProblem`).
     Depends on `manipulation-path-core` (locator type for context), the cel artifacts, and the JDK. **Never**
     imports a format. Contains the 4 KiB source cap, RE2 enforcement, compile-time type checking.
   - `manipulation-avro-validate` / `manipulation-protobuf-validate` / `manipulation-json-validate` (plugins):
@@ -184,25 +241,33 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
   = payload fails the schema (deserialization/typing); `ValidationException` = payload violates a configured
   business rule. `SchemaConformanceException`'s javadoc gains the cross-reference (the only edit to an existing
   SPI javadoc). `spi-compatibility.adoc` records the additive exception.
-- **Compilation flow.** Plugin init: bind config, compile *nothing* expression-wise (no schema yet). First
-  artifact for a `(schemaId, flavor)`: walk all candidate positions for each entry (schema-enumerable,
-  Decision 6), compile the predicate per position-type signature with `value`/`this` typed accordingly, cache
-  on the artifact (poison cache applies to compile failures too). Per record: walk matches (existing binding),
-  convert, evaluate cached program, collect. **Per-record cost: no compilation, no parsing of expressions.**
-- **Problem assembly.** One `ValidationProblem` per failing check per position, and at most one cardinality
-  problem per entry: `code` = entry's `code` (optional, default `domain-validation`), `locator` =
+- **Compilation flow.** Plugin init: bind config, compile *nothing* expression-wise (no schema yet; the selector
+  grammar compiles here, fail-fast). First artifact for a `(schemaId, flavor)`: walk all candidate positions for
+  each entry (schema-enumerable, Decision 6), verify the sub-check kind sets cover them, compile each admitting
+  sub-check per candidate signature with `value`/`this` typed accordingly, cache on the artifact (poison cache
+  applies to compile failures and to exhaustiveness failures too). Per record: walk matches (existing binding),
+  convert, evaluate the cached program for the match's signature, collect. **Per-record cost: no compilation,
+  no parsing of expressions.**
+- **Problem assembly.** One `ValidationProblem` per failing sub-check per position, and at most one cardinality
+  problem per entry: `code` = entry's `code` (default `domain-validation`), `locator` =
   `Match.locator()` for check failures (bounded 256, escaped), or `""` for cardinality failures (Decision 7),
-  `message` = entry's static
-  `message` (escaped, bounded 512). Problems list capped at 10 (schema-conformance convention); cardinality
-  problems are emitted first (config order preserved within each class).
+  `message` = the **failing sub-check's** static `message` (escaped, bounded 512; cardinality failures use the
+  first sub-check's message — Decision 7, convention). Problems list capped at 10 (schema-conformance
+  convention); cardinality problems are emitted first (config order preserved within each class). Within one
+  position, failures of different sub-checks cannot co-occur (disjoint kinds); within one entry, problems follow
+  the sub-check configuration order.
 - **Presence model.** Present-positions only (Avro: parsed tree; Protobuf: `getAllFields` + repeated/map
   elements + explicit-optional defaults) — an absent position cannot be checked (it is not there);
   `minMatches`/`maxMatches` (Decision 7) govern the match-set cardinality per entry. An explicit `null`/default
-  *present on the wire* **is** checked (it is on the wire).
-- **Limits.** 1024 walk depth (core guard); 4 KiB expression source; ≤10 problems per member; `validations`
-  list non-empty at config; match bounds bound-checked at config binding (non-negative integers,
-  `minMatches` ≤ `maxMatches`); no cap on entries (config budget is the Proxy User's) but a compile-time warning
-  past ~100 entries is cheap and useful.
+  *present on the wire* **is** checked — it matches `kind: null` (or `any`) and counts toward multiplicity
+  (ADR 0026 §Decision.9). To accept a null branch the author says so explicitly in `checks:`; to forbid it,
+  exhaustiveness is simply not satisfiable without a null sub-check whose predicate rejects, e.g.
+  `check: "false"` with message — both directions are one line of config.
+- **Limits.** 1024 walk depth (core guard); 4 KiB expression source per sub-check; ≤10 problems per member;
+  `validations` list non-empty at config, each entry's `checks` list non-empty, each sub-check's `kind` from the
+  closed CEL-name set; sub-check kind sets pairwise disjoint per entry (config rejection); match bounds
+  bound-checked at config binding (non-negative integers, `minMatches` ≤ `maxMatches`); no cap on entries
+  (config budget is the Proxy User's) but a compile-time warning past ~100 entries is cheap and useful.
 - **Performance.** Parse dominates (shared with any other consumer of the artifact; #14/#39 address it). The
   walk is O(nodes) per entry (match cardinality is counted in the same walk, at zero extra cost); `..name`
   entries are O(nodes) each — heavy configs are the user's CPU, bounded by
@@ -214,6 +279,10 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
   no mutation, terminating, RE2). A hostile producer can force permanent record failure (fail-closed — the
   point) or burn CPU proportional to tree size against a fixed parse budget. Static messages + bounded locators
   keep failure output free of payload content. Poison-cached compilation bounds first-use cost per artifact.
+  Exhaustive entries amplify the schema-drift parity: a schema id gaining a branch an entry does not cover
+  poisons the artifact at first use (fail closed) until the config covers it — the same terminal outcome as
+  an application crashing at decode time on unknown schema shapes, and expected in fleets with schema-evolution
+  process (ADR 0026 §Decision.7).
 
 ## Plugin behaviour (all formats; see format plans for conversion matrices)
 
@@ -233,12 +302,14 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
   carries many).
 - Config v1: `service` (required, registry named service — optional for JSON in unframed mode, see the JSON
   plan), `treeType` (optional pin), format parse limits
-  (optional), `validations` (required, non-empty list of `{path, check, message, code?, minMatches, maxMatches?}`
+  (optional), `validations` (required, non-empty list of
+  `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}`
   — `minMatches` required per entry; `minMatches` > `maxMatches` / negative values fail config binding at
-  startup).
+  startup; `checks` non-empty per entry; every sub-check's `kind` from the closed CEL-name set; sub-check kind
+  sets pairwise disjoint per entry).
   Step-level `compilerDefaults` are deliberately not in v1.
 
-## Owner rulings (2026-12-21)
+## Owner rulings (2026-12-21; revised 2026-12-23)
 
 1. **Message policy — option A (predicate + static message).** ✓ Ruled: approved.
 2. **Failure type — new `ValidationException` in the SPI module** (sibling of `SchemaConformanceException`,
@@ -247,7 +318,8 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
    (required integer ≥ 0; no default — the explicit `1` = required / `0` = when-present spelling) and
    **`maxMatches`** (optional integer ≥ `minMatches`; omit = unbounded). Cardinality enforced at walk time;
    cardinality failures are `ValidationProblem`s with locator `""` and the entry's static message/`code`.
-   See Decision 7.
+   See Decision 7 (message convention refined 2026-12-23: first sub-check's static message under the nested
+   grammar; see ruling 11).
 4. CEL admission — ✓ settled via the option-A ruling (CEL in `manipulation-validation-check` only).
 5. **Build order — validation before masking.** ✓ Ruled: `manipulation-path-core` → Avro binding → validation
    (before the masking plugins consume the binding).
@@ -267,6 +339,25 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
     startup check when the schema is pinned). Record-level absence of an optional position passes — poisoning
     only fires when *no* record under the schema could ever match. The JSON format keeps the degraded form
     (best-effort property-name warning; no poisoning) for the reasons in the JSON plan.
+11. **Entry grammar revised to the kind-discriminated nested form; `kind:` is a closed CEL-name set;
+    exhaustiveness is required at artifact build (Avro/Protobuf).** ✓ Ruled 2026-12-23 (design session,
+    superseding the flat `{path, check, message}` shape from the 2026-12-21 rulings and from commit
+    c849d8a): an entry carries `checks:` — a non-empty list of `{kind, check, message}` sub-checks sharing the
+    path, the code and the multiplicity. `kind` is one of `bool, int, uint, double, string, bytes, timestamp,
+    null, map, list` (or a list of them); `decimal` binds as `double`, `date` as `timestamp`; absent from
+    CEL ⇒ absent from `kind:` (no `duration`). Within one entry, sub-check kind sets are pairwise disjoint
+    (binding-time rejection). Every candidate the path can match under the schema must be admitted by at
+    least one sub-check; any sub-check admitted by no candidate is a configuration failure at artifact build,
+    both failure classes reported in one pass — strict, no flag; the only opt-out is an explicit
+    `kind: any` sub-check (bindings log a warning per artifact build using one). Multiplicity stays
+    entry-level and counts all branches (`minMatches: 0/1/N`, `maxMatches: 0` = absence assertion; omit =
+    unbounded; required, no default). Cardinality failures carry locator `""` and the first sub-check's static
+    message (convention; deferred override — see Open questions). Avro/Protobuf get exhaustiveness and poisoning
+    strict-always, including on schema drift (schema registries sit inside schema-evolution process; the proxy
+    is one more consumer of it). JSON degrades to a runtime node-class filter + best-effort warning, no
+    poisoning — "JSON is a PITA … draw the line somewhere" (owner, 2026-12-23); see ADR 0026 for the full
+    decision and rejected alternatives (flat `kind:`; selector-level type predicates; a custom CEL function;
+    warning-not-error exhaustiveness for schema-typed formats; absent-kind default).
 
 ## Task breakdown (one PR each)
 
@@ -282,6 +373,19 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
    cardinality evaluation (`minMatches: 0`/`1`, `maxMatches: N`, `maxMatches: 0` absence assertion,
    `min > max`/negative rejection, combined min/max co-evaluation with `check`, locator `""` on cardinality
    failures).
+   **1b. (Added 2026-12-23.) Refactor the engine to the nested grammar.** Commit c849d8a landed the flat
+   `{check, message}` cut; the ruling of 2026-12-23 (ADR 0026) requires: `ValidationEntry` binds
+   `{program, code, minMatches, maxMatches, checks[]}`; sub-check kind sets are drawn from the closed
+   CEL-name set (list-valued, `any` spelling), pairwise disjoint per entry (binding-time rejection), required,
+   no default; `CompiledValidation.typed` compiles each sub-check per candidate signature its kinds admit,
+   enforces coverage (every candidate admitted; every sub-check admitted) as one configuration failure at
+   artifact build; evaluation dispatches per (candidate signature, sub-check) with the sub-check's static
+   message; cardinality stays entry-level over all branches. Unit tests: disjointness rejection,
+   coverage acceptance/rejection (uncovered candidate; unreachable sub-check — both reported), `kind: any`
+   acceptance + warning path, per-signature sub-check routing, present-but-null vs absent with explicit null
+   sub-check, open-enum dual materialisation covered by `kind: [string, int]`.
+   **Implementation note:** this task (1b) is a hard prerequisite for tasks 2–4 — no format plugin work may
+   start until the nested shape is in.
 2. **Avro** — see `2026-12-domain-validation-avro.md`.
 3. **Protobuf** — see `2026-12-domain-validation-protobuf.md`.
 4. **JSON** — see `2026-12-domain-validation-json.md`.
@@ -307,9 +411,20 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
   records it as an additive change.
 - A zero-candidate path against a live schema poisons the artifact: first record fails permanently naming entry
   + schema id; later records under the same id fail identically; a *different* artifact is unaffected.
+- **Exhaustiveness (2026-12-23 ruling): an entry whose `checks:` do not cover a candidate the schema can
+  produce fails config binding / artifact build — asserted with one uncovered candidate (e.g. schema admits
+  `int`, entry covers only `string`) and with one unreachable sub-check (e.g. `kind: null` against a bare
+  `int` field); both failure classes are reported in the same pass. A `kind: any` catch-all is accepted and
+  exercised; the artifact build logs a warning (asserted).**
+- **An entry whose sub-check kinds are pairwise disjoint per entry passes; an overlap fails config binding
+  (asserted). `kind` outside the closed CEL-name set fails config binding (asserted). `kind` list values
+  cover both materialisations of an open enum (asserted).**
+- **Present-but-null vs absent: an explicit null at the path is a match (`minMatches: 1` passes, asserted);
+  nothing at the path is no match (`minMatches: 1` fails with locator `""`, asserted); absent-instead-of-null
+  with `minMatches: 0` passes (asserted).**
 - Entry with `minMatches: 1` fails a record whose path matches nothing (asserted); with `minMatches: 0` the same
   record passes (asserted); `maxMatches: 1` fails on the second match (asserted); `maxMatches: 0` fails on any
-  match and passes on absence (asserted); cardinality failures carry locator `""` and the entry's static
+  match and passes on absence (asserted); cardinality failures carry locator `""` and the first sub-check's static
   message/`code` (asserted).
 - Checks compile at artifact-build time only: zero cel compilation on the per-record path (asserted with a
   counting check harness); typed-compile failure messages name the entry and the schema id, never a value.
@@ -321,6 +436,10 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 
 ## Open questions (deliberately deferred, not silently decided)
 
+- **Entry-level `message` override for cardinality failures.** Today: cardinality failures carry the first
+  sub-check's static message (convention; Decision 7). Whether the entry gains an optional cardinality-specific
+  `message` (or a distinct `cardinalityMessage`) is deferred — revisit when the docs page is written and the
+  spouse/jobs examples need their wording.
 - Message-policy option B (message-returning CEL) — rejected as default; additive later only with an explicit
   policy amendment, never silently.
 - Custom CEL function packs (libphonenumber-grade phone validation, IBAN/Luhn if demanded) — typed,
@@ -334,6 +453,15 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 - Whether schema-conformance and domain validation should ever merge into one plugin with two rule lists —
   rejected by the owner's ruling: they are distinct failure classes (`SchemaConformanceException` vs
   `ValidationException`) with distinct causes; revisit only with user evidence.
+- Per-kind multiplicity (a `minMatches` on a sub-check — "at least one string-typed cvv") — coherent, deferred
+  as possibly additive later (ADR 0026 §Decision.4).
+- JSON schema-assisted checks (framed mode could in principle warn/enforce exhaustiveness for positions with
+  pinned types) — demand-gated; JSON keeps runtime `kind` filtering and best-effort warnings only (ADR 0026
+  §Decision.8).
+- The schema-drift blast radius of exhaustiveness on wide union types (a producer's union widening can poison
+  previously-valid configurations) — accepted with operational documentation; if fleet evidence shows it bites,
+  the remedies are `kind: any` or explicit catch-alls, not weaker enforcement (owner ruling 2026-12-23;
+  ADR 0026 §Decision.7).
 - Proto3 implicit-presence positions (not on the wire) are uncheckable by definition; explicit-presence opt-ins
   *are* checked — documented; editions `EXPLICIT` behaviour re-verified in the protobuf plan's matrices.
 - Duplicate map keys along a locator path — convert last-wins for check purposes (as readers do), documented;

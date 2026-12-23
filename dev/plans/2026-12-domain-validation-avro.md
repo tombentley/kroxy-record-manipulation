@@ -1,14 +1,26 @@
 # Plan — Domain validation: Avro (`AvroDomainValidate`)
 
-**Status:** proposed 2026-12-21. Companion to `2026-12-domain-validation.md` (the cross-format plan — message
-policy, module architecture, compilation flow, min/max multiplicity, failure semantics); read that first. Depends on
-`manipulation-path-core` (ADRs 0024/0025) and on `2026-12-avro-masking.md`'s `manipulation-avro-path` binding (lands with or
+**Status:** proposed 2026-12-21. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
+0026) — read `2026-12-domain-validation.md` first (it is the cross-format plan; all shared decisions changed
+there). Companion to that plan; read it first. Depends on
+`manipulation-path-core` (ADRs 0024/0025/0026) and on `2026-12-avro-masking.md`'s `manipulation-avro-path` binding (lands with or
 before this plan; if masking is descoped, the binding lands standalone — this plan does not duplicate it).
 
 **Goal.** An `AvroDomainValidate` payload-scope plugin (nested in `ApplyTo`) that runs configured
-`{path, check, message}` entries against Confluent-framed Avro records, with position values converted
-losslessly into the neutral `CheckValue` model. Example: `$.card.number` with
-`check: "value.matches('^[0-9]{12,19}$')"` on an Int/String-typed position.
+`{path, checks}` entries against Confluent-framed Avro records, with position values converted
+losslessly into the neutral `CheckValue` model. Example: `$.card.number` on a `["null","string"]` position —
+
+```yaml
+- path: $.card.number
+  code: card-number-format
+  minMatches: 1
+  checks:
+    - kind: string
+      check: "value.matches('^[0-9]{12,19}$')"
+      message: card number must be 12-19 digits
+    - kind: null
+      check: "true"             # explicit: the member may carry no card number on the wire
+```
 
 **Non-goals.** The cross-format non-goals apply (no expression language in the selector, no mutation, no Java
 backend, no JSON). Avro-specific:
@@ -17,6 +29,9 @@ backend, no JSON). Avro-specific:
   `SchemaRegistryValidate`'s job (run it first, same record path).
 - No Schema-evolution/reader-schema modes — the writer's schema is the position's schema, always.
 - No `null`-valued-record handling beyond the presence model (tombstones pass, reference-identical).
+- No implicit branch skipping: the 2026-12-21 "uncheckable branch → pass silently" rule is withdrawn
+  (ADR 0026). Every branch the schema can produce must be covered by an explicit `kind:` sub-check, or by
+  `kind: any`.
 
 ## Settled decisions (Avro-specific; the umbrella plan carries the shared ones)
 
@@ -55,15 +70,20 @@ backend, no JSON). Avro-specific:
    entry's expression, typed as the root record's map shape; `value` is bound per position as above. Cross-field
    invariants (`this['end'] >= this['start']`) need no path changes. Union branches anywhere in `this` convert
    per Decision 2, recursively.
-5. **Typed compile per candidate position** (umbrella Decision 6): at artifact-build time the binding's walk is
-   replayed *over the schema* (not the datum) to enumerate every position each entry can match; the predicate
-   is compiled once per position-type signature; zero candidates poisons the artifact. Wildcards and deep scans
+5. **Typed compile per candidate position + exhaustiveness** (umbrella Decision 6; ADR 0026): at artifact-build
+   time the binding's walk is replayed *over the schema* (not the datum) to enumerate every position each entry
+   can match; each admitting sub-check is compiled once per candidate position-type signature its `kind` set
+   admits; **the candidate set must be covered** — every candidate admits at least one sub-check, and every
+   sub-check admits at least one candidate, both failure classes reported in the same complete artifact-build
+   error. Zero candidates poisons the artifact. Wildcards and deep scans
    enumerate the same way (every subtree position is a candidate).
-6. **Union first-branch coercion is not used for checks.** A check is type-checked per *branch* (the candidate
-   positions enumerated from the union's branches), so a predicate typed `string` compiled against a
-   `["null","string"]` position compiles as `string`-only and does **not** silently coerce a null branch —
-   null branches are uncheckable positions for that entry (documented; `minMatches`/`maxMatches` count the
-   entry's total match set across branches, applied after branch dispatch).
+6. **Union branches are explicit sub-checks — never skipped.** The candidate enumeration walks union branches;
+   each branch is a candidate position signature. A predicate compiled against one branch never coerces to
+   another — but under the nested grammar there is no implicit skip at all: every branch the schema can admit
+   must be covered by an explicit `kind:` sub-check (`null` included), or by `kind: any`, and the artifact
+   build reports an uncovered candidate as a configuration failure. The 2026-12-21 "null branches are
+   uncheckable positions for that entry" rule is withdrawn (ADR 0026 §Decision.9). `minMatches`/`maxMatches`
+   count the entry's total match set across branches, uniformly (umbrella Decision 7).
 7. **`Int` overflow semantics in checks:** exact int64; a YAML/JSON-config-authored bound like
    `value > 9223372036854775807` is a compile error (out of CEL int range) — surfaced at artifact build, not
    swallowed.
@@ -80,8 +100,11 @@ Mirrors `AvroMask` plumbing minus mask pass:
   order, ≤10) ⇒ none: reference-identical member; any: `ValidationException` permanent (umbrella
   Decision 1).
 - Config v1: `service` (required), `treeType` (optional pin, `avro-generic`), `avroMaxDecodedItems` (optional),
-  `validations` (required, non-empty; entries `{path, check, message, code?, minMatches, maxMatches?}` —
-  `minMatches` required per entry). Failure messages
+  `validations` (required, non-empty; entries
+  `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}` —
+  `minMatches` required per entry; `checks` non-empty; kinds from the closed CEL-name set; sub-check kinds
+  pairwise disjoint per entry; sub-check admitted/unadmitted against the schema is an artifact-build
+  configuration failure). Failure messages
   name path token + expected position type + schema id context via the artifact boundary — never values.
 
 ## Task breakdown
@@ -91,8 +114,10 @@ Mirrors `AvroMask` plumbing minus mask pass:
    binding & startup validation, registry plumbing mirroring `SchemaRegistryValidate`, match→convert→check
    loop, problem assembly); unit tests: conversion matrix exhaustive (logical types, union branches, fixed,
    duplicate map keys), `this` binding over nested unions/records, artifact poisoning on zero candidates,
-   per-branch union checking, `minMatches`/`maxMatches` evaluation, config rejections (empty `validations`, missing
-   `check`/`message`, oversized expression).
+   exhaustiveness acceptance/rejection (uncovered candidate; unreachable sub-check — both reported),
+   per-branch union checking, `kind` routing per candidate signature, `minMatches`/`maxMatches` evaluation,
+   config rejections (empty `validations`, empty `checks`, missing `check`/`message`, unknown kind,
+   overlapping sub-check kinds, oversized expression).
 2. **IT + docs** — `AvroDomainValidateIT` (produce-side: pass-through on valid; `INVALID_RECORD` with locator +
    static message on invalid — asserted with values designed to leak into a naïve message; unrelated member
    untouched; zero-candidate poisoning; `minMatches: 1` rejects an absent required position); proxy-user-reference entry; developer-guide
@@ -106,8 +131,14 @@ Mirrors `AvroMask` plumbing minus mask pass:
 - Invalid UTF-8 in a string position ⇒ permanent failure, locator + position type, no bytes (asserted).
 - `$.meta.total` vs `this` cross-field invariant (`this['a'] + this['b'] == this['total']`) evaluates correctly
   on a conforming datum and fails correctly on a violating one.
-- Union `["null","string"]` position selected by `$.card.number`: string branch checked, null branch skipped
-  (documented), zero candidates poisoning does **not** false-positive on null-only unions.
+- Union `["null","string"]` position selected by `$.card.number`: string branch checked, null branch covered by
+  an explicit `kind: null` sub-check (asserted); an entry covering only `string` fails artifact build with the
+  uncovered `null` candidate named (asserted); an entry with an unreachable `kind: null` against a bare `int`
+  field fails artifact build with the unreachable sub-check named (asserted). Zero candidates poisoning does
+  **not** fire for reachable-but-uncovered branches.
+- Enum position: `kind: [string]` checks symbols; open-enum numbers are a separate materialisation noted in
+  the conversion matrix; an entry with no admitting sub-check for the materialisation fails artifact build
+  (asserted where the schema pins the enum).
 - `decimal` position with scale 2 checks bounds correctly (`value >= 0.0` etc.); exact-equality documented as
   approximate; `timestamp-millis` `Instant` round-trips.
 - Zero-candidate path poisons the artifact at first fetch; the same config against a different artifact behaves

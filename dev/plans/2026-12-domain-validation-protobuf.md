@@ -1,15 +1,27 @@
 # Plan — Domain validation: Protobuf (`ProtobufDomainValidate`)
 
-**Status:** proposed 2026-12-21. Companion to `2026-12-domain-validation.md` (the cross-format plan — message
+**Status:** proposed 2026-12-21. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
+0026; the enum dual-type "warning" idiom is withdrawn — see Decision 7 below). Companion to
+`2026-12-domain-validation.md` (the cross-format plan — message
 policy, module architecture, compilation flow, min/max multiplicity, failure semantics); read that first. Depends on
-`manipulation-path-core` (ADRs 0024/0025), on `2026-12-protobuf-masking.md` (`manipulation-format-protobuf`, and its
+`manipulation-path-core` (ADRs 0024/0025/0026), on `2026-12-protobuf-masking.md` (`manipulation-format-protobuf`, and its
 `manipulation-protobuf-path` binding — land with or before this plan), and shares the value-codec knowledge
 gathered in the field-encryption plan's hardening (uint64 bounds, open enums).
 
 **Goal.** A `ProtobufDomainValidate` payload-scope plugin (nested in `ApplyTo`) that runs configured
-`{path, check, message}` entries against Confluent-framed Protobuf records, with position values converted
+`{path, checks}` entries against Confluent-framed Protobuf records, with position values converted
 losslessly into the neutral `CheckValue` model. Example: `$.msisdn` with
-`check: "value.matches('^\\+?[0-9]{10,15}$')"`.
+`check: "value.matches('^\\+?[0-9]{10,15}$')"`:
+
+```yaml
+- path: $.msisdn
+  code: msisdn-format
+  minMatches: 1
+  checks:
+    - kind: string
+      check: "value.matches('^\\+?[0-9]{10,15}$')"
+      message: msisdn must be a well-formed international number
+```
 
 **Non-goals.** The cross-format non-goals apply (no expression language in the selector, no mutation, no Java
 backend, no JSON). Protobuf-specific:
@@ -65,16 +77,21 @@ backend, no JSON). Protobuf-specific:
 5. **`this` binding.** Whole converted document as a nested `Map` (declaration order), typed as the root
    message's map shape; `value` per position. Cross-field invariants as for Avro. Unknown fields are carried
    but unaddressable (they convert into *nothing* — absent from the Map; checks cannot see them; documented).
-6. **Typed compile per candidate position** (umbrella Decision 6): at artifact-build time the binding's schema
-   walk enumerates every position each entry can match (message/repeated/map/oneof/WKT nesting all decidable);
-   the predicate is compiled once per position-type signature — for open enums, once with `value: string` and
-   once with `value: int` (the two materialisation cases, Decision 2), both must hold or the entry compiles
-   with whichever is reachable per branch and the union rule below applies. Zero candidates anywhere ⇒ artifact
-   poisoned. `uint64` bound literals too big for `long` are legal in CEL source (uint literals).
-7. **Enum dual-type compile.** Because an open enum may arrive as symbol (known) or number (unknown), a check
-   on an enum position compiles against **both** type signatures; passing both = pass; the problem records
-   which failed. A check typed for `string` on a position that only ever yields numbers (proto3 closed
-   semantics notwithstanding) is a compile-time warning, not an error — documented.
+6. **Typed compile per candidate position + exhaustiveness** (umbrella Decision 6; ADR 0026): at artifact-build
+   time the binding's schema walk enumerates every position each entry can match (message/repeated/map/oneof/WKT
+   nesting all decidable); each admitting sub-check is compiled once per candidate position-type signature its
+   `kind` set admits; **the candidate set must be covered** — every candidate admits at least one sub-check, and
+   every sub-check admits at least one candidate, both failure classes reported in one complete artifact-build
+   error. Zero candidates anywhere ⇒ artifact poisoned. `uint64` bound literals too big for `long` are legal
+   in CEL source (uint literals).
+7. **Enums are covered, not excepted.** An open enum admits two materialisations — `string` (known symbol) and
+   `int` (unknown value, proto3). Under the nested grammar there is no special dual-type case and no
+   warning-not-an-error consolation prize: the artifact-build enumerates the enum position once per
+   materialisation. The entry must admit both — ordinarily two sub-checks (`kind: string` and `kind: int`;
+   a predicate like `value == 'BETA'` compiles on `string` only, a predicate like `value > 14` on `int` only),
+   or one sub-check with `kind: [string, int]` whose predicate is independently type-correct on **both**
+   signatures (rare), or `kind: any`. An entry covering only one materialisation fails artifact build with the
+   other named as the uncovered candidate. A proto2 closed enum enumerates as `string`-only.
 8. **Duplicate map keys.** Wire preserves them; conversion is last-wins for checks (documented); a future
    `keys()`-style custom CEL function could expose multiplicity — demand-gated, noted in Open questions.
 
@@ -89,7 +106,10 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
   program → collect problems (config order, ≤10) ⇒ none: reference-identical member; any:
   `ValidationException` permanent (umbrella Decision 1).
 - Config v1: `service` (required), `treeType` (optional pin, `protobuf-dynamic`), `protobufMaxDecodedItems`
-  (optional, feeds `formatLimits["protobuf.maxDeclaredItems"]`), `validations` (required, non-empty).
+  (optional, feeds `formatLimits["protobuf.maxDeclaredItems"]`), `validations` (required, non-empty; entries
+  `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}` — `minMatches` required per
+  entry; `checks` non-empty; kinds from the closed CEL-name set; sub-check kinds pairwise disjoint per entry;
+  sub-check admitted/unadmitted against the descriptor is an artifact-build configuration failure).
   Failure messages name path token + expected position type; never values.
 
 ## Task breakdown
@@ -98,8 +118,11 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
    above, with the > `Long.MAX_VALUE` uint64 and open-enum number cases first), `ProtobufDomainValidate`
    plugin; unit tests: full matrix (incl. duplicate map keys, unknown enum values, oneof branches, WKT
    `Timestamp`/`Duration`/wrappers, Any opacity, proto2 `required` positions — all checked — and proto3
-   implicit-presence at default — not checked), `this` binding, per-branch union/oneof compile, zero-candidate
-   poisoning per message descriptor, `minMatches`/`maxMatches` evaluation, config rejections.
+   implicit-presence at default — not checked), `this` binding, artifact-build exhaustiveness (enum
+   dual-materialisation: one-uncovered-materialisation rejected naming it; `kind: [string, int]` accepted;
+   two sub-checks accepted; zero-candidate poisoning per message descriptor; uncovered/unreachable sub-checks
+   reported in one pass), `minMatches`/`maxMatches` evaluation, config rejections (empty `validations`, empty
+   `checks`, unknown kind, overlapping sub-check kinds, oversized expression).
 2. **IT + docs** — `ProtobufDomainValidateIT` (produce-side pass/fail with `INVALID_RECORD` carrying locator +
    static message; hostile-interpolation payload asserted not to leak; unknown-enum-value record checked and
    passed; `minMatches: 1` rejects an absent position and `minMatches: 0` passes it; `maxMatches: 1` rejects a
@@ -113,8 +136,11 @@ Mirrors `ProtobufMask` plumbing minus mask pass:
   RFC 6901 locator + static message only (asserted with hostile interpolation payloads).
 - `uint64` value `18446744073709551615` checks against a bound correctly (`value > uint('18446744073709551615' - 1)`
   or YAML-freeCEL uint literal) — exact, no truncation to `long` (asserted).
-- Open-enum position holding undeclared value `17` checks `value == 17` true and `value == 'SYMBOL'` compiles
-  against the number branch without fabricating symbols (asserted).
+- Open-enum position holding undeclared value `17`: a two-sub-check entry (`kind: string` for the symbol
+  materialisation + `kind: int` for the number materialisation) checks both — `value == 17` evaluates true on
+  the number branch (asserted), `value == 'UNKNOWN_17'` cannot exist (asserted: no fabricated symbols). An
+  entry covering only the string materialisation fails artifact build naming the uncovered `int` candidate
+  (asserted).
 - Implicit-presence scalar at default: entry selects nothing; `minMatches: 1` fails the record; `minMatches: 0`
   passes it (asserted both).
 - Zero-candidate path (e.g. `$.nope`) poisons the artifact at first fetch; the same config under a different
