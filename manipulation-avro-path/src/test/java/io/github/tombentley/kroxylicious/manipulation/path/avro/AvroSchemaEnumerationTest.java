@@ -5,6 +5,8 @@
  */
 package io.github.tombentley.kroxylicious.manipulation.path.avro;
 
+import java.util.Set;
+
 import org.apache.avro.Schema;
 import org.junit.jupiter.api.Test;
 
@@ -142,4 +144,79 @@ class AvroSchemaEnumerationTest {
         assertThatThrownBy(() -> AvroSchemaEnumeration.hasCandidates(TestSchemas.PAYMENT, null))
                 .isInstanceOf(NullPointerException.class);
     }
+
+    private static Set<Schema> candidatesOf(Schema schema, String selector) {
+        return AvroSchemaEnumeration.candidateSchemas(schema, PathProgram.compile(selector));
+    }
+
+    @Test
+    void candidateSchemasExpandsUnionsToTheirBranches() {
+        Set<Schema> candidates = candidatesOf(TestSchemas.PAYMENT, "$.optional");
+        assertThat(candidates).containsExactlyInAnyOrder(
+                Schema.create(Schema.Type.NULL),
+                Schema.create(Schema.Type.STRING));
+
+        // a union inside an array expands the same way
+        Set<Schema> cards = candidatesOf(TestSchemas.PAYMENT, "$.cards[*]");
+        assertThat(cards.stream().map(Schema::getType)).containsExactlyInAnyOrder(
+                Schema.Type.NULL, Schema.Type.RECORD);
+
+        // the root program on a union-typed root returns the branches, never the union itself
+        Set<Schema> root = candidatesOf(TestSchemas.NULLABLE_STRING, "$");
+        assertThat(root).containsExactlyInAnyOrder(
+                Schema.create(Schema.Type.NULL),
+                Schema.create(Schema.Type.STRING));
+        assertThat(root).noneMatch(candidate -> candidate.getType() == Schema.Type.UNION);
+    }
+
+    @Test
+    void candidateSchemasReportsZeroForADeadSelector() {
+        assertThat(candidatesOf(TestSchemas.PAYMENT, "$.typo")).isEmpty();
+        assertThat(candidatesOf(TestSchemas.EMPTY_RECORD, "$.*")).isEmpty();
+    }
+
+    @Test
+    void candidateSchemasCollectsNamedAndNumericPositions() {
+        // record wildcard: every field schema
+        Set<Schema> fields = candidatesOf(TestSchemas.ORDER, "$.*");
+        assertThat(fields).containsExactlyInAnyOrder(
+                Schema.create(Schema.Type.INT),
+                TestSchemas.ORDER.getField("a").schema(),
+                TestSchemas.ORDER.getField("c").schema());
+
+        // index against an array: the element schema
+        assertThat(candidatesOf(TestSchemas.ORDER, "$.c[0]")).containsExactly(
+                Schema.create(Schema.Type.INT));
+
+        // map name: the value schema, any key possible
+        assertThat(candidatesOf(TestSchemas.PAYMENT, "$.attrs.anything")).containsExactly(
+                Schema.create(Schema.Type.STRING));
+    }
+
+    @Test
+    void candidateSchemasReachesEveryLevelOfARecursiveType() {
+        Set<Schema> values = candidatesOf(TestSchemas.RECURSIVE_NODE, "$..value");
+        assertThat(values).containsExactly(TestSchemas.RECURSIVE_NODE.getField("value").schema());
+    }
+
+    @Test
+    void candidateSchemasCarriesLogicalTypesAndNamedTypes() {
+        assertThat(candidatesOf(TestSchemas.PAYMENT, "$.amount"))
+                .containsExactly(TestSchemas.PAYMENT.getField("amount").schema());
+        assertThat(candidatesOf(TestSchemas.PAYMENT, "$.card"))
+                .containsExactly(TestSchemas.CARD);
+        assertThat(candidatesOf(TestSchemas.PAYMENT, "$.cardType"))
+                .containsExactly(TestSchemas.CARD_TYPE);
+        assertThat(candidatesOf(TestSchemas.PAYMENT, "$.pan"))
+                .containsExactly(TestSchemas.PAN);
+    }
+
+    @Test
+    void candidateSchemasRejectsNullArguments() {
+        assertThatThrownBy(() -> AvroSchemaEnumeration.candidateSchemas(null, PathProgram.compile("$")))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> AvroSchemaEnumeration.candidateSchemas(TestSchemas.PAYMENT, null))
+                .isInstanceOf(NullPointerException.class);
+    }
+
 }

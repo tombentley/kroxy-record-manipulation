@@ -23,8 +23,8 @@ engine behind zero-candidate artifact poisoning.
 
 **Internal.** Not covered by the SPI-compatibility policy; unfrozen; may change in any release with the
 plans that consume it. Nothing outside this repository should link against it. The public surface:
-`AvroPathBinding` (the `forEachMatch` walk) and `AvroSchemaEnumeration` (the `hasCandidates` type-graph
-walk). The implementation classes (`AvroMatch`, `AvroSlot`) are package-private; consumers program against
+`AvroPathBinding` (the `forEachMatch` walk) and `AvroSchemaEnumeration` (the `hasCandidates` /
+`candidateSchemas` type-graph walk). The implementation classes (`AvroMatch`, `AvroSlot`) are package-private; consumers program against
 the core's `Match` interface with the binding-pinned types documented in the package Javadoc — `value()` is
 the Avro generic datum value by reference (a record, list, map, `Utf8`, `ByteBuffer`, `GenericFixed`,
 `EnumSymbol`, boxed primitive, `BigDecimal` where a decimal conversion applies, or **the Java `null`** for
@@ -99,7 +99,9 @@ loop it. Record bytes cannot reach the compiler at all: compilation is a startup
 Javadoc is the contract — see `AvroPathBinding.forEachMatch(Object, Schema, PathProgram, Consumer<Match>)`
 for the walk contract (presence, delivery order, unions, the conforming-tree precondition, the depth cap, the
 root-replace rule), `AvroSchemaEnumeration.hasCandidates(Schema, PathProgram)` for the enumeration contract
-(the over-approximation rules and their error direction), and the package Javadoc for the binding-pinned
+(the over-approximation rules and their error direction), and `AvroSchemaEnumeration.candidateSchemas(Schema,
+PathProgram)` for the schema-level candidate set (unions expanded to their branches) that compile-time
+callers need for per-candidate checking, and the package Javadoc for the binding-pinned
 types. Callers: plugins compile their configured paths once at startup, wrap any `PathCompileException` in
 their own configuration exception naming the entry index, walk per member, and run the zero-candidate check
 at the same boundary where the registry artifact is compiled.

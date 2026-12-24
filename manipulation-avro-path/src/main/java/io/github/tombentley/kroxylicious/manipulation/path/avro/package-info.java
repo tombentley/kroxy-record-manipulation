@@ -16,7 +16,9 @@
  * record/array/map tree against its {@link org.apache.avro.Schema} and how a position is named and
  * replaced. It also owns the schema-enumeration mode ({@code AvroSchemaEnumeration}), which walks the type
  * graph of a schema rather than a datum and answers whether a program can ever select a position — the
- * engine behind zero-candidate gating.</p>
+ * engine behind zero-candidate gating — and what that candidate set is
+ * ({@code AvroSchemaEnumeration#candidateSchemas}): the position schemas, union branches expanded, that a
+ * selector could match, for compile-time callers such as domain-check compilation.</p>
  *
  * <h2>The pinned types</h2>
  * <ul>

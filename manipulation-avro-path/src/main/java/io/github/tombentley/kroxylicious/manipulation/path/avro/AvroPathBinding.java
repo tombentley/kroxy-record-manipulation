@@ -23,6 +23,8 @@ import io.github.tombentley.kroxylicious.manipulation.path.core.PathTooDeepExcep
 import io.github.tombentley.kroxylicious.manipulation.path.core.Segment;
 import io.github.tombentley.kroxylicious.manipulation.path.core.Selector;
 
+import edu.umd.cs.findbugs.annotations.Nullable;
+
 /**
  * The path-core binding over Avro generic data: walks a generic datum tree against its {@link Schema} and
  * delivers one {@link Match} per position the program selects.
@@ -150,9 +152,12 @@ public final class AvroPathBinding {
                         }
                     }
                     case MAP -> {
-                        if (value instanceof Map<?, ?> map && map.containsKey(name.value())) {
-                            out.add(child(frame, name.value(), map.get(name.value()), level.getValueType(),
-                                    AvroSlot.mapValue(map, name.value())));
+                        if (value instanceof Map<?, ?> map) {
+                            Object rawKey = lookupKey(map, name.value());
+                            if (rawKey != null) {
+                                out.add(child(frame, name.value(), map.get(rawKey), level.getValueType(),
+                                        AvroSlot.mapValue(map, rawKey)));
+                            }
                         }
                     }
                     default -> {
@@ -194,9 +199,8 @@ public final class AvroPathBinding {
                     case MAP -> {
                         if (value instanceof Map<?, ?> map) {
                             for (Map.Entry<?, ?> entry : map.entrySet()) {
-                                String key = (String) entry.getKey();
-                                out.add(child(frame, key, entry.getValue(), level.getValueType(),
-                                        AvroSlot.mapValue(map, key)));
+                                out.add(child(frame, String.valueOf(entry.getKey()), entry.getValue(), level.getValueType(),
+                                        AvroSlot.mapValue(map, entry.getKey())));
                             }
                         }
                     }
@@ -236,9 +240,9 @@ public final class AvroPathBinding {
             case MAP -> {
                 if (value instanceof Map<?, ?> map) {
                     for (Map.Entry<?, ?> entry : map.entrySet()) {
-                        String key = (String) entry.getKey();
                         expandDescendant(
-                                child(frame, key, entry.getValue(), level.getValueType(), AvroSlot.mapValue(map, key)),
+                                child(frame, String.valueOf(entry.getKey()), entry.getValue(), level.getValueType(),
+                                        AvroSlot.mapValue(map, entry.getKey())),
                                 selector, out);
                     }
                 }
@@ -261,6 +265,24 @@ public final class AvroPathBinding {
             schema = schema.getTypes().get(GENERIC_DATA.resolveUnion(schema, value));
         }
         return schema;
+    }
+
+    /**
+     * The stored key in {@code map} equal to {@code key}, or {@code null} when absent. Avro readers
+     * materialise map keys as {@code Utf8}, so an exact-key lookup against a {@code String} misses; probe the
+     * string form, then a {@code Utf8} probe. The returned object is the stored key (the slot writes through
+     * it, so splice-by-key keeps working on reader-produced trees).
+     */
+    @Nullable
+    private static Object lookupKey(Map<?, ?> map, String key) {
+        if (map.containsKey(key)) {
+            return key; // String-keyed maps (hand-built trees)
+        }
+        org.apache.avro.util.Utf8 probe = new org.apache.avro.util.Utf8(key);
+        if (map.containsKey(probe)) {
+            return probe; // Utf8-keyed maps (reader-produced trees)
+        }
+        return null;
     }
 
     private static Frame child(Frame parent, String token, Object value, Schema slotSchema, AvroSlot slot) {

@@ -5,7 +5,9 @@
  */
 package io.github.tombentley.kroxylicious.manipulation.path.avro;
 
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -397,5 +399,28 @@ class AvroPathBindingTest {
         assertThat(((CharSequence) match.value()).toString()).isEqualTo("123");
         match.replace(new Utf8("000"));
         assertThat(((GenericRecord) payment.get("card")).get("cvv")).isEqualTo(new Utf8("000"));
+    }
+
+    @Test
+    void selectionWorksOnReaderProducedTreesWithUtf8MapKeys() throws Exception {
+        // the other map tests use hand-built trees with String keys; real registry-produced trees carry
+        // Utf8 keys — this regression pins the lookup path (Avro readers materialise map keys as Utf8)
+        GenericData.Record payment = payment();
+        // the writer has no BigDecimal→bytes conversion registered by default; hand it the raw unscaled bytes
+        payment.put("amount", ByteBuffer.wrap(java.math.BigInteger.valueOf(1234).toByteArray()));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        org.apache.avro.io.BinaryEncoder encoder = org.apache.avro.io.EncoderFactory.get().binaryEncoder(out, null);
+        new org.apache.avro.generic.GenericDatumWriter<GenericData.Record>(TestSchemas.PAYMENT).write(payment, encoder);
+        encoder.flush();
+        Object tree = new org.apache.avro.generic.GenericDatumReader<>(TestSchemas.PAYMENT).read(null,
+                org.apache.avro.io.DecoderFactory.get().binaryDecoder(out.toByteArray(), null));
+
+        assertThat(locators(tree, TestSchemas.PAYMENT, "$.attrs.k")).containsExactly("/attrs/k");
+        assertThat(locators(tree, TestSchemas.PAYMENT, "$.attrs['a/b']")).containsExactly("/attrs/a~1b");
+        assertThat(locators(tree, TestSchemas.PAYMENT, "$.attrs.*"))
+                .containsExactlyInAnyOrder("/attrs/k", "/attrs/a~1b", "/attrs/c~0d", "/attrs/");
+        assertThat(locators(tree, TestSchemas.PAYMENT, "$..cvv"))
+                .containsExactly("/card/cvv", "/cards/1/cvv");
+        assertThat(locators(tree, TestSchemas.PAYMENT, "$.attrs.absent")).isEmpty();
     }
 }

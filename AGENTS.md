@@ -14,6 +14,8 @@ commit.** For this rule, "module" means any of:
   `manipulation-framing-confluent`,
   `manipulation-schema-registry`,
   `manipulation-path-core`,
+  `manipulation-json-path`, `manipulation-avro-path`,
+  `manipulation-validation-check`, `manipulation-json-validate`, `manipulation-avro-validate`,
   `manipulation-test-plugins`, `manipulation-it`, `docs`);
 - everything under `demo/` (`demo/rig/`, the shared infrastructure, and each scenario directory —
   standalone demonstrations, not reactor modules).

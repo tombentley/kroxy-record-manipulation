@@ -77,9 +77,47 @@ public final class AvroSchemaEnumeration {
      *         {@code false} if it can select none, ever
      */
     public static boolean hasCandidates(Schema schema, PathProgram program) {
+        return !candidateSchemas(schema, program).isEmpty();
+    }
+
+    /**
+     * The schemas of the positions {@code program} could select in some datum conforming to {@code schema}:
+     * the walk's terminal frontier with unions expanded to their branches. The result is the over-approximated
+     * candidate set — every position a matching datum could carry a value of, and (for recursive schemas)
+     * possibly a superset; never a subset. An empty result is exact: no conforming datum has any position the
+     * program selects, ever.
+     *
+     * <p>Union branches are returned as separate entries — a union-typed slot whose branches all resolve to
+     * distinct position types yields one schema per branch (unions cannot nest, so one expansion level
+     * suffices). The returned set never contains a union. The iteration order is unspecified; callers needing
+     * deterministic output should impose their own order.</p>
+     *
+     * @param schema the compiled schema to enumerate against; must not be null
+     * @param program the compiled program whose positions to enumerate; must not be null
+     * @return the candidate position schemas, never null (may be empty), unmodifiable
+     */
+    public static Set<Schema> candidateSchemas(Schema schema, PathProgram program) {
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(program, "program");
 
+        Set<Schema> frontier = frontier(schema, program);
+        Set<Schema> expanded = new java.util.LinkedHashSet<>();
+        for (Schema element : frontier) {
+            if (element.getType() == Schema.Type.UNION) {
+                expanded.addAll(element.getTypes());
+            }
+            else {
+                expanded.add(element);
+            }
+        }
+        return Collections.unmodifiableSet(expanded);
+    }
+
+    /**
+     * The shared walk: the raw frontier after the last segment, unions unflattened. Empty when the walk
+     * dies out.
+     */
+    private static Set<Schema> frontier(Schema schema, PathProgram program) {
         Set<Schema> frontier = Collections.newSetFromMap(new IdentityHashMap<>());
         frontier.add(schema);
         for (Segment segment : program.segments()) {
@@ -96,11 +134,11 @@ public final class AvroSchemaEnumeration {
                 }
             }
             if (next.isEmpty()) {
-                return false;
+                return Set.of();
             }
             frontier = next;
         }
-        return true;
+        return frontier;
     }
 
     /**
