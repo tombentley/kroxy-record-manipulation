@@ -222,7 +222,7 @@ You should see only the ACCEPTED keys: `order-valid`, `order-two-phones`, `order
   and the ordering rule (conformance → domain → masking)
 - `manipulation-avro-validate` — the plugin this scenario exercises; its README carries the full rules
 - `demo/avro-domain-validate-exhaustiveness` — the other half: what happens when the config cannot cover the schema
-- `demo/json-domain-validate` — the unframed JSON sibling (predicates vs multiplicity, no registry)
+- `demo/json-domain-validate` — the JSON sibling (unframed schemaless, and framed JSON Schema; predicates vs multiplicity)
 - `demo/schema-registry-validate` — the conformance step this scenario composes ahead of the checks
 - `demo/proxy-misconfiguration` — when and how a broken proxy configuration is detected
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure

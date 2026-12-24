@@ -1,0 +1,98 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy: INTO_CLUSTER conformance THEN domain validation, composed as a Chain
+# inside an ApplyTo nesting SchemaRegistryValidate ahead of JsonDomainValidate — the JSON Schema
+# sibling of proxy-config.yaml (unframed, schemaless) and of demo/avro-domain-validate.
+# Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
+#
+# __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
+# Confluent-compatibility API by default — http://localhost:8080/apis/ccompat/v7 — or the
+# Confluent Schema Registry at http://localhost:8081 with --registry confluent).
+# Do not run this file directly; use up.sh.
+#
+# Ordering is deliberate: conformance first, then the business rules on conforming data —
+# the way the Proxy User is meant to compose them. A payload that does not conform to the
+# registered JSON schema fails as a SchemaConformanceException and never reaches the domain checks.
+#
+# The rules are the same ones proxy-config.yaml configures in unframed mode:
+#   gb-postcode  required postcode in GB format — minMatches: 1 (absence fails), one string predicate
+#   phones-max   at most two well-formed phone numbers — maxMatches: 2 (excess fails), plus a predicate
+#                per number (a malformed number fails even below the limit)
+# The schema (schemas/order.schema.json) deliberately does NOT express these — postcode format and
+# phone multiplicity are the domain rules' job. The schema says only what it can: orderId required,
+# amount required and non-negative, phones an array of strings, no unknown properties.
+#
+# The framed mode discriminator is the `service:` key alone (plus an optional `treeType:` to pin the
+# JSON flavor when more than one JSON compiler is loaded). The registry is consulted for schema
+# resolution only — JsonDomainValidate never re-checks conformance, and the framed schema is used
+# solely for a best-effort pinned-type warning (never an error, never artifact poisoning — JSON has
+# no schema position typing; `kind:` is a runtime node-class filter and `minMatches` the only hard
+# presence guard). Contrast with AvroDomainValidate, where checks compile against the schema at the
+# first record.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue   # one ApplyTo per member — add a second with recordKey to check keys too
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: SchemaRegistryValidate   # 1. the payload conforms to its schema
+                          config:
+                            service: registry
+                        - plugin: JsonDomainValidate     # 2. the values satisfy the business rules
+                          config:
+                            # `service` present ⇒ framed mode: the plugin unwraps the Confluent frame
+                            # itself (magic byte + 32-bit schema id) and resolves the id against this
+                            # registry for the best-effort pinned-type warning. Absent ⇒ the member is
+                            # parsed as raw strict JSON and framed bytes fail closed. The checks are
+                            # identical either way — the schema is never consulted to decide a verdict.
+                            service: registry
+                            validations:
+                              - path: $.address.postcode
+                                code: gb-postcode
+                                minMatches: 1                # every record must carry a postcode
+                                checks:
+                                  - kind: string
+                                    check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$')"
+                                    message: postcode is not a GB format
+                              - path: $.phones[*]
+                                code: phones-max
+                                minMatches: 0                # optional, but…
+                                maxMatches: 2                # …never more than two
+                                checks:
+                                  - kind: string
+                                    check: "value.matches('^[+]?[0-9]{10,15}$')"
+                                    message: phone must be 10-15 digits, optionally led by a +

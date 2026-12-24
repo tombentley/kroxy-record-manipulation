@@ -301,6 +301,6 @@ When you're done: `demo/rig/down.sh`.
 - [Proxy User reference](../../docs/proxy-user-reference.adoc) — the configuration surface, failure semantics,
   and the Apicurio/ccompat notes; the Javadoc and that reference are the contract, not this README
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure these demos run on
-- `demo/json-domain-validate` — business-rule validation (unframed JSON, no registry)
+- `demo/json-domain-validate` — business-rule validation (unframed schemaless, or framed JSON Schema in a registry)
 - `demo/proxy-misconfiguration` — when and how a broken proxy configuration is detected
 - `manipulation-schema-registry` — the plugin this scenario exercises
