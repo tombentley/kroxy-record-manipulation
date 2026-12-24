@@ -1,0 +1,67 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy — the REFERENCE configuration for the exhaustiveness walkthrough:
+# every branch the cardNumber union can produce is covered by an explicit sub-check.
+# Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
+#
+# __REGISTRY_URL__ is substituted by demo/rig/up.sh (Apicurio's Confluent-compatibility API by
+# default, Confluent Schema Registry with --registry confluent). Do not run this file directly.
+#
+# Use as: demo/rig/up.sh --registry apicurio --config demo/avro-domain-validate-exhaustiveness/proxy-config.yaml
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: SchemaRegistryValidate   # 1. the payload conforms to its schema
+                          config:
+                            service: registry
+                        - plugin: AvroDomainValidate       # 2. the values satisfy the business rules
+                          config:
+                            service: registry
+                            validations:
+                              - path: $.cardNumber
+                                code: card-number-format
+                                minMatches: 1              # the union is always one position per record
+                                checks:
+                                  - kind: string           # string branch: the PAN itself
+                                    check: "value.matches('^[0-9]{12,19}$')"
+                                    message: card number must be 12-19 digits
+                                  - kind: null             # null branch: prepaid subscriptions carry no PAN
+                                    check: "true"
+                                    message: card number may be absent on the wire

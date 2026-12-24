@@ -23,6 +23,8 @@ This directory owns no requirements; it collects what the scenarios demonstrate,
 |---|---|---|
 | UC-3 / FR-SR-01…04 | Conformance validation against a live registry (Avro + JSON Schema); `INVALID_RECORD`; tombstone default; named service | `schema-registry-validate/` |
 | — | Domain (business-rule) validation of unframed JSON: predicates vs multiplicity; CEL compiled at startup | `json-domain-validate/` |
+| — | Framed Avro domain validation composed after conformance: predicates vs multiplicity; union `null`-branch coverage with a `this` cross-field invariant; map-position cardinality | `avro-domain-validate/` |
+| — | Avro artifact poisoning at first record (uncovered candidate, unreachable sub-check, zero candidates); `kind: any` rescue; startup vs record-time detection | `avro-domain-validate-exhaustiveness/` |
 | — | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed | `json-remove-properties/` |
 | — | Record-scope transformation: static header stamping with `replace`/`whenAbsent` policies | `inject-header/` |
 | FR-ERR-03 | Failure detection: startup binding (unknown plugin/key, missing `minMatches`, CEL compile) vs record-time (`UNKNOWN_SERVER_ERROR` vs `INVALID_RECORD`) | `proxy-misconfiguration/` |
@@ -95,11 +97,14 @@ failure mode in about ten minutes.
 |---|---|
 | `schema-registry-validate/` | The flagship: framed Avro + JSON Schema conformance against a live registry; crafted rejections; tombstones and the fail-closed variant; registry ids, subjects, curl |
 | `json-domain-validate/` | Business-rule validation in unframed JSON (no registry): predicates vs multiplicity (`minMatches`/`maxMatches`); CEL compiled at startup |
+| `avro-domain-validate/` | Business-rule validation on framed Avro (registry-backed), composed after conformance in a `Chain`: union `null`-branch coverage, cross-field `this` invariants, map-position cardinality |
+| `avro-domain-validate-exhaustiveness/` | The Avro-unique failure mode: schema-relative verdicts at artifact build — artifact poisoning at the first record, permanent and cached; the `kind: any` rescue |
 | `json-remove-properties/` | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed |
 | `inject-header/` | Record-scope transformation: static header stamping with `replace`/`whenAbsent` — the `ApplyTo` contrast |
 | `proxy-misconfiguration/` | When and how a broken proxy config is detected: startup (unknown plugin/key, missing `minMatches`, CEL error) vs record-time (registry down → retriable; unknown id → permanent), and how to read the log |
 
-Suggested order: `schema-registry-validate` → `json-domain-validate` → `json-remove-properties` and
+Suggested order: `schema-registry-validate` → `json-domain-validate` → `avro-domain-validate` →
+`avro-domain-validate-exhaustiveness` → `json-remove-properties` and
 `inject-header` (either order) → `proxy-misconfiguration`. Any scenario works standalone.
 
 ### Writing a new scenario (the contract)

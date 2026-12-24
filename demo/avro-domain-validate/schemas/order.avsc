@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "Order",
+  "namespace": "io.github.tombentley.kroxylicious.manipulation.demo",
+  "doc": "A demo order for the Avro domain-validation walkthrough. Exercises a required string, a non-negative double, a bounded string array, a nullable string union with a cross-field invariant, an enum and a string map.",
+  "fields": [
+    { "name": "id", "type": "string", "doc": "Order identifier, e.g. A-1001" },
+    { "name": "amount", "type": "double", "doc": "Order total" },
+    { "name": "postcode", "type": "string", "doc": "GB postcode, e.g. SW1A 1AA" },
+    { "name": "phones", "type": { "type": "array", "items": "string" }, "default": [], "doc": "Contact phone numbers, may be empty" },
+    { "name": "cardNumber", "type": ["null", "string"], "default": null, "doc": "Card PAN digits, or null for orders that do not need one" },
+    { "name": "loyaltyTier", "type": { "type": "enum", "name": "LoyaltyTier", "symbols": ["BRONZE", "SILVER", "GOLD"] }, "doc": "Loyalty tier" },
+    { "name": "meta", "type": { "type": "map", "values": "string" }, "default": {}, "doc": "Arbitrary string metadata; the rules require a 'region' key" }
+  ]
+}
