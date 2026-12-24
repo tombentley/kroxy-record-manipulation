@@ -1,0 +1,47 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config: the validation entry spells the key "minMatch" (missing the s).
+# Expected: the proxy fails at STARTUP — unknown keys anywhere in the configuration are rejected at
+# binding, naming the offending key. A configuration error is never silently ignored.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: JsonDomainValidate
+                    config:
+                      validations:
+                        - path: $.address.postcode
+                          code: gb-postcode
+                          minMatch: 1          # <-- unknown key: the binding rejects it, naming the key
+                          checks:
+                            - kind: string
+                              check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$')"
+                              message: postcode is not a GB format

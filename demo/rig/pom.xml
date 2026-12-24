@@ -11,8 +11,13 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
+  <!-- Not a module of the parent reactor. Builds just enough classpath (proxy runtime + the manipulation
+       plugin jars from the local repository, plus the Kafka client and Avro) to compile and run the demo
+       proxy launcher and the record tool on the host. Run `mvn install` in the repo root first so the
+       0.1.0-SNAPSHOT plugin jars are present; otherwise the proxy starts with
+       "Unknown plugin instance" and no scenario works. -->
   <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-  <artifactId>demo-schema-registry-validate</artifactId>
+  <artifactId>demo-rig</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
 
@@ -34,6 +39,11 @@
     </dependency>
     <dependency>
       <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+      <artifactId>manipulation-plugins</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
       <artifactId>manipulation-schema-registry</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
@@ -50,13 +60,14 @@
       <artifactId>manipulation-format-json-jackson2</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
-    <!-- The presence gates (FailOnNull, RemoveMemberOnNull, SynthesizeIfNull) and Chain — needed only for
-         the fail-closed form documented in README.md (Chain[FailOnNull, SchemaRegistryValidate, …]). -->
+    <!-- JsonDomainValidate and its dependencies (the check engine, the JSON path binding). -->
     <dependency>
       <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-      <artifactId>manipulation-plugins</artifactId>
+      <artifactId>manipulation-json-validate</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
+    <!-- Needed by the record tool (SendRecord) to produce records; also on the proxy classpath
+         so the demo runs one classpath for everything. -->
     <dependency>
       <groupId>org.apache.kafka</groupId>
       <artifactId>kafka-clients</artifactId>

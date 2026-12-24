@@ -15,7 +15,8 @@ commit.** For this rule, "module" means any of:
   `manipulation-schema-registry`,
   `manipulation-path-core`,
   `manipulation-test-plugins`, `manipulation-it`, `docs`);
-- `demo/schema-registry-validate/` (a standalone demonstration, not a reactor module).
+- everything under `demo/` (`demo/rig/`, the shared infrastructure, and each scenario directory —
+  standalone demonstrations, not reactor modules).
 
 Adding a module to the reactor, or adding a new top-level demo or docs directory, **without** a `README.md` is
 incomplete work. Removing or moving a module requires deleting or moving its `README.md` in the same change.

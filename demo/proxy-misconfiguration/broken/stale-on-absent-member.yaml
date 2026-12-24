@@ -1,0 +1,50 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config (optional fifth case): a stale `onAbsentMember` key carried forward
+# from the retired SchemaRegistryEnforce era. Expected: the proxy fails at STARTUP with an
+# unknown-key error naming the key — the policy is now expressed by composing a presence gate
+# (see demo/schema-registry-validate/proxy-config.fail-closed-tombstones.yaml).
+#
+# This file carries __REGISTRY_URL__, so the rig starts the registry first and the proxy dies after:
+# useful to observe startup order. First four cases in the README are registry-free and faster.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: SchemaRegistryValidate
+                    config:
+                      service: registry
+                      onAbsentMember: fail   # <-- retired key: unknown-key rejection at startup

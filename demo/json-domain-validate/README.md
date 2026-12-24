@@ -1,90 +1,174 @@
 # demo/json-domain-validate
 
-One-off demo: the payload-scope `JsonDomainValidate` step validating JSON order records in flight against
-configured business rules — a GB postcode format (required on every record) and at most two well-formed phone
-numbers — rejecting the ones that break the rules with `INVALID_RECORD`.
+Guided, interactive walkthrough: the payload-scope `JsonDomainValidate` step validating JSON order records
+in flight against configured business rules — a GB postcode format (required on every record) and at most
+two well-formed phone numbers — rejecting the ones that break the rules with `INVALID_RECORD`.
 
-## What this directory does
+Run everything below from the repository root. You need: podman, curl, jq, JDK 21+, Maven — and
+`mvn install -DskipTests` once in the repository root. No schema registry is involved: this scenario runs
+the plugin's **unframed** mode (the member is strict JSON, parsed and checked, no framing bytes).
 
-A self-contained demonstration — not a build module of the reactor, not published, not usable as a template for
-production. It stands up a real KRaft broker **in-VM**, a real in-process Kroxylicious proxy carrying the
-manipulation filter with one nested `ApplyTo` → `JsonDomainValidate` step, and a producer pushing five orders
-through the proxy. It then consumes the topic through the proxy and shows exactly what landed. It exercises the
-plugin's **unframed** mode end to end — no schema registry in play, no containers, no network beyond localhost;
-`pom.xml` co-installs the proxy runtime, the filter, the plugin and its dependencies.
+## What you'll see
+
+- The two failure shapes side by side: a *predicate* failure (bad postcode format) and a *multiplicity*
+  failure (three phones, each individually well-formed).
+- `minMatches` governing absence vs presence, and `maxMatches` bounding multiplicity — including a
+  `maxMatches: 0`-style absence assertion you can lift from the docs and try.
+- That the record bytes never appear in the failure output — the configured static message is all that
+  surfaces, on the wire in `recordErrors` and in the proxy log.
 
 ## Public API
 
-**None.** Nothing here is an API, nothing is linked against, and the configuration is deliberately hard-wired
-(a single virtual cluster, a single manipulation on `INTO_CLUSTER`, one filter with two validation entries).
+**None.** Nothing here is an API; the configuration is hard-wired (one virtual cluster, one manipulation
+INTO_CLUSTER, one `ApplyTo` on `recordValue`). The plugin's configuration contract is documented in the
+Proxy User reference and the plugin's own README — those are the contract, not this walkthrough.
 
 ## Requirements
 
-This demo owns no requirement IDs. It demonstrates, end to end, the JSON domain-validation path:
+This demo owns no requirements; it demonstrates the JSON domain-validation path:
 
 | ID | What it demonstrates | Evidence |
 |---|---|---|
-| — | Only business-rule-conformant records are produced through the proxy; rule-breaking records fail `INVALID_RECORD` under `onError: respond` | `DemoMain.java` (expected output printed at the end), `proxy` config in `DemoMain` |
-| FR-PLG-05 | Tombstone (absent value) passes through — the default presence behaviour, reached by composition; no gate configured | `DemoMain.java` (record A-1005, `null` value) |
-| — | `minMatches: 1` rejects a record missing `$.address.postcode`; the `maxMatches: 2` multiplicity rejects three phone numbers even though each is individually well-formed | `DemoMain.java` (records A-1003, A-1004) |
-| — | The failing sub-check's static configured message is what surfaces — no payload bytes in the failure | `DemoMain.java`, `manipulation-json-validate` README |
+| — | Only business-rule-conformant records land; rule-breaking records fail `INVALID_RECORD` under `onError: respond` | Parts 2–3; `proxy-config.yaml` |
+| FR-PLG-05 | Tombstone passes through — the default presence behaviour, reached by composition; no gate configured | Part 2; `--tombstone` |
+| — | `minMatches: 1` rejects a record missing `$.address.postcode`; the `maxMatches: 2` multiplicity rejects three well-formed phones | Part 2; `records/order-no-postcode.json`, `records/order-three-phones.json` |
+| — | The failing sub-check's static configured message is what surfaces — no payload bytes in the failure | Part 3 |
 
 ## Threat model
 
-This is a demo rig, not a deployment — it **is** the threat surface. **Trusted:** the Proxy User running it, the
-proxy runtime, and every plugin on its classpath (classpath ownership is the project's accepted top-level risk,
-not an assumption this demo adds to). **Untrusted:** the broker and the record bytes on the wire.
+This is a demo rig, not a deployment — it **is** the threat surface. **Trusted:** the Proxy User running it,
+the proxy runtime, and every plugin on its classpath. **Untrusted:** the broker and the record bytes.
 
 | Threat | Mitigation |
 |---|---|
-| Demo proxy accepting any local connection without authentication | **No mitigation** — everything is bound to localhost inside one JVM; do not expose ports; the run is seconds long |
-| Anyone "reusing" the YAML/config as a production template | Hand-wired single-cluster topology; the failure semantics (`respond` → `INVALID_RECORD`) are documented here and in the module README — not a deployment shape |
-| Hostile records in the demo | The five records are hand-checked and printed; nothing grows unbounded |
-| Plugin/classpath injection | The classpath is built from this project's jars plus pinned upstream artifacts, same as any local build |
+| Local ports (9092/9199) unauthenticated broker/proxy reachable from the host network | **No mitigation** by design — localhost only; do not expose; `demo/rig/down.sh` removes the containers |
+| Anyone "reusing" the YAML as a production template | Hand-wired single-cluster topology; the failure semantics (`respond` → `INVALID_RECORD`) are documented here and in the module README — not a deployment shape |
+| Hostile records in the fixtures | The seven documents are hand-checked and printed; nothing grows unbounded |
+| CEL predicates in the config (`value.matches('…')`) | Compiled at startup, evaluated by a closed, terminating engine (RE2-backed); the config is yours to audit — it is three lines of it |
 
-**Not a boundary:** the demo validates on produce only (`INTO_CLUSTER`). Ordering against a conformance step
-(conformance → domain → masking) is the Proxy User's to compose — run `SchemaRegistryValidate` before this
-plugin when schema enforcement is wanted; this plugin never re-checks conformance.
-**Not a boundary:** this demo pins `kroxylicious-runtime` **0.25.1** to match the project's `kroxylicious.version`
-pin — as the record model is internal and unstable, mixing versions is how you get `Unknown plugin instance` at
-startup.
+**Not a boundary:** validation is produce-side only (INTO_CLUSTER), and business-rule validation is meant to
+run *after* conformance — the Proxy User composes ordering. With no registry in play there is no conformance
+step; in a framed deployment you would run `SchemaRegistryValidate` first.
+**Not a boundary:** unframed mode treats a frame-magic-byte-prefixed payload as invalid JSON (fail closed) —
+correct, but surprising if you point a Confluent-framed client at this config.
+**Not a boundary:** this pins `kroxylicious-runtime` **0.25.1** in `demo/rig/pom.xml` to match the project's
+`kroxylicious.version` pin.
 
 ## Architecture and decisions
 
-- **Payload scope, not record scope.** The validation is an ordinary payload-scope stage inside `ApplyTo`
-  (record-scope `JsonDomainValidateEnforce` does not exist): key and value are validated by separate blocks,
-  and presence is the member's own case, not a configuration key — the tombstone transits reference-identical.
-- **Unframed mode is the demoable case.** No schema registry, no framing — the self-contained path. The framed
-  mode (Confluent framing `require` → `schemaForIdAsync` → strict parse → domain checks only, ref-counted and
-  poison-cached per (id, flavor), with a best-effort pinned-type warning from the framed schema) is exercised by
-  the module's unit tests (`manipulation-json-validate`, `JsonDomainValidateFramedTest`) and by the ITs.
-- **Standalone classpath build.** `pom.xml` is not a module of the parent reactor; it builds just enough
-  classpath (proxy runtime + the manipulation jars from `~/.m2`) to run the proxy in-process on the host, plus
-  the in-VM Kafka broker (`io.kroxylicious.testing:testing-impl`, a real KRaft broker — the same one the
-  integration tests use). `DemoMain.java` is the launcher — Kroxylicious publishes no runnable app at this
-  version.
-- **The demo self-verifies.** Exit code `0` when exactly the valid order and the tombstone land in the topic and
-  the three rule-breaking orders were rejected; `1` otherwise.
-- **Podman is not needed and not used.** The broker runs in-JVM; the proxy runs in-process; only localhost
-  ports in the ephemeral range are bound, and they close when the demo exits.
+- **Payload scope, not record scope.** Validation is a payload-scope stage inside `ApplyTo`; presence is the
+  member's own case — a tombstone transits reference-identical, reached by composition, not by a special case.
+- **Unframed mode is the self-contained path.** No registry, no framing — strict JSON in, decision out.
+  Framing is decided by the presence of a `service:` key in the step config (here: absent).
+- **Two ways to fail, exercised side by side.** `gb-postcode` fails on the *predicate* (bad format) or on
+  *cardinality* (nothing at the path — `minMatches: 1`); `phones-max` fails on the predicate (`call-me`) or
+  on cardinality (`maxMatches: 2`, three well-formed numbers). They are independent checks with independent
+  messages; when both fail you get both problems.
+- **CEL is compiled at startup**, not per record; a broken predicate is a configuration failure discovered at
+  startup, not mid-traffic.
+- **The record tool (`demo/rig/record`) is the only client-side Java** — for consistency with the other
+  scenarios and because the console producer cannot emit tombstones. Unframed JSON could have been produced
+  with `kafka-console-producer`; the demo keeps one path so the muscle memory transfers.
 
-## Using it
+## Using it — the walkthrough
+
+### Part 0 — start the rig
 
 ```shell
-mvn install -DskipTests   # in the repo root, so the plugin jars are in ~/.m2
-cd demo/json-domain-validate
-mvn compile exec:java
+demo/rig/up.sh --config demo/json-domain-validate/proxy-config.yaml
 ```
 
-Expected output: each record's accept/reject outcome, then the two records that landed (`A-1001` and the
-tombstone), then `OK: exactly the valid order and the tombstone landed; the three rule-breaking orders were
-rejected.` The exit code is `0` on success.
+No `--registry` flag needed: this config has no `__REGISTRY_URL__`, so the rig starts Kafka and the proxy
+only. (`demo/rig/down.sh` when finished.)
 
-Layout: `src/main/java/DemoMain.java` · `pom.xml`.
+### Part 1 — meet the document set
+
+| File | What's wrong with it (exactly one thing) |
+|---|---|
+| `records/order-valid.json` | nothing — `SW1A 1AA`, one phone |
+| `records/order-two-phones.json` | nothing — exactly at the `maxMatches: 2` limit |
+| `records/order-bad-postcode.json` | postcode fails the GB-format predicate |
+| `records/order-no-postcode.json` | no postcode anywhere — `minMatches: 1` fails |
+| `records/order-three-phones.json` | each phone well-formed; three of them — `maxMatches: 2` fails |
+| `records/order-invalid-phone.json` | phone fails the predicate (`call-me`); count is fine |
+
+### Part 2 — produce, and watch the two failure shapes
+
+Produce each document, one at a time, and watch the outcome line:
+
+```shell
+for f in order-valid order-two-phones order-bad-postcode order-no-postcode order-three-phones order-invalid-phone; do
+  printf '%-24s ' "$f"
+  demo/rig/record send --bootstrap localhost:9199 --topic orders --key "$f" --value-file "demo/json-domain-validate/records/$f.json"
+done
+```
+
+```text
+order-valid              ACCEPTED partition=0 offset=…
+order-two-phones         ACCEPTED partition=0 offset=…
+order-bad-postcode       REJECTED InvalidRecordException: …
+order-no-postcode        REJECTED InvalidRecordException: …
+order-three-phones       REJECTED InvalidRecordException: …
+order-invalid-phone      REJECTED InvalidRecordException: …
+```
+
+And the tombstone (the default presence behaviour — no gate configured):
+
+```shell
+demo/rig/record send --bootstrap localhost:9199 --topic orders --key A-1005 --tombstone
+```
+
+```text
+ACCEPTED partition=0 offset=…
+```
+
+### Part 3 — see what the proxy logged
+
+Java clients collapse the failure to the partition error code (`InvalidRecordException`); the per-problem
+detail rides `recordErrors` (produce v8+, not exposed to Java) and the WARN line the proxy logs for each
+rejected record:
+
+```shell
+grep -E 'Manipulation failed' demo/rig/work/proxy.log | tail -10
+```
+
+Each `Manipulation failed` line carries the topic, partition, direction, policy, category, step index and
+plugin; the caused-by chain carries the `ValidationException` whose message is the bounded, joined problems —
+the configured `code` (`gb-postcode`, `phones-max`), the RFC 6901 `locator` (`/address/postcode`,
+`/phones/2`; `""` for cardinality failures), and the static message from the config — `postcode is not a GB
+format`, `phone must be 10-15 digits…` — and **no bytes from the records**. (The demo ships a WARN-only
+`log4j2.xml` for the proxy; without it, log4j's default ERROR-only root would hide these lines.)
+
+### Part 4 — consume what landed
+
+```shell
+podman exec demo-kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic orders --from-beginning --timeout-ms 5000 \
+  --property print.key=true
+```
+
+Only `order-valid`, `order-two-phones` and the tombstone arrive. The rest died at the proxy.
+
+### Part 5 — off-script
+
+- Edit `records/order-valid.json` — e.g. `"amount": 1e400`, a postcode with a Unicode lookalike, a `phones`
+  entry that is a JSON number instead of a string (a `kind: string` entry skips non-string nodes silently;
+  `minMatches`/`maxMatches` still count them). Re-produce; see what the proxy says.
+- Change the multiplicity: `maxMatches: 2` → `1` and re-run Part 2 — `order-two-phones` flips to REJECTED.
+  (Edit `proxy-config.yaml`, then `demo/rig/up.sh --config …` again to restart the proxy.)
+- Add a third rule: require a `customerId` property with a pattern. Copy an existing entry, restart, and watch
+  a previously-valid record start failing.
+- Try `maxMatches: 0` on `$.fax` — absence asserted: any fax number anywhere in the document fails.
+- Point the same config at framed traffic: send a Confluent-framed record at this proxy and watch it fail as
+  invalid JSON (unframed mode is fail-closed against framed bytes — correctly).
+- Make a *config* mistake instead of a record mistake: delete the `minMatches` line, restart, and read the
+  startup failure naming the entry. That's the subject of `demo/proxy-misconfiguration`.
 
 ## See also
 
-- [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) — the Proxy User's reference
-- `manipulation-json-validate` — the plugin this demo exercises
-- `manipulation-it` — the integration tests against a real proxy and Kafka cluster
-- `demo/schema-registry-validate` — the schema-registry sibling demo (Confluent-framed validation)
+- [Proxy User reference](../../docs/proxy-user-reference.adoc) — configuration schema, failure semantics,
+  and the ordering rule (conformance → domain → masking)
+- `manipulation-json-validate` — the plugin this scenario exercises; its README carries the full rules
+- `demo/schema-registry-validate` — the conformance sibling (framed, registry-backed)
+- `demo/proxy-misconfiguration` — when and how a broken proxy configuration is detected
+- `demo/rig` — the shared Kafka/registry/proxy infrastructure
