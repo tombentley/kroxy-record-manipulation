@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Copyright Record Manipulation Contributors.
 
-  Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+    Copyright Record Manipulation Contributors.
+
+    Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+
 -->
 <!-- Demo proxy logging: WARN and above to stdout (captured in demo/rig/work/proxy.log). Deliberately
      minimal — the demo exists to make one failure visible (e.g. "Manipulation failed" with the bound
