@@ -11,10 +11,10 @@
 
 [role="_abstract"]
 The built-in payload-scope `AvroDomainValidate` step enforces business-domain rules — postcode
-formats, numeric bounds, cross-field invariants — on Confluent Schema Registry-framed Avro
-payloads in flight. It is nested in an `ApplyTo` step targeting the record's key and/or value —
-one `ApplyTo` per member. It never edits a member: on success the member is returned
-reference-identical; on failure the member fails permanently and never reaches the cluster.
+formats, numeric bounds, cross-field invariants — on deframed Avro payloads in flight. It is
+nested in an `ApplyTo` step targeting the record's key and/or value — one `ApplyTo` per member —
+behind a `Deframe` step in the same pipeline. It never edits a member: on success the member is
+returned reference-identical; on failure the member fails permanently and never reaches the cluster.
 
 It complements <<schema-registry-validate>>: the registry step says a payload *conforms to its
 schema*; `AvroDomainValidate` says the values in it satisfy *your rules*. Run both — conformance
@@ -35,23 +35,28 @@ manipulations:
           config:
             recordMember: recordValue   # one ApplyTo per member — add a second for recordKey
             via:
-              plugin: AvroDomainValidate
+              plugin: Chain
               config:
-                service: registry              # required; name of the named service above
-                avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
-                treeType: avro-generic         # optional; pin the flavor (see below)
-                validations:
-                  - path: $.card.number
-                    code: card-number-format   # optional; machine token for logs/recordErrors (default domain-validation)
-                    minMatches: 1               # required — 0 = when-present, N = at least N. No default — fail-closed
-                    maxMatches: 1               # optional; at most N matches (0 = the path must never match)
-                    checks:
-                      - kind: string             # the closed CEL-name set: bool, int, uint, double, string, bytes,
-                        check: "value.matches('^[0-9]{12,19}$')"
-                        message: card number must be 12-19 digits
-                      - kind: null               # every branch the schema can produce must be covered, or kind: any
-                        check: "true"
-                        message: card number may be absent on the wire
+                steps:
+                  - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
+                    config: { service: registry, framing: confluent }
+                  - plugin: AvroDomainValidate
+                    config:
+                      service: registry              # required; name of the named service above
+                      avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
+                      treeType: avro-generic         # optional; pin the flavor (see below)
+                      validations:
+                        - path: $.card.number
+                          code: card-number-format   # optional; machine token for logs/recordErrors (default domain-validation)
+                          minMatches: 1               # required — 0 = when-present, N = at least N. No default — fail-closed
+                          maxMatches: 1               # optional; at most N matches (0 = the path must never match)
+                          checks:
+                            - kind: string             # the closed CEL-name set: bool, int, uint, double, string, bytes,
+                              check: "value.matches('^[0-9]{12,19}$')"
+                              message: card number must be 12-19 digits
+                            - kind: null               # every branch the schema can produce must be covered, or kind: any
+                              check: "true"
+                              message: card number may be absent on the wire
 ----
 
 == The `validations` entries
@@ -113,11 +118,12 @@ with it.
 
 == What is checked, per member
 
-* The member carries the Confluent wire framing; the schema id is registered; the payload
-  conforms to the schema (via the same strict `AvroSchemaParser` artifact `SchemaRegistryValidate`
-  uses — pre-flight walk on, `avroMaxDecodedItems` honoured). Non-conformance fails as a
-  permanent `SchemaConformanceException`, exactly as there — <<schema-registry-validate>> is the
-  step that exists to enforce this; this plugin's domain checks run after it.
+* The member arrives deframed — it carries its schema identity (`Payload#schemaKey()`), so a
+  `Deframe` step (or an equivalent) ran ahead of this one; a member that was not deframed fails
+  permanently naming the missing step. The schema id is registered; the datum is the tree the head
+  decoded, reached through the member's own codec tag (no re-parse). Non-conformance fails as a
+  permanent `SchemaConformanceException`, exactly as at `Deframe`/`SchemaRegistryValidate` — those
+  steps exist to enforce this; this plugin's domain checks run after them.
 * Each configured entry: walk (the entry's path) → convert → evaluate. All entries run
   (collect-all, not fail-fast), in configured order; problems are capped at 10.
 * On success the member is returned *reference-identical*; any failure throws
@@ -160,7 +166,7 @@ first (configuration order), then check failures in encounter order.
 |===
 | Cause | Category
 
-| Missing or unsupported framing | Permanent
+| Member not deframed (no `Deframe` step ahead) | Permanent
 | Schema id not registered (HTTP 404) | Permanent
 | The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
 | Registry-*content* compile failure for the configured entries (uncovered candidate, unreachable sub-check, zero candidates) | Permanent — the artifact is poisoned; every record under it fails identically
@@ -194,9 +200,11 @@ order:
       plugin: Chain
       config:
         steps:
-          - plugin: SchemaRegistryValidate        # 1. the payload conforms to its schema
+          - plugin: Deframe                      # 1. framing stripped once, at the head
+            config: { service: registry, framing: confluent }
+          - plugin: SchemaRegistryValidate        # 2. the payload conforms to its schema
             config: { service: registry }
-          - plugin: AvroDomainValidate            # 2. the values satisfy the business rules
+          - plugin: AvroDomainValidate            # 3. the values satisfy the business rules
             config: { service: registry, validations: [ … ] }
           # 3. then any masking/encryption step    # the values may be destroyed only after the checks ran
 ----

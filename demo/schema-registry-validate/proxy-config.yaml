@@ -48,6 +48,13 @@ filterDefinitions:
                 config:
                   recordMember: recordValue   # one ApplyTo per member — add a second with recordKey to validate keys too
                   via:
-                    plugin: SchemaRegistryValidate
+                    plugin: Chain
                     config:
-                      service: registry        # required; the named service above
+                      steps:
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                          config:
+                            service: registry        # required; the named service above

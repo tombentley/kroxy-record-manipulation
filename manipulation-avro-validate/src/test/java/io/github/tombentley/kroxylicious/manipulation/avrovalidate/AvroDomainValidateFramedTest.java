@@ -223,16 +223,37 @@ class AvroDomainValidateFramedTest {
         }
     }
 
-    private static Payload framedMember(int schemaId, byte[] payload) {
+    /** Builds a payload in the shape Deframe's head produces, decoding the fixture bytes with the schema. */
+    private static Payload deframedBytes(int schemaId, String schema, byte[] payload) {
+        Schema parsed = new Schema.Parser().parse(schema);
+        try {
+            Object datum = new org.apache.avro.generic.GenericDatumReader<>(parsed)
+                    .read(null, org.apache.avro.io.DecoderFactory.get().binaryDecoder(payload, null));
+            return PayloadContext.simple().writeFramed(
+                    new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
+                            schemaId, parsed),
+                    datum, ByteBuffer.wrap(frame(schemaId, payload)));
+        }
+        catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalStateException("the fixture bytes do not decode for the schema", e);
+        }
+    }
+
+    private static byte[] frame(int schemaId, byte[] payload) {
         byte[] framed = new byte[5 + payload.length];
         framed[0] = 0x00;
         ByteBuffer.wrap(framed).putInt(1, schemaId);
         System.arraycopy(payload, 0, framed, 5, payload.length);
-        return Payload.ofBytes(ByteBuffer.wrap(framed));
+        return framed;
     }
 
-    private static Payload framedRecord(int schemaId, String schema, GenericRecord record) {
-        return framedMember(schemaId, encode(schema, record));
+    /** Builds a payload in the shape Deframe's head produces: tree-backed, tagged (ShellCodec, id). */
+    private static Payload deframedRecord(int schemaId, String schema, GenericRecord record) {
+        Schema parsed = new Schema.Parser().parse(schema);
+        return PayloadContext.simple().writeFramed(
+                new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
+                        schemaId, parsed),
+                record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))));
     }
 
     private static Result<Payload> outcome(PayloadTransform transform, Payload member) throws Exception {
@@ -265,7 +286,7 @@ class AvroDomainValidateFramedTest {
                 entry("$.a", 1L, check("int", "value >= 0", "a must be non-negative")));
         GenericRecord record = fullIntsRecord(7, 3, 10);
 
-        Payload member = framedRecord(1, INTS_SCHEMA, record);
+        Payload member = deframedRecord(1, INTS_SCHEMA, record);
         Result<Payload> result = outcome(transform, member);
 
         Assertions.assertThat(result).isInstanceOf(Result.Value.class);
@@ -273,7 +294,7 @@ class AvroDomainValidateFramedTest {
         // the registry is consulted once per (id, flavor) cache fill, not per record
         Assertions.assertThat(registry.requestCount()).isEqualTo(1);
         // a second record under the same id does not fetch again
-        outcome(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(8, 4, 12)));
+        outcome(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(8, 4, 12)));
         Assertions.assertThat(registry.requestCount()).isEqualTo(1);
     }
 
@@ -296,7 +317,7 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.a", "a-must-be-large", 1L, check("int", "value >= 100", "a must be at least 100")));
 
-        Throwable t = failure(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
+        Throwable t = failure(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
 
         Assertions.assertThat(t).isInstanceOf(ValidationException.class);
         Assertions.assertThat(t).isNotInstanceOf(SchemaConformanceException.class);
@@ -314,18 +335,18 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.nope", 1L, check("string", "true", "nope must exist")));
 
-        Throwable first = failure(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
+        Throwable first = failure(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
         Assertions.assertThat(first).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(first.getMessage()).contains("$.nope");
 
-        Throwable second = failure(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(6, 4, 10)));
+        Throwable second = failure(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(6, 4, 10)));
         // the poison is cached: every later record under this artifact fails identically
         Assertions.assertThat(second.getMessage()).isEqualTo(first.getMessage());
 
         // a different artifact — the same config against a schema that has the position — is unaffected
         GenericRecord withNope = recordOf(NOPE_SCHEMA, "nope", new org.apache.avro.util.Utf8("x"));
         try {
-            outcome(transform, framedRecord(2, NOPE_SCHEMA, withNope));
+            outcome(transform, deframedRecord(2, NOPE_SCHEMA, withNope));
         }
         catch (Exception e) {
             Assertions.fail("expected the second artifact to pass, but it failed", unwrap(e));
@@ -338,7 +359,7 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.opt", 1L, check("string", "true", "opt must be a string")));
 
-        Throwable t = failure(transform, framedRecord(1, UNION_SCHEMA,
+        Throwable t = failure(transform, deframedRecord(1, UNION_SCHEMA,
                 recordOf(UNION_SCHEMA, "opt", null)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
@@ -353,7 +374,7 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.color", 1L, check("double", "true", "color must be a double")));
 
-        Throwable t = failure(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
+        Throwable t = failure(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage()).contains("STRING");
@@ -365,7 +386,7 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.color", 1L, check("int", "true", "color must be an int")));
 
-        Throwable t = failure(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
+        Throwable t = failure(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage()).contains("admitted by no candidate");
@@ -377,7 +398,7 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.opt", 1L, check("int", "true", "opt must be an int")));
 
-        Throwable t = failure(transform, framedRecord(1, UNION_SCHEMA,
+        Throwable t = failure(transform, deframedRecord(1, UNION_SCHEMA,
                 recordOf(UNION_SCHEMA, "opt", null)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
@@ -393,7 +414,7 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.a", 1L, check("null", "true", "a must not be null")));
 
-        Throwable t = failure(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
+        Throwable t = failure(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(5, 3, 8)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage())
@@ -409,12 +430,12 @@ class AvroDomainValidateFramedTest {
 
         // the first record passes (check: true) — the warning fires at artifact build, whatever the outcome
         List<String> logs = capturedWarnings(() -> outcome(transform,
-                framedRecord(1, UNION_SCHEMA, recordOf(UNION_SCHEMA, "opt", null))));
+                deframedRecord(1, UNION_SCHEMA, recordOf(UNION_SCHEMA, "opt", null))));
 
         Assertions.assertThat(logs).anyMatch(line -> line.contains("kind: any"));
         // ... and it is logged once per artifact build, not per record
         List<String> logsSecond = capturedWarnings(() -> outcome(transform,
-                framedRecord(1, UNION_SCHEMA, recordOf(UNION_SCHEMA, "opt", null))));
+                deframedRecord(1, UNION_SCHEMA, recordOf(UNION_SCHEMA, "opt", null))));
         Assertions.assertThat(logsSecond).noneMatch(line -> line.contains("kind: any"));
     }
 
@@ -426,12 +447,12 @@ class AvroDomainValidateFramedTest {
                         check("string", "false", "string-specific"),
                         check("any", "false", "catch-all")));
 
-        Throwable stringBranch = failure(transform, framedRecord(1, UNION_SCHEMA,
+        Throwable stringBranch = failure(transform, deframedRecord(1, UNION_SCHEMA,
                 recordOf(UNION_SCHEMA, "opt", new org.apache.avro.util.Utf8("x"))));
         Assertions.assertThat(((ValidationException) stringBranch).problems().get(0).message())
                 .isEqualTo("string-specific");
 
-        Throwable nullBranch = failure(transform, framedRecord(1, UNION_SCHEMA,
+        Throwable nullBranch = failure(transform, deframedRecord(1, UNION_SCHEMA,
                 recordOf(UNION_SCHEMA, "opt", null)));
         Assertions.assertThat(((ValidationException) nullBranch).problems().get(0).message())
                 .isEqualTo("catch-all");
@@ -446,17 +467,17 @@ class AvroDomainValidateFramedTest {
                         check("null", "false", "opt must not be null")));
 
         // conforming string branch
-        Assertions.assertThatCode(() -> outcome(transform, framedRecord(1, UNION_SCHEMA,
+        Assertions.assertThatCode(() -> outcome(transform, deframedRecord(1, UNION_SCHEMA,
                 recordOf(UNION_SCHEMA, "opt", new org.apache.avro.util.Utf8("yes")))))
                 .doesNotThrowAnyException();
         // violating string branch
-        Throwable stringBranch = failure(transform, framedRecord(1, UNION_SCHEMA,
+        Throwable stringBranch = failure(transform, deframedRecord(1, UNION_SCHEMA,
                 recordOf(UNION_SCHEMA, "opt", new org.apache.avro.util.Utf8("no"))));
         Assertions.assertThat(((ValidationException) stringBranch).problems().get(0).message())
                 .isEqualTo("opt must be yes");
         Assertions.assertThat(((ValidationException) stringBranch).problems().get(0).locator()).isEqualTo("/opt");
         // null branch: the explicit null sub-check fails it
-        Throwable nullBranch = failure(transform, framedRecord(1, UNION_SCHEMA,
+        Throwable nullBranch = failure(transform, deframedRecord(1, UNION_SCHEMA,
                 recordOf(UNION_SCHEMA, "opt", null)));
         Assertions.assertThat(((ValidationException) nullBranch).problems().get(0).message())
                 .isEqualTo("opt must not be null");
@@ -469,7 +490,7 @@ class AvroDomainValidateFramedTest {
                 entry("$.attrs.needed", "needed-key", 1L, check("string", "true", "the needed key must be present")));
 
         GenericRecord absent = recordOf(ATTRS_SCHEMA, "attrs", Map.of());
-        Throwable t = failure(transform, framedRecord(1, ATTRS_SCHEMA, absent));
+        Throwable t = failure(transform, deframedRecord(1, ATTRS_SCHEMA, absent));
         Assertions.assertThat(t).isInstanceOf(ValidationException.class);
         ValidationProblem problem = ((ValidationException) t).problems().get(0);
         Assertions.assertThat(problem.code()).isEqualTo("needed-key");
@@ -477,7 +498,7 @@ class AvroDomainValidateFramedTest {
         Assertions.assertThat(problem.message()).isEqualTo("the needed key must be present");
 
         GenericRecord present = recordOf(ATTRS_SCHEMA, "attrs", Map.of("needed", "x"));
-        Assertions.assertThatCode(() -> outcome(transform, framedRecord(1, ATTRS_SCHEMA, present)))
+        Assertions.assertThatCode(() -> outcome(transform, deframedRecord(1, ATTRS_SCHEMA, present)))
                 .doesNotThrowAnyException();
     }
 
@@ -488,11 +509,11 @@ class AvroDomainValidateFramedTest {
                 entry("$.attrs.banned", 0L, 0L, check("string", "false", "banned key must not be present")));
 
         GenericRecord absent = recordOf(ATTRS_SCHEMA, "attrs", Map.of());
-        Assertions.assertThatCode(() -> outcome(transform, framedRecord(1, ATTRS_SCHEMA, absent)))
+        Assertions.assertThatCode(() -> outcome(transform, deframedRecord(1, ATTRS_SCHEMA, absent)))
                 .doesNotThrowAnyException();
 
         GenericRecord present = recordOf(ATTRS_SCHEMA, "attrs", Map.of("banned", "x"));
-        Throwable t = failure(transform, framedRecord(1, ATTRS_SCHEMA, present));
+        Throwable t = failure(transform, deframedRecord(1, ATTRS_SCHEMA, present));
         Assertions.assertThat(((ValidationException) t).problems().get(0).locator()).isEmpty();
     }
 
@@ -503,7 +524,7 @@ class AvroDomainValidateFramedTest {
                 entry("$.items[*]", "too-many", 0L, 1L, check("int", "value < 100", "must be under 100")));
 
         GenericRecord record = recordOf(ITEMS_SCHEMA, "items", List.of(100, 200));
-        Throwable t = failure(transform, framedRecord(1, ITEMS_SCHEMA, record));
+        Throwable t = failure(transform, deframedRecord(1, ITEMS_SCHEMA, record));
 
         List<ValidationProblem> problems = ((ValidationException) t).problems();
         // one cardinality failure first (locator ""), then both matched elements are checked
@@ -519,10 +540,10 @@ class AvroDomainValidateFramedTest {
                 entry("$.total", "splits-sum", 1L,
                         check("int", "this['a'] + this['b'] == this['total']", "splits must sum to the total")));
 
-        Assertions.assertThatCode(() -> outcome(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(2, 3, 5))))
+        Assertions.assertThatCode(() -> outcome(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(2, 3, 5))))
                 .doesNotThrowAnyException();
 
-        Throwable t = failure(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(2, 3, 6)));
+        Throwable t = failure(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(2, 3, 6)));
         Assertions.assertThat(((ValidationException) t).problems().get(0).message())
                 .isEqualTo("splits must sum to the total");
     }
@@ -533,13 +554,13 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.color", "red-only", 1L, check("string", "value == 'RED'", "only RED is allowed")));
 
-        Assertions.assertThatCode(() -> outcome(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 1, 2))))
+        Assertions.assertThatCode(() -> outcome(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 1, 2))))
                 .doesNotThrowAnyException();
 
         Schema schema = parse(INTS_SCHEMA);
         GenericRecord record = fullIntsRecord(1, 1, 2);
         record.put("color", new org.apache.avro.generic.GenericData.EnumSymbol(schema.getField("color").schema(), "GREEN"));
-        Throwable t = failure(transform, framedRecord(1, INTS_SCHEMA, record));
+        Throwable t = failure(transform, deframedRecord(1, INTS_SCHEMA, record));
         Assertions.assertThat(((ValidationException) t).problems().get(0).message())
                 .isEqualTo("only RED is allowed");
     }
@@ -552,12 +573,12 @@ class AvroDomainValidateFramedTest {
 
         GenericRecord cheap = fullIntsRecord(1, 1, 2);
         cheap.put("price", ByteBuffer.wrap(BigDecimal.valueOf(1999, 2).unscaledValue().toByteArray()));
-        Assertions.assertThatCode(() -> outcome(transform, framedRecord(1, INTS_SCHEMA, cheap)))
+        Assertions.assertThatCode(() -> outcome(transform, deframedRecord(1, INTS_SCHEMA, cheap)))
                 .doesNotThrowAnyException();
 
         GenericRecord pricey = fullIntsRecord(1, 1, 2);
         pricey.put("price", ByteBuffer.wrap(BigDecimal.valueOf(15000, 2).unscaledValue().toByteArray()));
-        Throwable t = failure(transform, framedRecord(1, INTS_SCHEMA, pricey));
+        Throwable t = failure(transform, deframedRecord(1, INTS_SCHEMA, pricey));
         Assertions.assertThat(((ValidationException) t).problems().get(0).message())
                 .isEqualTo("price out of range");
     }
@@ -569,10 +590,10 @@ class AvroDomainValidateFramedTest {
                 entry("$.when", "floor", 1L, check("timestamp", "this['floor'] <= value", "when must not precede its floor")));
 
         GenericRecord conforming = recordOf(TIME_SCHEMA, "when", 1735689600000L, "floor", 1700000000000L);
-        outcome(transform, framedRecord(1, TIME_SCHEMA, conforming));
+        outcome(transform, deframedRecord(1, TIME_SCHEMA, conforming));
 
         GenericRecord violating = recordOf(TIME_SCHEMA, "when", 1600000000000L, "floor", 1700000000000L);
-        Throwable t = failure(transform, framedRecord(1, TIME_SCHEMA, violating));
+        Throwable t = failure(transform, deframedRecord(1, TIME_SCHEMA, violating));
         Assertions.assertThat(((ValidationException) t).problems().get(0).message())
                 .isEqualTo("when must not precede its floor");
     }
@@ -583,12 +604,12 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.pan", 1L, check("bytes", "size(value) == 8", "pan must be 8 bytes")));
 
-        Assertions.assertThatCode(() -> outcome(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 1, 2))))
+        Assertions.assertThatCode(() -> outcome(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 1, 2))))
                 .doesNotThrowAnyException();
 
         PayloadTransform impossible = framed(
                 entry("$.pan", 1L, check("bytes", "size(value) == 7", "pan must be 7 bytes")));
-        Throwable t = failure(impossible, framedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 1, 2)));
+        Throwable t = failure(impossible, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 1, 2)));
         Assertions.assertThat(((ValidationException) t).problems().get(0).message())
                 .isEqualTo("pan must be 7 bytes");
     }
@@ -602,7 +623,7 @@ class AvroDomainValidateFramedTest {
         // hand-encoded: field s is a string carrying the bytes 61 C0 28 — 'a', overlong leading byte, stray continuation
         byte[] payload = { 0x06, 0x61, (byte) 0xC0, 0x28 };
 
-        Throwable t = failure(transform, framedMember(1, payload));
+        Throwable t = failure(transform, deframedBytes(1, STRING_SCHEMA, payload));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t).isNotInstanceOf(SchemaConformanceException.class);
@@ -625,18 +646,50 @@ class AvroDomainValidateFramedTest {
                 0x00 // block end
         };
 
-        outcome(transform, framedMember(1, payload));
+        outcome(transform, deframedBytes(1, DUP_SCHEMA, payload));
     }
 
     @Test
-    void conformanceIsThePreviousStepsJobAndFailsTheMemberHereToo() {
+    void aForeignPayloadThatDoesNotParseFailsAsNonConformance() {
+        // a tree-backed payload with a registry schemaKey that is not one of ours — forces the fallback
+        // artifact parse, which fails closed on the bytes
         registry.register(1, INTS_SCHEMA, "AVRO");
         PayloadTransform transform = framed(
                 entry("$.a", 1L, check("int", "true", "m")));
 
-        Throwable t = failure(transform, framedMember(1, new byte[]{ 0x06, 0x7F }));
+        Payload member = PayloadContext.simple().write(new GarbageAvroCodec(), new Object());
+
+        Throwable t = failure(transform, member);
 
         Assertions.assertThat(t).isInstanceOf(SchemaConformanceException.class);
+    }
+
+    /** A tree-backed codec that is not ours: forged schemaKey, garbage bytes, and not a {@code FramedCodec}. */
+    private static final class GarbageAvroCodec
+            implements io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<Object> {
+
+        private final io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag = new io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag(
+                GarbageAvroCodec.class, 1L);
+
+        @Override
+        public io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag() {
+            return tag;
+        }
+
+        @Override
+        public Object read(ByteBuffer bytes) {
+            throw new IllegalArgumentException("never read in these tests");
+        }
+
+        @Override
+        public ByteBuffer write(Object tree) {
+            return ByteBuffer.wrap(new byte[]{ 0x06, 0x7F });
+        }
+
+        @Override
+        public Class<Object> treeType() {
+            return Object.class;
+        }
     }
 
     @Test
@@ -644,13 +697,13 @@ class AvroDomainValidateFramedTest {
         // nothing registered — the registry 404s every id
         PayloadTransform transform = framed(
                 entry("$.a", 1L, check("int", "true", "m")));
-        Throwable notFound = failure(transform, framedRecord(404, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
+        Throwable notFound = failure(transform, deframedRecord(404, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
         Assertions.assertThat(notFound).isInstanceOf(PermanentTransformException.class);
 
         PayloadTransform temporary = framed(
                 entry("$.a", 1L, check("int", "true", "m")));
         registry.registerRaw(5, 500, "{}");
-        Throwable unavailable = failure(temporary, framedRecord(5, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
+        Throwable unavailable = failure(temporary, deframedRecord(5, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
         Assertions.assertThat(unavailable).isInstanceOf(TemporaryTransformException.class);
     }
 
@@ -660,7 +713,7 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.a", 1L, check("int", "true", "m")));
 
-        Throwable t = failure(transform, framedRecord(6, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
+        Throwable t = failure(transform, deframedRecord(6, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
     }
@@ -671,7 +724,7 @@ class AvroDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.a", 1L, check("int", "true", "m")));
 
-        Throwable t = failure(transform, framedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
+        Throwable t = failure(transform, deframedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage()).contains("AVRO");
@@ -712,7 +765,7 @@ class AvroDomainValidateFramedTest {
         for (int i = 0; i <= 10; i++) {
             record.put("n" + i, 5000);
         }
-        Throwable t = failure(transform, framedRecord(1, CAP_SCHEMA, record));
+        Throwable t = failure(transform, deframedRecord(1, CAP_SCHEMA, record));
 
         Assertions.assertThat(((ValidationException) t).problems()).hasSize(10);
     }

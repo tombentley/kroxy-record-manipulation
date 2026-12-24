@@ -10,10 +10,10 @@
 = SchemaRegistryValidate
 
 [role="_abstract"]
-The built-in payload-scope `SchemaRegistryValidate` step enforces that records carry
-Confluent Schema Registry-framed payloads that conform to the registered schema. It is
-nested in an `ApplyTo` step targeting the record's key and/or value — one `ApplyTo` per
-member.
+The built-in payload-scope `SchemaRegistryValidate` step enforces that records' deframed
+payloads conform to the registered schema. It is nested in an `ApplyTo` step targeting the
+record's key and/or value — one `ApplyTo` per member — behind a `Deframe` step in the same
+pipeline.
 
 Typical use is an `INTO_CLUSTER` manipulation with `onError: { policy: respond }`
 (or `fail`): non-conforming records are rejected instead of written to the cluster. Used
@@ -39,29 +39,38 @@ manipulations:
           config:
             recordMember: recordValue   # one ApplyTo per member — add a second for recordKey
             via:
-              plugin: SchemaRegistryValidate
+              plugin: Chain
               config:
-                service: registry              # required; name of the named service above
-                avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
-                treeType: avro-generic         # optional; pin the flavor (see below)
-                # compilerDefaults:            # optional; per-step compiler wirings (see below)
-                #   - plugin: AvroSchemaCompiler
-                #     config: { preFlightWalk: false }
+                steps:
+                  - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
+                    config:
+                      service: registry         # required; name of the named service above
+                      framing: confluent       # required; confluent | header
+                  - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                    config:
+                      service: registry              # required; name of the named service above
+                      avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
+                      treeType: avro-generic         # optional; pin the flavor (see below)
+                      # compilerDefaults:            # optional; per-step compiler wirings (see below)
+                      #   - plugin: AvroSchemaCompiler
+                      #     config: { preFlightWalk: false }
 ----
 
 == What is checked
 
 Per targeted member — the `ApplyTo`'s `recordMember`, one member per step:
 
-* The member carries the Confluent wire framing (one magic byte `0x00`, a big-endian
-  32-bit schema id, then the payload).
+* The member was deframed — it carries a schema identity (`Payload#schemaKey()`), i.e. a
+  `Deframe` step (or an equivalent) ran ahead of this one in the pipeline. A member that
+  was not deframed fails permanently with a message naming the missing step.
 * The schema id is registered.
-* The payload conforms to the schema. For `AVRO` the payload is decoded against the
-  schema with an allocation-free walker — no datum graph is materialized, so a
-  payload's declared repetition counts drive no allocations; a payload may declare at
-  most `avroMaxDecodedItems` array/map elements in total (`0` disables the bound). For
-  `JSON` it is parsed (as strict UTF-8, trailing tokens and duplicate keys rejected) and
-  validated against the schema (the dialect named by the schema's `$schema` keyword is
+* The payload conforms to the schema. For `AVRO` the payload is re-decoded from its
+  unframed bytes against the schema with an allocation-free walker — no datum graph is
+  materialized, so a payload's declared repetition counts drive no allocations; a payload
+  may declare at most `avroMaxDecodedItems` array/map elements in total (`0` disables the
+  bound). For `JSON` the carried tree is validated against the schema — the strict parse is
+  not re-run; the tree parsed at the head of the pipeline is checked as it is, including
+  after edits by earlier steps (the dialect named by the schema's `$schema` keyword is
   honoured — defaulting to 2020-12).
 * Avro additionally offers JVM-global system properties (`org.apache.avro.limits.*`)
   for bounding string, bytes, and collection sizes — an optional second rail those who
@@ -104,7 +113,8 @@ The plugin sees the member's presence case and acts on it:
   — see <<presence-gates>>;
 * **zero-byte** (`Payload.Empty` — the member exists but carries no bytes): not
   conformant — fails permanently with a `SchemaConformanceException`;
-* **present**: checked as above.
+* **present**: checked as above. A present member must also carry its schema identity —
+  see the first bullet above.
 
 The plugin never produces `Result.Clear`; clearing a member is the pipeline's decision,
 not this step's.
@@ -175,8 +185,9 @@ carried in the framing — and reported in failures — are the registry's ids: 
 serves its `contentId` by default; the ccompat `globalId` mode exists for v2-era data.
 Caveats: ccompat must be enabled in Apicurio's configuration; authentication is HTTP
 Basic only (no mTLS or OAuth yet). The Apicurio v2 8-byte (long) framing is a different
-envelope and is not supported — such records fail closed with `not in Confluent wire
-format`.
+envelope and is not served — header-carried ids of 8-byte width are supported as
+`framing: header` with `idBytes: 8`, but the magic-byte envelope's 4-byte id is all the
+confluent family reads.
 
 The `url` may carry a base path — requests go to `<url>/schemas/ids/\{id\}` — which is
 how Apicurio's ccompat API is used. A query string, fragment or userinfo in `url` are
@@ -191,7 +202,7 @@ returned reference-identical — no copy, re-encode or write).
 |===
 | Cause | Category
 
-| Missing or unsupported framing (`not in Confluent wire format`) | Permanent
+| Member not deframed (a `Deframe` step is not configured) | Permanent
 | Non-conformance to the registered schema | Permanent (`SchemaConformanceException`)
 | Schema id not registered (HTTP 404) | Permanent
 | A non-404 4xx (e.g. 400/401/403) | Permanent
@@ -251,12 +262,9 @@ that must not write tombstones.
   `basicAuthUserInfo` is stored in the proxy configuration in plaintext — there is no
   secret-resolution surface yet, so protect the file (file permissions). Kroxylicious
   will gain a secret-resolution surface eventually.
-* Confluent's header-carried schema id framing is not supported: a record whose id
-  arrives in a header fails the step permanently with `not in Confluent wire format`.
-  Only the magic-byte payload framing (one `0x00` byte, a big-endian 32-bit id, then
-  the payload) is read. Header framing is tracked in the project's issue tracker — the
-  filter can see the record context it needs, but the header-framing classes have not
-  landed. For the same reason there is no `headersWithKey` member target for this step.
+* Header framing is supported through `Deframe` with `framing: header` (id in a record
+  header, member's bytes exactly the payload) — see <<deframe>>. This step does not read
+  headers itself and does not care which family produced the member.
 * `PROTOBUF` schema types are currently unsupported and fail the step permanently, by
   design (fail-closed).
 * Tombstones (absent members) pass through by default; to fail them, prepend a

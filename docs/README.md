@@ -43,7 +43,7 @@ they are the ones that make the rest of the repository's promises actionable:
 
 | Threat | Mitigation |
 |---|---|
-| A reader trusts the happy path without its caveat (e.g. plaintext `basicAuthUserInfo`, unsupported header framing, id-only enforcement, `passthrough` being opt-in) | **Fail-closed docs rule** — where behaviour is unsafe, these pages say so explicitly and prominently, next to the feature, not in a footnote |
+| A reader trusts the happy path without its caveat (e.g. plaintext `basicAuthUserInfo`, id-only enforcement, `passthrough` being opt-in, framed steps without a deframing step) | **Fail-closed docs rule** — where behaviour is unsafe, these pages say so explicitly and prominently, next to the feature, not in a footnote |
 | Planning shorthand leaking in (plan IDs, review dispositions, PR archaeology), which makes the pages unreadable standalone | **No-leak rule** — planning archaeology stays in the records (`dev/plans/` and git history); every page must stand alone for a reader who has seen none of them |
 | Docs drifting from the code they describe (config reference vs `RecordManipulationConfig`, failure tables vs produced codes) | **Same-change rule** — when a requirement changes, the page(s) carrying it change in the same commit; each section names the enforcing code (class, config key, metric) so drift is greppable; the build renders the pages with `attribute-missing: warn` and fails on any AsciiDoctor warning |
 | Javadoc and docs contradicting each other | **Javadoc wins** — docs pages point at Javadoc as the contract; on conflict, the doc page is wrong |

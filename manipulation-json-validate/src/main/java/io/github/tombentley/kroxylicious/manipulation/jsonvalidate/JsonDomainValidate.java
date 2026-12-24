@@ -6,7 +6,6 @@
 
 package io.github.tombentley.kroxylicious.manipulation.jsonvalidate;
 
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,8 +23,8 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonFramedShells;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaParser;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
 import io.github.tombentley.kroxylicious.manipulation.path.core.PathCompileException;
@@ -38,6 +37,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanc
 import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
@@ -65,8 +65,8 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * copy, re-encode or write; the step observes and passes. On failure the step completes exceptionally, which
  * the pipeline turns into a step failure attributed to this plugin, and the filter's {@code onError} policy then
  * applies — produce-side {@code respond} maps it to {@code INVALID_RECORD}. A payload problem (the bytes are
- * not JSON, a framed member without the Confluent framing) fails permanently as a
- * {@linkplain SchemaConformanceException}; a member that conformed to the framing but broke a configured rule
+ * not JSON, a member that was not deframed) fails permanently as a
+ * {@linkplain SchemaConformanceException}; a member that conformed to its schema but broke a configured rule
  * fails permanently as a {@linkplain ValidationException}. The two are distinguished by type — a business-rule
  * fault is never attributed as a schema/deserialization fault, and vice versa. The enclosing
  * {@code ApplyTo} step adds the member context to the message — this step does not know whether it checks
@@ -85,11 +85,11 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *
  * <p>Two parse modes, discriminated by the presence of {@code service} — and by nothing else:</p>
  * <ul>
- *   <li><strong>{@code service} configured</strong> — the member is Confluent-framed JSON: one magic byte
- *       ({@code 0x00}), a big-endian 32-bit schema id, then the serialized document. The schema id is
- *       resolved against the named registry (fetch-coalesced, cached per id), and the payload is parsed with the
- *       strict codec — trailing tokens, duplicate object keys and out-of-constraint values are rejected. The
- *       registry schema is used <em>only</em> for a best-effort warning: when it pins a position the entry's
+ *   <li><strong>{@code service} configured</strong> — the member is a deframed JSON member: a {@code Deframe}
+ *       step ahead of this one stripped the framing and tagged the payload with the schema identity. The schema
+ *       id is resolved against the named registry (fetch-coalesced, cached per id); the tree is the one the
+ *       member already carries — no re-parse. A member that was not deframed fails permanently with a message
+ *       naming the missing step. The registry schema is used <em>only</em> for a best-effort warning: when it pins a position the entry's
  *       path can select to a CEL-mappable set of types
  *       ({@code type}/{@code enum}/{@code const}, through {@code anyOf}/{@code oneOf}/{@code allOf} and local
  *       {@code $ref}s), an entry covering only other kinds — or leaving a pinned type uncovered — logs a
@@ -164,9 +164,10 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
 
     /**
      * Configuration for the plugin.
-     * @param service optional; the name of the {@code SchemaRegistryClientFactory} named service to check against.
-     *               Absent: the member is unframed strict JSON. Present: the member is Confluent-framed JSON
-     *               (framing {@code require} → {@code schemaForIdAsync} → strict parse)
+     * @param service optional; the name of the {@code SchemaRegistryClientFactory} named service to resolve the
+     *               carried schema id against. Absent: the member is unframed strict JSON. Present: the member is a
+     *               deframed JSON member (a {@code Deframe} step ahead stripped the framing; the tree is the
+     *               carried one — no re-parse)
      * @param treeType optional tree-type token pinning the flavor the framed mode uses (matched
      *               case-insensitively, e.g. {@code jackson2}); requires {@code service}. Absent: the single
      *               JSON compiler loaded for the raw type is used; more than one loaded fails configuration
@@ -459,13 +460,6 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
         return json.get(0).treeType();
     }
 
-    private static byte[] copyRemaining(ByteBuffer buffer) {
-        ByteBuffer dup = buffer.duplicate();
-        byte[] bytes = new byte[dup.remaining()];
-        dup.get(bytes);
-        return bytes;
-    }
-
     private static final class JsonDomainValidateTransform implements PayloadTransform {
 
         private final List<CompiledValidation> validations;
@@ -511,35 +505,68 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
                     return CompletableFuture.failedFuture(e);
                 }
             }
-            // framed: framing require → schemaForIdAsync → strict parse → domain checks only.
-            // The payload bytes are copied synchronously — valid only for the duration of this call.
-            final ConfluentFraming.Frame frame;
-            try {
-                frame = ConfluentFraming.require(member.bytes());
+            // framed: the member must arrive deframed — a Deframe step ahead of this one stripped the framing
+            // and tagged the payload with the schema identity; fail closed naming the missing step otherwise
+            Object schemaKey = member.schemaKey();
+            if (schemaKey == null) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "member carries no schema identity — a deframing step is not configured; "
+                                + "prepend Deframe (manipulation-frame) to the pipeline"));
             }
-            catch (PermanentTransformException e) {
-                // framing absence is a payload problem, not a registry problem
-                return CompletableFuture.failedFuture(e);
+            if (!(schemaKey instanceof Long id)) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "the member carries a non-registry schema identity (" + schemaKey.getClass().getSimpleName()
+                                + "); this plugin validates registry content ids"));
             }
-            byte[] payload = copyRemaining(frame.payload());
-            return client.schemaForIdAsync(frame.schemaId())
-                    .thenApply(entry -> checkFramed(member, entry, ByteBuffer.wrap(payload)));
+            long schemaId = id;
+            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "schema id " + schemaId + " does not fit a signed 32-bit content id; the registry client "
+                                + "resolves int ids"));
+            }
+            return client.schemaForIdAsync((int) schemaId).thenApply(entry -> checkFramed(member, entry, context));
         }
 
-        private Result<Payload> checkFramed(Payload member, SchemaEntry entry, ByteBuffer payload) {
+        private Result<Payload> checkFramed(Payload member, SchemaEntry entry, PayloadContext context) {
             String rawType = entry.rawSchemaType();
             // the recorded per-flavor failure (or its absence) surfaces here, fail closed — never cached as
             // this member's outcome
             JsonSchemaParser artifact = entry.compiledAs(JsonSchemaParser.class, selectFlavor(rawType));
             warnPinsOnce(entry, artifact);
+            // the tree: the one the member carries, reached through a codec whose tag matches — zero parses
+            // in this step. A payload that is not ours falls back to the strict parse of its unframed bytes.
+            @Nullable
+            PayloadCodec<JsonNode> shell = shell(member);
+            if (shell != null) {
+                return checkMember(member, context.read(member, shell));
+            }
             final JsonNode tree;
             try {
-                tree = codec.read(payload);
+                tree = codec.read(member.unframedBytes());
             }
             catch (RuntimeException e) {
                 throw notJson();
             }
             return checkMember(member, tree);
+        }
+
+        /**
+         * Builds the shell whose tag matches the carried payload's, when the payload is one of ours — used to
+         * reach the carried tree without re-parsing. Null when the payload is not ours (an unframed payload
+         * with a foreign tag, or an unsupported framing): the caller falls back to the strict parse.
+         */
+        @Nullable
+        private PayloadCodec<JsonNode> shell(Payload member) {
+            @Nullable
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
+            if (framing == null) {
+                return null;
+            }
+            Object schemaKey = member.schemaKey();
+            if (!(schemaKey instanceof Long id)) {
+                return null;
+            }
+            return JsonFramedShells.codecFor(framing, id);
         }
 
         /**

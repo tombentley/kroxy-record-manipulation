@@ -16,8 +16,8 @@ replaced with `--registry confluent` to run the same walkthrough against Conflue
 - Which failures are caught at *startup* vs at *record time* (the latter here; the startup cases are in
   `demo/proxy-misconfiguration`).
 - The default presence behaviour (tombstones pass) and the one-line change that fail-closes them.
-- That validation is by *schema id in the frame*, not by subject or topic — and that producing directly to
-  the broker bypasses it entirely.
+- That validation is by *schema id* (in the frame, before deframing; in the payload tag, after), not by
+  subject or topic — and that producing directly to the broker bypasses it entirely.
 
 ## Public API
 
@@ -56,9 +56,10 @@ conformance — the ordering story — is the Proxy User's to compose.
 
 ## Architecture and decisions
 
-- **Validation is a payload-scope step, nested in `ApplyTo`.** `ApplyTo` (member target `recordValue`) nests
-  `SchemaRegistryValidate`; the plugin never edits the record — on success the member passes through
-  reference-identical.
+- **Framing is deframed once, at the head of the pipeline.** `ApplyTo` (member target `recordValue`) nests a
+  `Chain`: `Deframe` (strips the framing once — the schema identity rides the payload from there) then
+  `SchemaRegistryValidate` (conformance, against the id the payload now carries). The plugin never edits the
+  record — on success the member passes through reference-identical.
 - **Presence is the member's own case.** No gate configured ⇒ the tombstone transits untouched. The
   fail-closed form nests FailOnNull in a Chain (`proxy-config.fail-closed-tombstones.yaml`).
 - **Format modules are co-installed** (`manipulation-format-avro-generic`, `manipulation-format-json-jackson2`)

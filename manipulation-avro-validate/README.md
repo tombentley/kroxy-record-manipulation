@@ -1,16 +1,17 @@
 # manipulation-avro-validate
 
 The Avro domain-validation plugin: run business-domain checks — CEL predicates over configured paths — on
-Confluent-framed Avro record members in flight, as a payload-scope step.
+Deframed Avro record members in flight, as a payload-scope step.
 
 ## What this module does
 
 **AvroDomainValidate** — a payload-scope plugin, nested in an `ApplyTo` step targeting `recordKey` and/or
-`recordValue`. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
+`recordValue`, behind a `Deframe` step in the same pipeline. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
 maxMatches?, checks: [{kind, check, message}]}` — over the positions the entry's path selects, and fails the
-member (permanently) if any sub-check does not hold. The member is Confluent-framed Avro: framing `require` →
-`schemaForIdAsync` → strict parse (`AvroSchemaParser` artifact, pre-flight walk on, `avroMaxDecodedItems`
-honoured) → domain checks only. It never edits a member — on success the member is returned
+member (permanently) if any sub-check does not hold. The member arrives deframed — the schema identity rides
+the payload (`Payload#schemaKey()`) — and the datum is the tree the head decoded, reached through the member's
+own codec tag: framing is not touched here; the registry is consulted for schema *resolution* only. A member
+that was not deframed fails permanently naming the missing step. It never edits a member — on success the member is returned
 reference-identical; on failure the member never forwards.
 
 ## Public API
@@ -47,7 +48,7 @@ to the tree.
 | Payload content leaks into logs/`recordErrors`/exception messages | Static messages only — the sub-check's configured `message`, verbatim; code + bounded (256, escaped) RFC 6901 locator; no payload bytes in any message class this plugin emits — including conversion failures, which name the Avro position type only |
 | Hostile configuration (dead paths, under-covered unions) | Zero-candidate or under-covered entries **poison the artifact** at first use: permanent failure naming entry + schema id, every record under that artifact fails identically; unreachable sub-check or uncovered candidate reported in the same pass; `kind: any` is the only opt-out (logged per artifact build) |
 | Schema drift widening a union under a pinned config | Same poison verdict, deliberately — fail closed until the config covers the new branch; remedies are `kind: any` or explicit catch-alls, never weaker enforcement (owner ruling 2026-12-23; ADR 0026) |
-| Record bytes cannot even decode | The artifact's pre-flight walk (allocation-free, `avroMaxDecodedItems` bound, 1024 depth, exact-consumption) fails the member as `SchemaConformanceException` — conformance is the previous step's job, re-checked here for free |
+| Record bytes cannot even decode | The head fails the member as `SchemaConformanceException` before it arrives here; a member that is not ours falls back to the artifact's pre-flight walk (allocation-free, `avroMaxDecodedItems` bound, 1024 depth, exact-consumption) |
 | Out-of-range numerics / float smuggling | Lossless-or-fails: everything up-casts exactly; decimals are exact in the model (CEL double approximation, documented); no silent narrowing anywhere in the matrix |
 | Invalid UTF-8 in a string position | Permanent failure naming locator + position type (`string`), never the bytes — the JDK replacement character is never handed to a check at a matched position; the `this` document decodes leniently by design (see Architecture and decisions) |
 | Deep scan (`$..cvv`) cost on large trees | O(nodes) per entry, bounded by the tree ceiling — the Proxy User's CPU; documented, accepted |
@@ -56,8 +57,9 @@ to the tree.
 | An artifact's checks are rebuilt per record | Never: per-`(schemaId, flavor)` compilation cached, bounded (256 pairs), poison verdicts cached with it; the record path performs no compilation |
 
 **Not a boundary:** the registry is consulted for schema *resolution* only — a Proxy User who wants schema
-conformance enforced must run `SchemaRegistryValidate` (this plugin never re-checks conformance; a
-non-conforming payload fails here as `SchemaConformanceException` on the way past).
+conformance enforced must run `SchemaRegistryValidate` ahead of this step (this plugin never re-checks conformance —
+conformance is the previous steps' job; a payload that does not conform fails at `Deframe`, or at
+`SchemaRegistryValidate`).
 **Not a boundary:** exhaustiveness is strict and permanent by design — see Architecture and decisions; an
 under-covered entry is a configuration fault, not a tolerated drift.
 

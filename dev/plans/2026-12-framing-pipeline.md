@@ -1,9 +1,22 @@
 # Plan — Framing is the head's job: deframe once, the payload carries the schema identity, the carried codec re-frames at the end
 
-**Status:** proposed 2026-12-24 (supersedes the "each framed plugin does its own `ConfluentFraming.require`"
-pattern; amends the unlanded masking / field-encryption / protobuf-domain-validation plans — see *Amendments to
-unlanded plans*). Owner sign-off pending on the rulings marked **(owner ruling)**. ADR 0027 lands with the work;
-this plan does not pre-empt it.
+**Status:** implemented 2026-12-24 (ADR 0027). Owner rulings settled in review 2026-12-24 unless noted:
+D2 — separate `manipulation-frame` module (framing pipeline), as recommended. D3 — **as amended by the owner**:
+the payload captures the original byte buffer; `framedBytes()`/`unframedBytes()` carry the two views (no
+`present`-descriptor needed for the framing prefix — the carried codec reports `prefixLength()`); region is
+`TreeBacking` with a retained original buffer. D6 — **as amended by the owner**: no picked header encoding;
+`Framing` out-of-band descriptor (family, prefixLength, header, idBytes, encoding, encode) derived from the
+carried codec; the header-framing semantics are *capture which header to (re)inject or replace at the boundary*;
+an in-pipeline removal is respected and no id is injected back; multiple occurrences are rewritten uniformly;
+a null-valued occurrence is rewritten too. The Confluent 2026 GUID-headers format is a future family (its own
+registry API), not served. D7 — byte-compare downgrade accepted (in this change). Module name: `manipulation-frame`.
+Reframe: in this change. Protobuf framing token: stays `confluent` (the message-index preamble is part of the
+family). This plan's implementation is complete modulo the notes in ADR 0027 (binding-time cross-checks are a
+follow-up).
+
+Supersedes the "each framed plugin does its own `ConfluentFraming.require`" pattern; amends the unlanded
+masking / field-encryption / protobuf-domain-validation plans — see *Amendments to unlanded plans* (those plans
+were pre-amended to the head design on 2026-12-24 naming this plan and ADR 0027).
 
 **Goal.** One framing-aware step at the head of a payload pipeline; every step behind it is framing-free.
 The head (`Deframe`) strips the framing and passes down a payload that carries the schema identity (the id).
@@ -303,19 +316,18 @@ plan and ADR 0027, plus the pointed edits above — nothing else is rewritten.
   validate plugins, `manipulation-schema-registry`, `manipulation-filter`, `manipulation-spi`, `manipulation-it`,
   demos and docs is touched.
 
-## Owner rulings (to settle before/at review)
+## Owner rulings (settled 2026-12-24)
 
-1. **D2** — separate `Deframe`/`Reframe` module vs folding deframing into `SchemaRegistryValidate`.
-2. **D3** — tree-backed deframe (loses original bytes at the boundary; Avro byte-identical, JSON whitespace
-   churn) vs bytes-backed deframe + `schemaKey` on `Present` (byte fidelity always, no tree reuse across steps,
-   two payload kinds carrying identity). Recommendation: tree-backed.
-3. **D7** — the `ApplyTo` byte-compare downgrade: in or out of this change?
-4. **D6** — header-framing token and default `idHeader` semantics (`__value_id`/`__key_id`), and whether the
-   protobuf framing token is `confluent-protobuf` or a `framing: confluent` + flavor pair.
-5. **`Reframe` in this change or as the first follow-up?** It is small and completes D5, but the head alone
-   unblocks masking/encryption; it could land as the immediate next PR if you want this one smaller.
-6. **`manipulation-frame` as the module name** (alternatives: `manipulation-deframe`,
-   `manipulation-framing-pipeline`).
+1. **D2** — separate `Deframe`/`Reframe` module: settled as recommended (`manipulation-frame`).
+2. **D3** — settled as amended by the owner: the payload captures the original byte buffer and a prefix length;
+   `framedBytes()`/`unframedBytes()` carry the two views. (The `Non-sealed Present` variant was also on the
+   table; not taken.)
+3. **D7** — settled as recommended: in this change.
+4. **D6** — settled as amended by the owner: no picked header encoding; the `Framing` out-of-band descriptor
+   (family/header/idBytes/encode) derived from the carried codec; idHeader is required, never inferred; the
+   protobuf framing token stays `confluent` (the message-index preamble is part of the family).
+5. **`Reframe`** — settled as recommended: in this change.
+6. **Module name** — settled as recommended: `manipulation-frame`.
 
 ## Risks
 

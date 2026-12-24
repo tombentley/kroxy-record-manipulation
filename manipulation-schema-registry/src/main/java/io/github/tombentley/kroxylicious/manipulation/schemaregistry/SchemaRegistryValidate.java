@@ -21,7 +21,8 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompilerConfig;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonFramedShells;
+import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
@@ -31,6 +32,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanc
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
@@ -46,10 +48,14 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  * policy is {@code respond} or {@code fail}: non-conforming records are rejected (or the connection is dropped)
  * instead of written to the cluster.
  *
+ * <p>This step expects a deframed member: a {@code Deframe} step ahead of it in the same pipeline strips the
+ * framing and tags the payload with the schema identity; this step consumes that tag. A member that was not
+ * deframed fails permanently with a message naming the missing step.</p>
+ *
  * <p>The check never changes the record. On success the member is returned <em>reference-identical</em> — no
  * copy, re-encode or write; the step observes and passes. On failure the step completes exceptionally, which
  * the pipeline turns into a step failure attributed to this plugin, and the filter's {@code onError} policy then
- * applies. A payload problem (framing, conformance, an id the registry does not know, a schema the registry
+ * applies. A payload problem (a member that was not deframed, conformance, an id the registry does not know, a schema the registry
  * serves that cannot be parsed or compiled, a non-404 4xx from the registry, an unsupported schema type) fails
  * the member with a {@linkplain PermanentTransformException permanent} failure — produce-side {@code respond}
  * maps it to {@code INVALID_RECORD}. A registry transport failure (unreachable, timeout, 5xx) fails the member
@@ -62,17 +68,17 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  *
  * <p>What is checked, per member the enclosing {@code ApplyTo} targets:</p>
  * <ul>
- *   <li>the member carries the Confluent wire framing — one magic byte ({@code 0x00}), a big-endian
- *       32-bit schema id, then the serialized payload;</li>
+ *   <li>the member was deframed — it carries a schema identity ({@code Payload#schemaKey()});</li>
  *   <li>the schema id is registered in the configured registry;</li>
  *   <li>the payload conforms to that schema, per the flavor selected (see {@code treeType} below).
- *       For {@code AVRO} schemas the payload is decoded with the schema with an allocation-free pre-flight
- *       walk — no datum graph is materialized, so a payload's declared repetition counts drive no
- *       allocations; a payload may declare at most {@code avroMaxDecodedItems} array/map elements in total
- *       (default {@code 1000000}, {@code 0} disables the bound). For {@code JSON} schemas the payload is
- *       parsed with trailing tokens and duplicate keys rejected and validated against the schema (the
- *       dialect declared by the schema's {@code $schema} keyword is honoured, defaulting to draft
- *       2020-12; an unrecognised {@code $schema} fails the check).</li>
+ *       For {@code AVRO} the payload is re-decoded from its unframed bytes with the schema with an
+ *       allocation-free pre-flight walk — no datum graph is materialized, so a payload's declared repetition
+ *       counts drive no allocations; a payload may declare at most {@code avroMaxDecodedItems} array/map
+ *       elements in total (default {@code 1000000}, {@code 0} disables the bound). For {@code JSON} the carried
+ *       tree is validated against the compiled schema — the artifact's own strict parse is not re-run; the tree
+ *       parsed at the head of the pipeline is checked as it is, including after edits by earlier steps (the
+ *       dialect declared by the schema's {@code $schema} keyword is honoured, defaulting to draft 2020-12; an
+ *       unrecognised {@code $schema} fails the check).</li>
  * </ul>
  *
  * <p>Presence is the member's own case, not a configuration key:</p>
@@ -87,10 +93,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  * </ul>
  *
  * <p>Schemas are fetched once per id and cached by the shared {@code SchemaRegistryClient} service; the schema is
- * compiled at fetch time, never per record. Fetch and compilation never happen on the calling thread: the framing
- * is read and the payload copied synchronously, then the fetch is awaited via the returned stage — records
- * referencing one uncached id are coalesced onto a single fetch, so the assembly thread never blocks on the
- * registry. The schema cache is bounded — see the {@code SchemaRegistryClientFactory} configuration. Unknown ids
+ * compiled at fetch time, never per record. Fetch and compilation never happen on the calling thread; the fetch
+ * is awaited via the returned stage — records referencing one uncached id are coalesced onto a single fetch, so
+ * the assembly thread never blocks on the registry. The schema cache is bounded — see the {@code SchemaRegistryClientFactory} configuration. Unknown ids
  * and broken (unparseable) registry-served schemas are both cached for {@code negativeCacheTtl} — the latter as
  * poison entries, so a hot topic referencing an immutable-but-broken id does not re-fetch and re-compile per record.</p>
  *
@@ -411,13 +416,6 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
                 .collect(java.util.stream.Collectors.joining("; "));
     }
 
-    private static byte[] copyRemaining(ByteBuffer buffer) {
-        ByteBuffer dup = buffer.duplicate();
-        byte[] bytes = new byte[dup.remaining()];
-        dup.get(bytes);
-        return bytes;
-    }
-
     private static final class ValidateTransform implements PayloadTransform {
 
         private final SchemaRegistryClient client;
@@ -444,31 +442,59 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
                 return CompletableFuture.failedFuture(new SchemaConformanceException(
                         List.of(new ValidationProblem("empty", "/", "zero bytes is not a conformant payload"))));
             }
-            // Payload.Present: the bytes are valid only for the duration of this invocation and must not
-            // escape to another thread, so the payload is copied and the check runs on the client's
-            // fetch executor (or inline, when the schema is already cached)
-            final ConfluentFraming.Frame frame;
-            try {
-                frame = ConfluentFraming.require(member.bytes());
+            // Payload.Present: the member must arrive deframed — a deframing step ahead of this one has
+            // already stripped the framing and tagged the payload with the schema identity. Fail closed with
+            // a message naming the missing step otherwise.
+            Object schemaKey = member.schemaKey();
+            if (schemaKey == null) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "member carries no schema identity — a deframing step is not configured; "
+                                + "prepend Deframe (manipulation-frame) to the pipeline"));
             }
-            catch (PermanentTransformException e) {
-                // framing absence is a payload problem, not a registry problem — a permanent failure naming
-                // the framing expectation
-                return CompletableFuture.failedFuture(e);
+            if (!(schemaKey instanceof Long id)) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "the member carries a non-registry schema identity (" + schemaKey.getClass().getSimpleName()
+                                + "); this step validates registry content ids"));
             }
-            byte[] payload = copyRemaining(frame.payload());
-            return client.schemaForIdAsync(frame.schemaId())
-                    .thenApply(entry -> validate(member, entry, ByteBuffer.wrap(payload)));
+            long schemaId = id;
+            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "schema id " + schemaId + " does not fit a signed 32-bit content id; the registry client "
+                                + "resolves int ids"));
+            }
+            // the bytes are valid only for the duration of this invocation and must not escape to another
+            // thread, so the payload is copied and the check runs on the client's fetch executor (or inline,
+            // when the schema is already cached)
+            ByteBuffer unframed = member.unframedBytes();
+            return client.schemaForIdAsync((int) schemaId)
+                    .thenApply(entry -> validate(member, entry, unframed, context));
         }
 
-        private Result<Payload> validate(Payload member, SchemaEntry entry, ByteBuffer payload) {
+        private Result<Payload> validate(Payload member, SchemaEntry entry, ByteBuffer unframed,
+                                         PayloadContext context) {
             String rawType = entry.rawSchemaType();
             // the recorded per-flavor failure (or its absence) surfaces here, fail closed — never cached
             // as this member's outcome, and never typed as registry content when it is this member's non-conformance
             PayloadParser<?> parser = entry.compiledAs(PayloadParser.class, selectFlavor(rawType));
             final Result<?> result;
             try {
-                result = parser.parse(payload, parseOptions);
+                if (parser instanceof JsonSchemaParser jsonArtifact) {
+                    // validate the carried tree when the payload is one of ours (one parse per member);
+                    // fall back to a full parse for a payload that is not
+                    PayloadCodec<com.fasterxml.jackson.databind.JsonNode> shell = shell(member);
+                    if (shell != null) {
+                        com.fasterxml.jackson.databind.JsonNode tree = context.read(member, shell);
+                        result = jsonArtifact.validate(tree, parseOptions);
+                    }
+                    else {
+                        result = jsonArtifact.parse(unframed, parseOptions);
+                    }
+                }
+                else {
+                    // AVRO (and any third-party artifact): re-decode from the unframed bytes — for the payload
+                    // Deframe produces this is byte-identical to the member's payload bytes
+                    result = parser.parse(unframed, parseOptions);
+                }
             }
             catch (RuntimeException | StackOverflowError e) {
                 // an artifact that throws anyway is a bug or a broken plugin — a permanent failure with a
@@ -488,6 +514,25 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
             }
             // observe-only: the member is returned reference-identical — no copy, re-encode or write
             return Result.value(member);
+        }
+
+        /**
+         * Builds the shell whose tag matches the carried payload's, when the payload is one of ours — used to
+         * reach the carried tree without re-parsing. Null when the payload is not ours (an unframed payload with
+         * a foreign tag) or the framing is unsupported: the caller falls back to a full parse.
+         */
+        @edu.umd.cs.findbugs.annotations.Nullable
+        private PayloadCodec<com.fasterxml.jackson.databind.JsonNode> shell(Payload member) {
+            @edu.umd.cs.findbugs.annotations.Nullable
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
+            if (framing == null) {
+                return null;
+            }
+            Object schemaKey = member.schemaKey();
+            if (!(schemaKey instanceof Long id)) {
+                return null;
+            }
+            return JsonFramedShells.codecFor(framing, id);
         }
 
         private TreeType selectFlavor(String rawType) {

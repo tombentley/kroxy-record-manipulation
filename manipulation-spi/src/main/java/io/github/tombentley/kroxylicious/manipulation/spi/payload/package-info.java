@@ -74,6 +74,18 @@
  *       happens at most once, the first
  *       time {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#bytes()} is called. A stage
  *       that returns its argument payload, reference-identical, changes nothing.</li>
+ *   <li><b>Framing is stripped once, at the head; the identity rides the payload.</b> A pipeline that deframes a
+ *       member does so in a single step that knows the framing; every step behind the head sees an unframed
+ *       member. A deframed payload carries the identity its framing attested, available as
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#schemaKey()}, and — for an
+ *       out-of-band (header-carried) framing — a {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing}
+ *       descriptor via {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#framing()}; in-band
+ *       framing reports {@code null} there, because it re-emits through the payload's bytes. {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#unframedBytes()}
+ *       hands the bytes a format parser should see (the member minus its prefix, or the member itself for
+ *       out-of-band and unframed payloads); {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#framedBytes()}
+ *       hands the member as it appears on the wire. An unedited deframed payload serves its original buffer from
+ *       {@code bytes()}; an edited one re-encodes once through its carried codec. Steps behind the head never
+ *       look at the framing — they read the tree, or the unframed bytes, and let the boundary re-frame.</li>
  *   <li><b>Shading.</b> Codecs and SPI-visible modules must not be shaded, relocated or repackaged: the
  *       {@code CodecTag} identifies a codec by its {@code Class} object, and the class <em>is</em> the
  *       identity. A shaded duplicate is a different class — every tag check silently deopts to

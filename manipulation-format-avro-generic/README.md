@@ -13,9 +13,13 @@ payload-scope step's head, exposing the compiled `Schema` for the codec plan. Th
 allocation-free pre-flight walk bounded by an item budget and a nesting cap (on by default), then a
 materialising read bounded by the walk. The raw type (`AVRO`) and the tree token (`avro-generic`) are stable.
 
-Deliberately **not** in it: codecs (they belong to their own modules), framing (see
-`manipulation-framing-confluent`), registry access (the compiler is a fetch-time party; it never fetches
-anything), and validation for other formats.
+Also in it: the codecs. `AvroGenericCodec` (Avro binary, framing-free) and `AvroJsonCodec` (Avro JSON) —
+the inner encodings the framed shells wrap — and the shells themselves, one final class per
+(framing × encoding): `ConfluentAvroGenericCodec`, `HeaderAvroGenericCodec`, `ConfluentAvroJsonCodec`,
+`HeaderAvroJsonCodec` — tagged `(ShellClass, id)`, schema-scoped, never shaded or relocated — plus
+`AvroFramedShells`, the family × encoding → shell selector. Framing primitives live in
+`manipulation-framing-confluent`; registry access is the compiler's business and it fetches nothing;
+validation for other formats is not here.
 
 ## Public API
 
@@ -32,7 +36,11 @@ the contract — read the package documentation.
 | FR-SR-06-adjacent | An `AVRO` payload is decode-walked with an allocation-free decoder before anything materialises: it must decode to exhaustion (trailing garbage is a conformance failure), may not declare more array/map elements than the bound (default 1 000 000; `0` disables), and may not nest deeper than 1024 levels — a tiny payload declaring unbounded repetitions is rejected before any allocation exists. The materialising read is bounded by the walk. | `AvroSchemaParser`; `AvroSchemaParserTest#attackerDeclaredOverBudgetPayload…`, `#nestingPastMaxDepthIsRejectedTheSameWay` |
 | NFR-SEC-01 (collaborates) | Compilers perform no I/O and resolve nothing outside the supplied schema document — Avro's `Schema.Parser` makes no network or filesystem access; remote schema references (Confluent's `references` feature) fail compilation as content failures. | `AvroSchemaCompiler` javadoc |
 
-Collaborates on: FR-SR-05/06 (the enforcer consumes the artifact), NFR-DEP-01.
+Collaborates on: FR-SR-05/06 (the enforcer consumes the artifact), NFR-DEP-01. The codecs and shells are
+exercised by `AvroFramedShellsTest`; they land with the framing-pipeline work (ADR 0027) — the shells are
+one final class per (framing × encoding), tagged `(ShellClass, id)`, and carry the `Framing` descriptor the
+record-scope bridge consults at the write-back (out-of-band family: the id header is rewritten when the carried
+id changed, or left absent if a step removed it).
 
 ## Threat model
 

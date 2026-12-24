@@ -1,0 +1,52 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config: a framed pipeline with no deframer ahead of the framed step.
+# The plugin names, keys and schema are all valid, so the proxy STARTS fine. It then fails EVERY
+# framed record at record time with INVALID_RECORD — the failure message names the missing step
+# (Deframe) — and it negative-caches nothing, so every record pays the same price.
+#
+# This is the framed-config-without-Deframe case: record-time, not startup, by design (binding-time
+# cross-checks are a follow-up; see ADR 0027). Use with:
+#   demo/rig/up.sh --registry apicurio --config demo/proxy-misconfiguration/broken/missing-deframe.yaml
+# then produce a framed record with the flagship's `record send` command — it will be rejected with
+# InvalidRecordException naming the missing Deframe step.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: SchemaRegistryValidate
+                    config:
+                      service: registry    # <-- registry configured, but no Deframe ahead of this step

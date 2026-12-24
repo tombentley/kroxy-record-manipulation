@@ -32,6 +32,7 @@ This demo owns no requirements; it demonstrates the failure-detection contract:
 | — | A missing required key (`minMatches`) fails startup naming the entry | Part A3; `broken/missing-min-matches.yaml` |
 | — | Check compilation happens at startup, not mid-traffic | Part A4; `broken/cel-syntax-error.yaml` |
 | FR-ERR-03 | `onError: respond` short-circuits; temporary failures → retriable `UNKNOWN_SERVER_ERROR`, permanent → `INVALID_RECORD`; broker never sees rejected records | Part B; `demo/schema-registry-validate/proxy-config.yaml` |
+| — | A framed config without its deframer starts cleanly, then fails every framed record at record time with `INVALID_RECORD` naming the missing step | Part B4; `broken/missing-deframe.yaml` |
 
 ## Threat model
 
@@ -186,6 +187,27 @@ demo/rig/record send --bootstrap localhost:9199 --topic orders --key rec-5 --sch
 ```text
 ACCEPTED partition=0 offset=…
 ```
+
+**B4 — a framed config without its deframer.** The fifth case is not a startup failure — it is the one
+that *looks* healthy until traffic arrives. A framed pipeline whose `Deframe` step was forgotten starts
+cleanly (plugin names, keys and schemas all valid), and then fails **every** framed record at record
+time with `INVALID_RECORD` — the failure message names the missing step:
+
+```shell
+demo/rig/down.sh          # removes anything from Part B
+demo/rig/up.sh --registry apicurio --config demo/proxy-misconfiguration/broken/missing-deframe.yaml
+demo/rig/record encode-avro --schema demo/schema-registry-validate/schemas/order.avsc \
+  --value-json demo/schema-registry-validate/records/order-valid.json > /tmp/order.bin
+demo/rig/record send --bootstrap localhost:9199 --topic orders --key rec-deframe --schema-id "$AVRO_ID" --value-file /tmp/order.bin
+```
+
+```text
+REJECTED InvalidRecordException: … deframing step … Deframe …
+```
+
+The binding-time cross-check (refusing a framed config without `Deframe` at startup) is a deliberate
+follow-up; fail-closed at record time is the honest interim (ADR 0027). Fix forward by adding the
+`Deframe` step back — the flagship `proxy-config.yaml` is the worked example.
 
 ### Part C — fix forward
 

@@ -100,12 +100,8 @@ class SchemaRegistryValidateCompilerDefaultsTest {
         };
     }
 
-    private static Payload present(byte[] bytes) {
-        return Payload.ofBytes(java.nio.ByteBuffer.wrap(bytes));
-    }
-
-    private static byte[] bomb() {
-        return TestSupport.framed(61, TestSupport.avroNullItems(2_000_000L));
+    private static Payload bomb() {
+        return TestSupport.deframedAvroBomb(61, TestSupport.avroNullItems(2_000_000L));
     }
 
     private static SchemaRegistryValidate.Config configWith(List<SchemaRegistryClientFactory.CompilerDefault> stepDefaults) {
@@ -132,7 +128,7 @@ class SchemaRegistryValidateCompilerDefaultsTest {
     private static SchemaConformanceException stepBombFailure(PayloadTransform transform) {
         final Result<Payload> result;
         try {
-            result = transform.apply(present(bomb()), PayloadContext.simple()).toCompletableFuture().get();
+            result = transform.apply(bomb(), PayloadContext.simple()).toCompletableFuture().get();
         }
         catch (java.util.concurrent.ExecutionException e) {
             if (e.getCause() instanceof SchemaConformanceException conformance) {
@@ -149,7 +145,7 @@ class SchemaRegistryValidateCompilerDefaultsTest {
     }
 
     private Result<Payload> stepBombValue(PayloadTransform transform) throws Exception {
-        return transform.apply(present(bomb()), PayloadContext.simple()).toCompletableFuture().get();
+        return transform.apply(bomb(), PayloadContext.simple()).toCompletableFuture().get();
     }
 
     @Test

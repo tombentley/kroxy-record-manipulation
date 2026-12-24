@@ -110,10 +110,26 @@ public final class JsonSchemaParser implements PayloadParser<JsonNode> {
             // readTree reports empty or all-whitespace input as a MissingNode rather than throwing
             return parseFailure("payload is not valid JSON");
         }
+        return validate(tree, options);
+    }
+
+    /**
+     * Validates an already-parsed tree against the compiled schema — the same check {@link #parse(ByteBuffer, ParseOptions)}
+     * runs after parsing, exposed so a caller that carries the tree (e.g. a payload pipeline that parsed it once
+     * at its head) does not pay a second parse. The returned tree is the argument, untouched.
+     *
+     * @param tree the parsed tree (never null)
+     * @param options the parse options (never null; only {@code maxProblems} is consulted)
+     * @return the validation outcome; never {@code Result.Clear}
+     */
+    public Result<JsonNode> validate(JsonNode tree, ParseOptions options) {
+        Objects.requireNonNull(tree, "tree must not be null");
+        Objects.requireNonNull(options, "options must not be null");
+        final JsonNode treeChecked = tree;
 
         final List<Error> errors;
         try {
-            errors = schema.validate(tree, ctx -> ctx.setFailFast(options.maxProblems() == 1));
+            errors = schema.validate(treeChecked, ctx -> ctx.setFailFast(options.maxProblems() == 1));
         }
         catch (RuntimeException | StackOverflowError e) {
             // the schema could not be applied (e.g. a remote $ref the loader refuses). Fail closed, as data —
@@ -122,7 +138,7 @@ public final class JsonSchemaParser implements PayloadParser<JsonNode> {
         }
 
         if (errors.isEmpty()) {
-            return Result.value(tree);
+            return Result.value(treeChecked);
         }
         List<ValidationProblem> problems = errors.stream()
                 .map(JsonSchemaParser::toProblem)

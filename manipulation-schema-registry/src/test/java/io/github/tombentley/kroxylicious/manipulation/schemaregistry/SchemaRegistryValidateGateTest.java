@@ -30,10 +30,10 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 /**
- * The composition the presence model exists for: {@code Chain[FailOnNull, SchemaRegistryValidate, …]} in an
- * {@code ApplyTo} step. The gate fails a null member permanently, naming itself, before the validator (or its
- * registry) ever sees the member — the framing check never runs. Runs through the real {@code ApplyTo} bridge,
- * the real {@code Chain} and the real gate and validator, wired the ways the proxy wires them.
+ * The composition the presence model exists for: {@code Chain[FailOnNull, Deframe, SchemaRegistryValidate, …]}
+ * in an {@code ApplyTo} step. The gate fails a null member permanently, naming itself, before the deframer (or
+ * its registry) ever sees the member. Runs through the real {@code ApplyTo} bridge, the real {@code Chain} and
+ * the real gate and validator, wired the ways the proxy wires them.
  */
 class SchemaRegistryValidateGateTest {
 
@@ -63,6 +63,7 @@ class SchemaRegistryValidateGateTest {
                     return switch (implementationName) {
                         case "Chain" -> (P) new Chain();
                         case "FailOnNull" -> (P) new FailOnNull();
+                        case "Deframe" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.Deframe();
                         case "SchemaRegistryValidate" -> (P) new SchemaRegistryValidate();
                         default -> throw new PluginConfigurationException("no plugin named '" + implementationName + "'");
                     };
@@ -79,11 +80,14 @@ class SchemaRegistryValidateGateTest {
             }
         };
         Chain.Step gate = new Chain.Step("FailOnNull", null);
+        Chain.Step deframer = new Chain.Step("Deframe",
+                new io.github.tombentley.kroxylicious.manipulation.frame.Deframe.Config(
+                        "registry", "confluent", null, null, null, null));
         Chain.Step validator = new Chain.Step("SchemaRegistryValidate",
                 new SchemaRegistryValidate.Config("registry", null, null, null));
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
-                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, validator))));
+                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, deframer, validator))));
         return new ApplyTo().configure(config, context);
     }
 
@@ -120,16 +124,16 @@ class SchemaRegistryValidateGateTest {
     @Test
     void anEmptyMemberIsNotTheGatesDefaultMatchButTheValidatorStillFailsIt() throws Exception {
         RecordTransform transform = configureValueValidationWithGate();
-        // a zero-byte value transits the gate (default match: null only) and fails the validator as non-conformant
+        // a zero-byte value transits the gate (default match: null only) and fails the deframer as non-conformant
         try {
             transform.transform(input(null, new byte[0])).toCompletableFuture().get();
             Assertions.fail("expected the validator to fail the zero-byte member");
         }
         catch (Exception e) {
             Throwable cause = unwrap(e);
-            Assertions.assertThat(cause.getMessage()).contains("SchemaRegistryValidate");
+            Assertions.assertThat(cause.getMessage()).contains("Deframe");
             Assertions.assertThat(registry.requestCount())
-                    .as("the framing check never ran — zero bytes cannot carry a framing")
+                    .as("the deframer fails zero bytes before any registry call")
                     .isZero();
         }
     }

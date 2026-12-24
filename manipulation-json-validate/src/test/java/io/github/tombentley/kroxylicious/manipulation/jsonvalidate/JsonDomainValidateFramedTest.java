@@ -121,13 +121,23 @@ class JsonDomainValidateFramedTest {
                 new JsonDomainValidate.Config("registry", treeType, null, null, List.of(entries)), context);
     }
 
-    private static Payload framedMember(int schemaId, String json) {
+    /** Builds a payload in the shape Deframe's head produces: tree-backed, tagged (ShellCodec, id). */
+    private static Payload deframedMember(int schemaId, String json) {
         byte[] payload = json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] framed = new byte[5 + payload.length];
         framed[0] = 0x00;
         ByteBuffer.wrap(framed).putInt(1, schemaId);
         System.arraycopy(payload, 0, framed, 5, payload.length);
-        return Payload.ofBytes(ByteBuffer.wrap(framed));
+        final JsonNode tree;
+        try {
+            tree = MAPPER.readTree(json);
+        }
+        catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        return PayloadContext.simple().writeFramed(
+                new io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ConfluentJsonCodec(schemaId),
+                tree, ByteBuffer.wrap(framed));
     }
 
     private static Result<Payload> outcome(PayloadTransform transform, Payload member) throws Exception {
@@ -158,7 +168,7 @@ class JsonDomainValidateFramedTest {
         registry.register(1, ORDER_SCHEMA);
         PayloadTransform transform = framed(
                 entry("$.address.postcode", 1L, check("string", "value.matches('^SW')", "postcode must be SW")));
-        Payload member = framedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}");
+        Payload member = deframedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}");
 
         Result<Payload> result = outcome(transform, member);
 
@@ -172,7 +182,7 @@ class JsonDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.address.postcode", 1L, check("string", "value.matches('^SW')", "postcode must be SW")));
 
-        Throwable t = failure(transform, framedMember(1, "{\"address\": {\"postcode\": \"E1 6AN\"}}"));
+        Throwable t = failure(transform, deframedMember(1, "{\"address\": {\"postcode\": \"E1 6AN\"}}"));
 
         Assertions.assertThat(t).isInstanceOf(ValidationException.class);
         Assertions.assertThat(t).isNotInstanceOf(SchemaConformanceException.class);
@@ -201,7 +211,7 @@ class JsonDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.x", 0L, check("string", "true", "m")));
 
-        Throwable t = failure(transform, framedMember(404, "{\"x\": \"y\"}"));
+        Throwable t = failure(transform, deframedMember(404, "{\"x\": \"y\"}"));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
     }
@@ -212,7 +222,7 @@ class JsonDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.x", 0L, check("string", "true", "m")));
 
-        Throwable t = failure(transform, framedMember(5, "{\"x\": \"y\"}"));
+        Throwable t = failure(transform, deframedMember(5, "{\"x\": \"y\"}"));
 
         Assertions.assertThat(t).isInstanceOf(TemporaryTransformException.class);
     }
@@ -223,20 +233,9 @@ class JsonDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.x", 0L, check("string", "true", "m")));
 
-        Throwable t = failure(transform, framedMember(6, "{\"x\": \"y\"}"));
+        Throwable t = failure(transform, deframedMember(6, "{\"x\": \"y\"}"));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
-    }
-
-    @Test
-    void malformedJsonPayloadInFramedModeFailsAsConformance() {
-        registry.register(1, ORDER_SCHEMA);
-        PayloadTransform transform = framed(
-                entry("$.x", 0L, check("string", "true", "m")));
-
-        Throwable t = failure(transform, framedMember(1, "{ not json"));
-
-        Assertions.assertThat(t).isInstanceOf(SchemaConformanceException.class);
     }
 
     @Test
@@ -256,7 +255,7 @@ class JsonDomainValidateFramedTest {
         PayloadTransform transform = framed(
                 entry("$.x", 0L, check("string", "true", "m")));
 
-        Throwable t = failure(transform, framedMember(7, "{\"x\": \"y\"}"));
+        Throwable t = failure(transform, deframedMember(7, "{\"x\": \"y\"}"));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
     }
@@ -267,7 +266,7 @@ class JsonDomainValidateFramedTest {
         PayloadTransform transform = framed("jackson2",
                 entry("$.address.postcode", 0L, check("string", "true", "m")));
 
-        Result<Payload> result = outcome(transform, framedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
+        Result<Payload> result = outcome(transform, deframedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
         Assertions.assertThat(result).isInstanceOf(Result.Value.class);
     }
 
@@ -290,7 +289,7 @@ class JsonDomainValidateFramedTest {
                 entry("$.address.postcode", 1L, check("string", "true", "m")));
 
         Result<Payload> result = outcome(transform,
-                framedMember(1, "{\"address\": {\"postcode\": 123}}"));
+                deframedMember(1, "{\"address\": {\"postcode\": 123}}"));
 
         Assertions.assertThat(result).isInstanceOf(Result.Value.class);
     }
@@ -303,7 +302,7 @@ class JsonDomainValidateFramedTest {
 
         List<String> logs = capturedWarnings(() -> {
             try {
-                outcome(transform, framedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
+                outcome(transform, deframedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
             }
             catch (Exception e) {
                 throw new RuntimeException(e);
@@ -317,7 +316,7 @@ class JsonDomainValidateFramedTest {
         Assertions.assertThat(logs).anyMatch(line -> line.contains("STRING"));
 
         // and the artifact is not poisoned: the record passes (the string node skips the int filter)
-        Result<Payload> result = outcome(transform, framedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
+        Result<Payload> result = outcome(transform, deframedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
         Assertions.assertThat(result).isInstanceOf(Result.Value.class);
     }
 
@@ -329,7 +328,7 @@ class JsonDomainValidateFramedTest {
 
         List<String> logs = capturedWarnings(() -> {
             try {
-                outcome(transform, framedMember(2, "{\"whatever\": \"a string value\"}"));
+                outcome(transform, deframedMember(2, "{\"whatever\": \"a string value\"}"));
             }
             catch (Exception e) {
                 throw new RuntimeException(e);
@@ -347,7 +346,7 @@ class JsonDomainValidateFramedTest {
 
         List<String> logs = capturedWarnings(() -> {
             try {
-                outcome(transform, framedMember(3, "{\"n\": 42}"));
+                outcome(transform, deframedMember(3, "{\"n\": 42}"));
             }
             catch (Exception e) {
                 throw new RuntimeException(e);
@@ -365,7 +364,7 @@ class JsonDomainValidateFramedTest {
 
         List<String> logs = capturedWarnings(() -> {
             try {
-                outcome(transform, framedMember(4, "{\"n\": 4.5}"));
+                outcome(transform, deframedMember(4, "{\"n\": 4.5}"));
             }
             catch (Exception e) {
                 throw new RuntimeException(e);
@@ -385,7 +384,7 @@ class JsonDomainValidateFramedTest {
 
         List<String> logs = capturedWarnings(() -> {
             try {
-                outcome(transform, framedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
+                outcome(transform, deframedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
             }
             catch (Exception e) {
                 throw new RuntimeException(e);
@@ -416,7 +415,7 @@ class JsonDomainValidateFramedTest {
                         check("string", "false", "string-specific"),
                         check("any", "false", "catch-all")));
 
-        Throwable t = failure(transform, framedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
+        Throwable t = failure(transform, deframedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
 
         Assertions.assertThat(((ValidationException) t).problems().get(0).message())
                 .isEqualTo("string-specific");

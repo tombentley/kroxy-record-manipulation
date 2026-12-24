@@ -1,8 +1,9 @@
 # demo/avro-domain-validate
 
 Guided, interactive walkthrough: the payload-scope `AvroDomainValidate` step checking business rules on
-Confluent-framed Avro order records in flight — after a `SchemaRegistryValidate` step has run ahead of it in the
-same `Chain` — and rejecting the ones that break the rules with `INVALID_RECORD`.
+Deframed Avro order records in flight — after `Deframe` strips the framing and a `SchemaRegistryValidate`
+step has checked conformance in the same `Chain` — and rejecting the ones that break the rules with
+`INVALID_RECORD`.
 
 Run everything below from the repository root. You need: podman, curl, jq, JDK 21+, Maven — and
 `mvn install -DskipTests` once in the repository root. The default schema registry is Apicurio; every

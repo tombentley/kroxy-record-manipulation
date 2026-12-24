@@ -6,6 +6,7 @@
 
 package io.github.tombentley.kroxylicious.manipulation.spi.payload;
 
+import java.nio.ByteBuffer;
 import java.util.Objects;
 
 /**
@@ -29,5 +30,11 @@ final class SimplePayloadContext implements PayloadContext {
     @Override
     public <T> Payload write(PayloadCodec<T> codec, T tree) {
         return Payload.Present.tree(codec, tree);
+    }
+
+    @Override
+    public <T> Payload writeFramed(PayloadCodec<T> codec, T tree, ByteBuffer originalMember) {
+        Objects.requireNonNull(originalMember, "originalMember must not be null");
+        return Payload.Present.tree(codec, tree, originalMember);
     }
 }

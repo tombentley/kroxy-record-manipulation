@@ -23,10 +23,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroFramedShells;
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompilerConfig;
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaParser;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.path.avro.AvroPathBinding;
 import io.github.tombentley.kroxylicious.manipulation.path.avro.AvroSchemaEnumeration;
@@ -41,6 +41,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanc
 import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
@@ -60,8 +61,9 @@ import io.github.tombentley.kroxylicious.manipulation.validation.check.ZeroCandi
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * Enforces configured business-domain rules on Confluent-framed Avro record members, as a payload-scope step:
- * nest it in an {@code ApplyTo} step targeting {@code recordKey} and/or {@code recordValue}. A rule is a
+ * Enforces configured business-domain rules on deframed Avro record members, as a payload-scope step:
+ * nest it in an {@code ApplyTo} step targeting {@code recordKey} and/or {@code recordValue}, behind a
+ * {@code Deframe} step in the same pipeline. A rule is a
  * {@code path} plus one or more sub-checks — boolean predicates written in CEL over the value at each position
  * the path selects — and, optionally, an explicit match cardinality per entry ({@code minMatches}/
  * {@code maxMatches}). The typical use is into a cluster where a member that breaks a business constraint must
@@ -70,9 +72,9 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * <p>The check never changes the record. On success the member is returned <em>reference-identical</em> — no
  * copy, re-encode or write; the step observes and passes. On failure the step completes exceptionally, which
  * the pipeline turns into a step failure attributed to this plugin, and the filter's {@code onError} policy then
- * applies — produce-side {@code respond} maps it to {@code INVALID_RECORD}. A payload problem (framing absence,
- * a schema id the registry does not know, a payload that does not conform to its schema) fails permanently as a
- * {@linkplain SchemaConformanceException}; a member that conformed to its schema but broke a configured rule
+ * applies — produce-side {@code respond} maps it to {@code INVALID_RECORD}. A payload problem (a member that
+ * was not deframed, a schema id the registry does not know, a payload that does not conform to its schema) fails
+ * permanently as a {@linkplain SchemaConformanceException}; a member that conformed to its schema but broke a configured rule
  * fails permanently as a {@linkplain ValidationException}. The two are distinguished by type — a business-rule
  * fault is never attributed as a schema/deserialization fault, and vice versa. The enclosing {@code ApplyTo}
  * step adds the member context to the message — this step does not know whether it checks the key or the
@@ -86,12 +88,12 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       first, with its own attribution;</li>
  *   <li>an <strong>empty</strong> member ({@code Payload.Empty} — the member exists but carries no bytes) is
  *       not Avro — zero bytes fails with a {@linkplain SchemaConformanceException};</li>
- *   <li>a <strong>present</strong> member ({@code Payload.Present}) is Confluent-framed Avro: one magic byte
- *       ({@code 0x00}), a big-endian 32-bit schema id, then the serialized datum. The frame is parsed with the
- *       strict artifact (pre-flight walk on, {@code avroMaxDecodedItems} honoured) and walked per entry —
- *       conformance itself is the previous step's job ({@code SchemaRegistryValidate}); a payload that does not
- *       conform to its schema fails here as a {@linkplain SchemaConformanceException} too, never gets past
- *       the checks.</li>
+ *   <li>a <strong>present</strong> member ({@code Payload.Present}) is a deframed Avro member: the datum the
+ *       head decoded is reached through the member's own codec tag — no re-parse — and walked per entry.
+ *       Conformance itself is the earlier steps' job ({@code Deframe}, then {@code SchemaRegistryValidate});
+ *       a payload that does not conform fails there, never gets past the checks. The artifact is still fetched
+ *       here — a schema the registry cannot compile fails the member permanently, uncached-flavor semantics
+ *       unchanged.</li>
  * </ul>
  *
  * <p><strong>Position typing is strict and exhaustive.</strong> The schema in play decides what a position can
@@ -120,7 +122,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *     via:
  *       plugin: AvroDomainValidate
  *       config:
- *         service: registry          # required; name of the SchemaRegistryClientFactory service to check against
+ *         service: registry          # required; name of the SchemaRegistryClientFactory service to resolve the carried id against
  *         treeType: avro-generic     # optional; the flavor to use (default: the single loaded AVRO compiler)
  *         avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare
  *         validations:
@@ -175,7 +177,9 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
 
     /**
      * Configuration for the plugin.
-     * @param service the name of the {@code SchemaRegistryClientFactory} named service to check against (required)
+     * @param service the name of the {@code SchemaRegistryClientFactory} named service to resolve the carried
+     *        schema id against (required); the member must arrive deframed — a {@code Deframe} step ahead of this
+     *        one stripped the framing and tagged the payload
      * @param treeType optional tree-type token pinning the AVRO flavor to check against (matched
      *        case-insensitively, e.g. {@code avro-generic}); absent: the single loaded AVRO compiler
      * @param avroMaxDecodedItems optional bound on the total number of array/map elements an AVRO payload may
@@ -487,13 +491,6 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
                 .collect(java.util.stream.Collectors.joining(", "));
     }
 
-    private static byte[] copyRemaining(java.nio.ByteBuffer buffer) {
-        java.nio.ByteBuffer dup = buffer.duplicate();
-        byte[] bytes = new byte[dup.remaining()];
-        dup.get(bytes);
-        return bytes;
-    }
-
     private static String bounded(String text, int limit) {
         return text.length() <= limit ? text : text.substring(0, limit) + "…";
     }
@@ -532,22 +529,29 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
                 return CompletableFuture.failedFuture(new SchemaConformanceException(List.of(
                         new ValidationProblem("parse", "/", "zero bytes is not an AVRO payload"))));
             }
-            // framing require → schemaForIdAsync → strict parse → domain checks only.
-            // The payload bytes are copied synchronously — valid only for the duration of this call.
-            final ConfluentFraming.Frame frame;
-            try {
-                frame = ConfluentFraming.require(member.bytes());
+            // the member must arrive deframed — a Deframe step ahead of this one stripped the framing and
+            // tagged the payload with the schema identity; fail closed naming the missing step otherwise
+            Object schemaKey = member.schemaKey();
+            if (schemaKey == null) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "member carries no schema identity — a deframing step is not configured; "
+                                + "prepend Deframe (manipulation-frame) to the pipeline"));
             }
-            catch (PermanentTransformException e) {
-                // framing absence is a payload problem, not a registry problem
-                return CompletableFuture.failedFuture(e);
+            if (!(schemaKey instanceof Long id)) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "the member carries a non-registry schema identity (" + schemaKey.getClass().getSimpleName()
+                                + "); this plugin validates registry content ids"));
             }
-            byte[] payload = copyRemaining(frame.payload());
-            return client.schemaForIdAsync(frame.schemaId())
-                    .thenApply(entry -> checkFramed(member, entry, java.nio.ByteBuffer.wrap(payload)));
+            long schemaId = id;
+            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "schema id " + schemaId + " does not fit a signed 32-bit content id; the registry client "
+                                + "resolves int ids"));
+            }
+            return client.schemaForIdAsync((int) schemaId).thenApply(entry -> checkFramed(member, entry, context));
         }
 
-        private Result<Payload> checkFramed(Payload member, SchemaEntry entry, java.nio.ByteBuffer payload) {
+        private Result<Payload> checkFramed(Payload member, SchemaEntry entry, PayloadContext context) {
             String rawType = entry.rawSchemaType();
             if (!RAW_AVRO.equalsIgnoreCase(rawType.trim())) {
                 throw new PermanentTransformException("schema id " + entry.schemaId().describe()
@@ -559,25 +563,54 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
             // this member's outcome
             AvroSchemaParser artifact = entry.compiledAs(AvroSchemaParser.class, flavor);
             String schemaId = entry.schemaId().describe();
-            final Result<Object> parsed;
-            try {
-                parsed = artifact.parse(payload, parseOptions);
+            // the datum: the tree the member carries, reached through a codec whose tag matches — one parse
+            // per member across the whole pipeline. A payload that is not ours falls back to the artifact parse.
+            final Object datum;
+            PayloadCodec<Object> shell = shell(member, artifact.schema());
+            if (shell != null) {
+                datum = context.read(member, shell);
             }
-            catch (RuntimeException | StackOverflowError e) {
-                // an artifact that throws anyway is a bug or a broken plugin — a permanent failure with a
-                // static message (no payload content)
-                throw new PermanentTransformException("payload failed to decode (schema compiler's parser threw)", e);
-            }
-            if (parsed instanceof Result.Problems<?> problems) {
-                // non-conformance is data, never cached — fail closed, naming the static parse problem
-                throw new SchemaConformanceException(problems.problems());
-            }
-            if (!(parsed instanceof Result.Value<?> value)) {
-                // a parser violating its contract (Result.Clear, or null) — a permanent failure, static message
-                throw new PermanentTransformException("the AVRO artifact returned a result a parser never produces");
+            else {
+                final Result<Object> parsed;
+                try {
+                    parsed = artifact.parse(member.unframedBytes(), parseOptions);
+                }
+                catch (RuntimeException | StackOverflowError e) {
+                    // an artifact that throws anyway is a bug or a broken plugin — a permanent failure with a
+                    // static message (no payload content)
+                    throw new PermanentTransformException("payload failed to decode (schema compiler's parser threw)", e);
+                }
+                if (parsed instanceof Result.Problems<?> problems) {
+                    // non-conformance is data, never cached — fail closed, naming the static parse problem
+                    throw new SchemaConformanceException(problems.problems());
+                }
+                if (!(parsed instanceof Result.Value<?> value)) {
+                    // a parser violating its contract (Result.Clear, or null) — a permanent failure, static message
+                    throw new PermanentTransformException("the AVRO artifact returned a result a parser never produces");
+                }
+                datum = value.root();
             }
             List<CompiledValidation> checks = checksFor(entry, artifact, flavor, schemaId);
-            return checkMember(member, artifact.schema(), checks, value.root());
+            return checkMember(member, artifact.schema(), checks, datum);
+        }
+
+        /**
+         * Builds the shell whose tag matches the carried payload's, when the payload is one of ours — used to
+         * reach the carried datum without re-parsing. Null when the payload is not ours (an unframed payload
+         * with a foreign tag, or an unsupported framing): the caller falls back to the artifact parse.
+         */
+        @Nullable
+        private PayloadCodec<Object> shell(Payload member, org.apache.avro.Schema schema) {
+            @Nullable
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
+            if (framing == null) {
+                return null;
+            }
+            Object schemaKey = member.schemaKey();
+            if (!(schemaKey instanceof Long id)) {
+                return null;
+            }
+            return AvroFramedShells.codecFor(framing, id, schema, framing.encoding());
         }
 
         private Result<Payload> checkMember(Payload member, org.apache.avro.Schema schema,

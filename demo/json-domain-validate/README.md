@@ -75,10 +75,12 @@ unframed bytes as a framing failure — the converse surprise.
 - **Payload scope, not record scope.** Validation is a payload-scope stage inside `ApplyTo`; presence is the
   member's own case — a tombstone transits reference-identical, reached by composition, not by a special case.
 - **Two parse modes, one discriminator: `service:`.** Absent — unframed strict JSON (`proxy-config.yaml`), the
-  self-contained path. Present — Confluent-framed JSON (`proxy-config.framed.yaml`), parsed with the strict
-  codec after frame unwrap; the registry is consulted for schema *resolution* only. Conformance is
-  `SchemaRegistryValidate`'s job (composed ahead in the same `Chain`), never this plugin's — the plugin
-  uses the resolved schema solely for a best-effort pinned-type warning.
+  self-contained path. Present — framed JSON (`proxy-config.framed.yaml`): the pipeline composes
+  `Chain[Deframe → SchemaRegistryValidate → JsonDomainValidate]` — the head strips the framing once and the
+  schema identity rides the payload from there; `JsonDomainValidate` itself never sees the frame. The registry
+  is consulted for schema *resolution* only. Conformance is `SchemaRegistryValidate`'s job, never this plugin's
+  — the plugin uses the resolved schema solely for a best-effort pinned-type warning. A framed member without
+  the `Deframe` ahead fails permanently naming the missing step.
 - **Framed JSON is not framed Avro.** There is no schema position typing, so checks still compile at plugin
   initialization against an untyped environment — startup catches binding mistakes in both modes. There is no
   artifact-build exhaustiveness and no zero-candidate poisoning (contrast `demo/avro-domain-validate`);

@@ -132,10 +132,14 @@ class AvroDomainValidateIT extends BaseIT {
         Map<String, Object> config = Map.of(
                 "recordMember", "recordValue",
                 "via", Map.of(
-                        "plugin", "AvroDomainValidate",
-                        "config", Map.of(
-                                "service", "registry",
-                                "validations", validations)));
+                        "plugin", "Chain",
+                        "config", Map.of("steps", List.of(
+                                Map.of("plugin", "Deframe",
+                                        "config", Map.of("service", "registry", "framing", "confluent")),
+                                Map.of("plugin", "AvroDomainValidate",
+                                        "config", Map.of(
+                                                "service", "registry",
+                                                "validations", validations))))));
         return manipulationFilter(Map.of(
                 "onError", Map.of("policy", "respond"),
                 "services", List.of(Map.of(

@@ -62,7 +62,11 @@ filterDefinitions:
                     plugin: Chain
                     config:
                       steps:
-                        - plugin: SchemaRegistryValidate   # 1. the payload conforms to its schema
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
                           config:
                             service: registry
                         - plugin: AvroDomainValidate       # 2. the values satisfy the business rules

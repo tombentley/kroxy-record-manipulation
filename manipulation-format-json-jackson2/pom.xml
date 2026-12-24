@@ -32,6 +32,11 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-schema-model</artifactId>
         </dependency>
+        <!-- The framing family module: the wire primitives the framed shells compose (dependency direction is format → framing, never the reverse) -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-framing-confluent</artifactId>
+        </dependency>
         <!-- networknt compiles and evaluates JSON Schemas; not on the proxy classpath, co-install this jar -->
         <dependency>
             <groupId>com.networknt</groupId>

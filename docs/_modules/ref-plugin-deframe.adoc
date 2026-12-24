@@ -1,0 +1,112 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#deframe]
+= Deframe
+
+[role="_abstract"]
+The built-in payload-scope `Deframe` step strips the framing from a record member, once, at the head of the
+pipeline. Everything behind it is framing-free: the schema identity rides the payload, and the payload's carried
+codec re-frames at the boundary. It is nested in an `ApplyTo` step targeting the record's key and/or value —
+one `ApplyTo` per member.
+
+Typical use is an `INTO_CLUSTER` manipulation with `onError: { policy: respond }` (or `fail`): a record that
+fails framing or conformance never lands. A framed step without a `Deframe` ahead of it fails every member
+permanently, naming the missing step — fail closed, loudly, until the pipeline is fixed.
+
+[source,yaml]
+----
+services:
+  - name: registry
+    type: SchemaRegistryClientFactory
+    config:
+      url: https://kafka-schema-registry.example.com   # required, http or https; a base path is preserved (e.g. Apicurio's /apis/ccompat/v7)
+manipulations:
+  - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+    then:
+      steps:
+        - plugin: ApplyTo
+          config:
+            recordMember: recordValue   # one ApplyTo per member — add a second for recordKey
+            via:
+              plugin: Chain
+              config:
+                steps:
+                  - plugin: Deframe            # 1. framing stripped once, at the head
+                    config:
+                      service: registry         # required; name of the named service above
+                      framing: confluent       # required; confluent | header
+                      # idHeader: __value_schema_id   # required for framing: header; rejected for framing: confluent
+                      # idBytes: 4                     # optional; 4 (default) | 8 (Apicurio-native-style); header only
+                      # treeType: avro-generic          # optional; pin the flavor (see below)
+                      # avroMaxDecodedItems: 1000000    # optional; bound on declared array/map elements (0 disables)
+                  - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                    config:
+                      service: registry
+----
+
+== The two framing families
+
+* `framing: confluent` — the magic-byte envelope: one `0x00` byte, a big-endian 32-bit schema id, then the
+  serialized payload. Apicurio's Confluent-compatibility API serves this same shape (a configuration matter);
+
+* `framing: header` — the schema identity travels in a record **header**, not in the member's bytes. The header
+  value is a signed big-endian integer: 4 bytes (`idBytes: 4`, the default, Confluent-style) or 8 bytes
+  (`idBytes: 8`, Apicurio-native-style). The member's bytes are exactly the payload; the header itself is left on
+  the wire untouched by this step. The enclosing `ApplyTo`'s member tells the header apart: a `recordKey`
+  deframe takes `idHeader: __key_schema_id`; a `recordValue` one takes `idHeader: __value_schema_id`. Deframe
+  does not guess which member it serves. The first occurrence of the header wins; duplicates are rewritten
+  uniformly with the carried id at the boundary, so the wire never carries a contradictory pair.
+
+Confluent Platform 8.1.1+ writes a 16-byte *schema GUID* in `__*_schema_id` headers instead of a numeric id —
+a different framing family with a different registry API; it is deliberately not served here. AWS Glue framing is
+likewise out of scope (`framing: glue` fails startup naming the framing and the future module).
+
+== What it does, per member
+
+* An absent member (a tombstone, a keyless record) is returned reference-identical — no inspection, no fetch.
+* An empty member is not conformant for any schema — zero bytes fails permanently.
+* A present member: the frame is read; the id is resolved against the named registry (fetch-coalesced, compile at
+  fetch, poison-cached — an unknown id is cached and fails permanently for `negativeCacheTtl`, a broken schema
+  is cached as a poisoned flavor and fails permanently forever); the payload is decoded once through a bounded
+  registry-compiled artifact — for `AVRO` the pre-flight walk is on and cannot be disabled here — and the member
+  continues as a tree-backed payload tagged with the schema identity.
+* A member that was not produced through this head (for example a hand-built payload) fails every framed step
+  behind it permanently, naming the missing step.
+
+== Framing and failure semantics
+
+* Framing absent or malformed ⇒ permanent (`INVALID_RECORD`), the member is at fault.
+* An id the registry does not know ⇒ permanent, negative-cached (404) or poison-cached (whole-fetch content
+  failures) — a hot broken id costs one fetch per `negativeCacheTtl`.
+* A registry transport failure (unreachable, timeout, 5xx) ⇒ temporary (retriable `UNKNOWN_SERVER_ERROR`).
+* A payload that does not conform to its schema ⇒ permanent.
+* Ids carried in a header are signed big-endian integers; they are sign-extended to a long. An id that does not
+  fit a signed 32-bit content id cannot be resolved by the registry client — it fails permanently, naming the
+  header.
+
+== The framing pipeline behind the head
+
+Deframe produces a member whose schema identity rides the payload; steps behind the head never look at the
+framing. The zero-marshalling rule applies: every step behind the head that decodes uses the codec built for the
+carried identity, so the payload parses exactly once per member across the whole chain. At the boundary, the
+carried codec re-frames: an unedited member's bytes go back on the wire verbatim — for `framing: header` the id
+header stays untouched; for `framing: confluent` the magic byte and id are re-emitted around the (possibly
+re-encoded) payload. `SchemaRegistryValidate` and the domain validators consume deframed members.
+
+== Deframe in a Chain
+
+Deframe composes like any other payload-scope step: order is the composition mechanism. The canonical pipeline is
+`Deframe → SchemaRegistryValidate → …` inside an `ApplyTo`'s `via:`. A masking-only pipeline is equally valid
+(`Deframe → AvroMask`) — conformance is not forced on a pipeline that does not want it, but the bytes are still
+bounded at the head (the pre-flight walk is always on).
+
+.Additional resources
+* <<schema-registry-validate>> — the validation step that consumes deframed members
+* link:spi-compatibility.adoc[SPI compatibility policy] — the `Payload#schemaKey()` / `framing()` surface
+* <<named-services>> — the registry named service every framed pipeline references

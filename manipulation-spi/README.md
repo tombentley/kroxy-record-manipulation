@@ -25,7 +25,7 @@ categorisation, validity windows, the zero-marshalling rule).
 | Package | Contents |
 |---|---|
 | `...spi.record` | `RecordTransformService` → `RecordTransform`; `StepInput`, `StepOutcome` (sealed: `StepEdit`), `StepFailure` (the fold-manufactured failure report, not an outcome), `RecordInitializationContext` |
-| `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload`, `PayloadContext`, `PayloadCodec`, `CodecTag`, `PayloadInitializationContext`; `PayloadParser`, `ValidationProblem`, `ParseOptions` (the parse-and-check vocabulary) |
+| `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload` (`schemaKey()`, `framing()`, `framedBytes()`, `unframedBytes()`), `PayloadContext` (`writeFramed`), `PayloadCodec`, `CodecTag`, `PayloadInitializationContext`; `PayloadParser`, `ValidationProblem`, `ParseOptions` (the parse-and-check vocabulary); `Framing`, `FramedCodec` (the out-of-band framing descriptors a deframing step's codecs carry) |
 | `...spi.error` | `TransformException` (sealed) and its `PermanentTransformException` / `TemporaryTransformException` cases — the categorisation channel; `SchemaConformanceException` — the permanent, payload-fault outcome of the parse-and-check channel; `ValidationException` — its sibling for business-domain rule violations (payload conforms to its schema, violates a configured rule) |
 | `...spi.service` | `ServiceFactory` — the named-service contract; `ServiceInitializationContext` — what `create` receives (the runtime's plugin registry: `pluginInstance` / `pluginImplementationNames`) |
 
@@ -108,6 +108,13 @@ startup, never a record path.
   registry fault (`SchemaConformanceException` extends `PermanentTransformException`).
 - **`Payload` tree ownership.** `read` may return the carried tree (ownership passes to the caller, the payload
   is spent on `write`); reference-identical return = "no change". This is the zero-marshalling rule's teeth.
+- **Deframing is at the head; the identity rides the payload.** A deframed member is an unframed
+  payload whose `schemaKey()` carries the identity the framing attested, and — for out-of-band
+  (header-carried) framing — a `Framing` descriptor via `framing()`, derived from the framing-aware
+  codec that produced the tree (so it survives edits). `unframedBytes()` hands a format parser the
+  bytes it wants (the member minus its prefix; the member itself for header and unframed framing);
+  `framedBytes()` hands the wire form. An unedited deframed payload serves its original buffer verbatim.
+  Steps behind the head never look at the framing; the boundary re-emits it through the carried codec.
 - **Class-typed `CodecTag`.** `(Class<? extends PayloadCodec<?>>, @Nullable Object schemaKey)` — identity without
   a namespace convention; `schemaKey` is value-semantic and codec-chosen (registry id for framed codecs). A shaded
   duplicate codec is a *different* class — every tag check silently deopts to re-encode+parse (never corruption);

@@ -19,11 +19,11 @@
  *
  * <h2>Two parse modes, one config discriminator</h2>
  * <ul>
- *   <li>{@code service} configured — the member is Confluent-framed JSON: framing
- *       {@code require} &rarr; {@code schemaForIdAsync} &rarr; strict parse &rarr; domain checks only. The
- *       schema in play is used <em>only</em> for the best-effort pinned-type warning
- *       (see {@code PinnedTypes}); conformance is the previous step's job
- *       ({@code SchemaRegistryValidate}), never re-checked here.</li>
+ *   <li>{@code service} configured — the member is a deframed JSON member: {@code Deframe} (at the head) &rarr;
+ *       {@code schemaForIdAsync} &rarr; the carried tree (no parse in this step) &rarr; domain checks only.
+ *       A member that was not deframed fails permanently naming the missing step. The schema in play is used
+ *       <em>only</em> for the best-effort pinned-type warning (see {@code PinnedTypes}); conformance is the
+ *       previous steps' job ({@code Deframe}, then {@code SchemaRegistryValidate}), never re-checked here.</li>
  *   <li>{@code service} absent — the member is unframed strict JSON: no registry, no framing bytes are read
  *       or written, a framed member fails as malformed JSON (fail closed).</li>
  * </ul>

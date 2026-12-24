@@ -9,10 +9,11 @@ JSON record members in flight, as a payload-scope step.
 `recordValue`. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
 maxMatches?, checks: [{kind, check, message}]}` — over the positions the entry's path selects, and fails the
 member (permanently) if any sub-check does not hold. Two parse modes, discriminated by the presence of
-`service` and by nothing else: with `service` the member is Confluent-framed JSON (framing `require` →
-`schemaForIdAsync` → strict parse → domain checks only); without it the member is unframed strict JSON. It
-never edits a member — on success the member is returned reference-identical; on failure the member never
-forwards.
+`service` and by nothing else: with `service` the member is a deframed JSON member — a `Deframe` step ahead of
+this one stripped the framing and tagged the payload (the tree is the carried one — no re-parse); without
+`service` the member is unframed strict JSON. A member that was not deframed fails permanently with a message
+naming the missing step. It never edits a member — on success the member is returned reference-identical; on
+failure the member never forwards.
 
 ## Public API
 
@@ -55,7 +56,8 @@ to the tree.
 | Uncovered/unreachable checks under a pinning schema slip through silently | **Best-effort warning, never an error** (the JSON ruling — no exhaustiveness in JSON): when a framed schema pins a selected position to a CEL-mappable type set, the artifact logs a warning naming the entry; `minMatches: 1` remains the only hard presence guard |
 
 **Not a boundary:** the framed mode's registry is consulted for schema resolution only — a Proxy User who wants
-schema conformance enforced must run `SchemaRegistryValidate` (this plugin never re-checks conformance).
+schema conformance enforced must run `SchemaRegistryValidate` ahead of this step (this plugin never re-checks
+conformance).
 **Not a boundary:** JSON has no schema position typing — `kind:` is a runtime node-class filter (fail-open), and
 JSON has no artifact-build exhaustiveness, by design (see Architecture and decisions).
 
@@ -66,9 +68,10 @@ JSON has no artifact-build exhaustiveness, by design (see Architecture and decis
   `CheckValue` conversion matrix (Decision 4 of the JSON plan), the untyped `CompiledValidation` compilation at
   plugin-init time, multiplicity accounting, problem assembly and the framed-mode plumbing. It never
   re-implements the path grammar or the engine.
-- **Two parse modes, one discriminator: `service`.** Presence declares framing — and nothing else. Framed: the
-  member is Confluent-framed JSON; absent: unframed strict JSON (framed bytes fail as malformed JSON, fail
-  closed). There is no half-framed ambiguity.
+- **Two parse modes, one discriminator: `service`.** Presence declares the framed mode — and nothing else. In
+  the framed mode the member must arrive deframed (the tree is tag-reused from the head — zero parses in this
+  step); absent `service`, the member is unframed strict JSON (framed bytes fail as malformed JSON, fail closed).
+  A member that was not deframed fails permanently naming the missing step. There is no half-framed ambiguity.
 - **Untyped compilation at plugin-init, deliberately.** JSON has no schema position types, so checks compile
   once at configuration time against a `dyn` environment (`value: dyn`, `this: dyn`). There is no artifact-build
   exhaustiveness and no zero-candidate poisoning — `minMatches` is the presence guard. Everything the checker

@@ -112,6 +112,25 @@ public final class ConfluentFraming {
     }
 
     /**
+     * Encodes the framing prefix alone: magic byte, big-endian int32 id. This is the bytes a re-framer writes
+     * before a payload it is composing; it is also {@code write(schemaId, empty)} minus the payload.
+     *
+     * @param schemaId the registry schema id (a signed 32-bit int on the wire; written as-is)
+     * @return the five framing bytes (never null)
+     * @throws PermanentTransformException if {@code schemaId} does not fit in a signed 32-bit int
+     */
+    public static byte[] encodeId(long schemaId) {
+        if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
+            throw new PermanentTransformException(
+                    "schema id " + schemaId + " does not fit in 4 bytes; the Confluent framing carries a signed int32 id");
+        }
+        ByteBuffer out = ByteBuffer.allocate(HEADER_BYTES);
+        out.put(MAGIC);
+        out.putInt((int) schemaId);
+        return out.array();
+    }
+
+    /**
      * Frames a payload: magic byte, big-endian int32 id, then the payload bytes verbatim. The result is a new
      * heap buffer containing exactly {@code HEADER_BYTES + payload.remaining()} bytes — byte-for-byte what a
      * Confluent serializer would have written.

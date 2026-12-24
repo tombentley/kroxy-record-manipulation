@@ -20,11 +20,12 @@
  * the per-artifact compilation is cached.</p>
  *
  * <h2>The parse path</h2>
- * <p>framing {@code require} → {@code schemaForIdAsync} → strict {@code AvroSchemaParser} artifact (pre-flight
- * walk on, {@code avroMaxDecodedItems} honoured) → the generic datum tree → walk → convert
- * (see {@link io.github.tombentley.kroxylicious.manipulation.validation.check.CheckValue CheckValue}) →
- * evaluate. Conformance is the previous step's job; a payload that does not conform fails here as a
- * {@code SchemaConformanceException}, never gets past the checks.</p>
+ * <p>{@code Deframe} (at the head) → {@code schemaForIdAsync} → the carried tree, reached through the member's
+ * own codec tag (zero parses in this step) → walk → convert
+ * (see {@link io.github.tombentley.kroxylicious.manipulation.validation.check.CheckValue CheckValue}) → evaluate.
+ * Conformance is the previous steps' job; a payload that does not conform fails at {@code Deframe} or at
+ * {@code SchemaRegistryValidate}, never reaches the checks. A payload that is not ours (no tag match) falls back
+ * to the strict artifact parse.</p>
  *
  * <h2>Threat model</h2>
  * <p>Trusted: the Proxy User's configuration, the proxy runtime, and every plugin on the classpath. Untrusted:

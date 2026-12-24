@@ -43,7 +43,11 @@ filterDefinitions:
                     plugin: Chain
                     config:
                       steps:
-                        - plugin: FailOnNull          # tombstones fail here, before validation runs
-                        - plugin: SchemaRegistryValidate
+                        - plugin: FailOnNull          # tombstones fail here, before anything else runs
+                        - plugin: Deframe             # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
                           config:
                             service: registry

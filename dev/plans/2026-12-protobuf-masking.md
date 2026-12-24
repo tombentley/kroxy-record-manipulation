@@ -114,8 +114,9 @@ client/cache machinery (magic-byte read, `require`, id space, fetch coalescing, 
 caching per (id, flavor), executor isolation, `treeType` pin) is reused by the head unchanged; the compiled
 artifact is a `(DescriptorPool, Descriptor)` pair built from the registered `FileDescriptorSet` (topological
 build over referenced files, like Confluent's `DynamicSchema`; a hostile FDSet must fail bounded at compile
-time, on the executor — never on the record path). Raw type is `"PROTOBUF"` (head token `framing:
-confluent-protobuf` or a flavor pair — owner ruling in the framing-pipeline plan); the confinement of
+time, on the executor — never on the record path). Raw type is `"PROTOBUF"` — the head token stays `framing: confluent` (the message-index preamble is part of
+the Confluent family, not a separate framing; a separate `confluent-protobuf` token was rejected in the
+framing-pipeline plan's D6 settle, 2026-12-24, and recorded in ADR 0027); the confinement of
 `treeType` to one compiler per raw type holds as for Avro.
 
 ## Verified protobuf semantics the design leans on

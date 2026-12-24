@@ -60,6 +60,7 @@
         <module>manipulation-format-avro-generic</module>
         <module>manipulation-schema-model</module>
         <module>manipulation-framing-confluent</module>
+        <module>manipulation-frame</module>
         <module>manipulation-schema-registry</module>
         <module>manipulation-test-plugins</module>
         <module>manipulation-it</module>
@@ -295,6 +296,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-filter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>manipulation-frame</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

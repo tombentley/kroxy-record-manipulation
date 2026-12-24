@@ -45,7 +45,9 @@ Javadoc is the contract.
 | UC-7 | Composed JSON steps on one member via `ApplyTo`/`Chain`. | `ChainTest` (`manipulation-plugins`), `ApplyToBridgeFilterTest` (`manipulation-filter`) |
 | NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `spi.payload.package-info`; this module's javadoc |
 
-Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01.
+Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The framed shells and
+`JsonFramedShells` are exercised by `FramedShellsTest`; they land with the framing-pipeline work
+(ADR 0027) — one final class per (framing × encoding), never shaded or relocated.
 
 ## Threat model
 
