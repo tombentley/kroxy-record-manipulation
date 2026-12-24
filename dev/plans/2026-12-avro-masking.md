@@ -126,11 +126,18 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
    over records/arrays/maps/unions/enums/bytes/decimals, delivering the core's compiled program and `Match`
    (`position()` → `Schema`); locator shape assertions (escaping is core's — tested there); 1024-depth cap
    via the core guard. Grammar/compiler/locator unit tests live in `manipulation-path-core`
-   (see ADR 0025).
+   (see ADR 0025). Amended 2026-12-24 (owner request): the **schema-enumeration mode** is pulled forward
+   from task 2 into this module here — `hasCandidates`, a visited-set walk of the type graph that
+   over-approximates, never under (the engine for the artifact-build zero-candidate check; the poison
+   policy stays with the plugin in task 2). The same change makes the core's `Match.value()` /
+   `Match.replace()` explicitly `@Nullable`: Avro's null value is the Java `null` (a nullable slot holding
+   null is still a position), while JSON delivers a null node and rejects Java-null `replace` — same
+   semantic rule, format-pinned representations.
 2. **`manipulation-avro-mask`** — module + pom + README: `AvroMask` plugin (config binding & startup
-   validation, registry plumbing mirroring `SchemaRegistryValidate`, mask pass, coercion engine); the binding
-   gains a **schema-enumeration mode** (a walk of the type graph, not the datum, for the artifact-build
-   zero-candidate check; poison handling shared with the registry compile cache); unit
+   validation, registry plumbing mirroring `SchemaRegistryValidate`, mask pass, coercion engine); the plugin
+   consumes the binding's **schema-enumeration mode** (`hasCandidates`, landed with task 1: a walk of the
+   type graph, not the datum) for the artifact-build zero-candidate check, with poison handling shared with
+   the registry compile cache; unit
    tests: coercion matrix (int/long/float/double/bool/string/enum/decimal/bytes/fixed/null/union/
    subtree), overlap ordering, no-match identity, artifact poisoning on zero-candidate selector (a path absent
    from the schema fails the first record permanently naming entry + schema id; a record lacking only an

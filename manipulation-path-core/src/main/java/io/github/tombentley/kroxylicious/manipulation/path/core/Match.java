@@ -5,6 +5,8 @@
  */
 package io.github.tombentley.kroxylicious.manipulation.path.core;
 
+import edu.umd.cs.findbugs.annotations.Nullable;
+
 /**
  * A single position selected by a {@link PathProgram}, delivered by a binding's walk.
  *
@@ -34,10 +36,14 @@ public interface Match {
     /**
      * The format tree node at the matched position. Binding-pinned concrete types — see the binding's javadoc
      * (Avro: e.g. {@code CharSequence}/{@code Utf8} for strings; Protobuf: e.g. {@code String}, {@code Integer},
-     * {@code ByteString}, {@code DynamicMessage}).
+     * {@code ByteString}, {@code DynamicMessage}). {@code null} where the binding's javadoc says the format
+     * represents a present null that way — Avro's null value is the Java {@code null}, and a nullable position
+     * holding null is still a position; JSON delivers a null node object instead, never {@code null}.
      *
-     * @return the value at the position, in the format's own representation
+     * @return the value at the position, in the format's own representation; may be {@code null} where the
+     *         binding's javadoc permits
      */
+    @Nullable
     Object value();
 
     /**
@@ -51,9 +57,12 @@ public interface Match {
     /**
      * Replaces the value at the position with {@code newValue}. Semantics are binding-defined — see the
      * binding's javadoc for what types it accepts and how the replacement is written back into the tree.
-     * Validation-style consumers never call this method; masking and encryption do.
+     * {@code null} is accepted where the binding's javadoc says the format represents null that way (Avro's
+     * null value is the Java {@code null}; JSON has a null node instead and rejects it). Validation-style
+     * consumers never call this method; masking and encryption do.
      *
-     * @param newValue the replacement value, in the format's own representation
+     * @param newValue the replacement value, in the format's own representation; may be {@code null} where
+     *        the binding's javadoc permits
      */
-    void replace(Object newValue);
+    void replace(@Nullable Object newValue);
 }

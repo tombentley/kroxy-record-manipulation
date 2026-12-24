@@ -23,6 +23,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-plugins` | Built-in plugins (e.g. `InjectHeader`, `OnError`, the presence gates `FailOnNull`/`RemoveMemberOnNull`/`SynthesizeIfNull`) |
 | `manipulation-path-core` | Format-agnostic path selection: the compiled selector grammar, RFC 6901 locators and the `Match` API consumed by every path-based feature (internal library) |
 | `manipulation-json-path` | The path-core binding over Jackson `JsonNode`: the tree walk, the RFC 6901 locator and `Match` delivery for JSON trees (internal library) |
+| `manipulation-avro-path` | The path-core binding over Avro generic data: the schema-context tree walk, RFC 6901 locators from field names, map keys and array indices, and the schema-enumeration mode for zero-candidate gating (internal library) |
 | `manipulation-validation-check` | The check engine for business-domain validation: the neutral `CheckValue` model, the `Check` SPI and the CEL backend that evaluates configured checks (internal library) |
 | `manipulation-json-validate` | `JsonDomainValidate`, the payload-scope JSON domain-validation step (CEL predicates over configured paths; unframed or Confluent-framed JSON) |
 | `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact |
