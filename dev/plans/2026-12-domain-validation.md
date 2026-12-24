@@ -4,7 +4,11 @@
 the entry grammar is the kind-discriminated nested form** (owner ruling; ADR 0026 filed; see "Settled
 decisions" — the flat `{path, check, message}` shape is superseded). Companion plans:
 `2026-12-domain-validation-avro.md`, `2026-12-domain-validation-protobuf.md`, `2026-12-domain-validation-json.md`
-(all scheduled — JSON added for uniformity by owner ruling). Depends on `manipulation-path-core` and ADRs 0024/0025/0026 (the selection
+(all scheduled — JSON added for uniformity by owner ruling). Amended 2026-12-24: framing moves to the head —
+`Deframe` strips framing once and the payload carries the schema identity
+(`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). The "framing `require`" plumbing in the tasks and
+Decisions below is superseded: plugins resolve `Payload.schemaKey()` and read via tag-reused codecs.
+Depends on `manipulation-path-core` and ADRs 0024/0025/0026 (the selection
 core and the ADRs filed from it) and, per format, on the path binding landed by the masking work
 (`manipulation-avro-path` / `manipulation-protobuf-path`) or by the JSON plan (`manipulation-json-path`).
 
@@ -227,8 +231,8 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
     Depends on `manipulation-path-core` (locator type for context), the cel artifacts, and the JDK. **Never**
     imports a format. Contains the 4 KiB source cap, RE2 enforcement, compile-time type checking.
   - `manipulation-avro-validate` / `manipulation-protobuf-validate` / `manipulation-json-validate` (plugins):
-    registry plumbing mirroring `SchemaRegistryValidate` (framing require → `schemaForIdAsync`, fetch-coalesced,
-    poison-cached per `(schemaId, flavor)`), parse via the format module, walk via the binding, per-entry
+    resolve the deframed member's `Payload.schemaKey()` (fetch coalesced, poison-cached per `(schemaId, flavor)`;
+    **no framing code** — see the 2026-12-24 amendment), read via tag-reused codecs, walk via the binding, per-entry
     conversion, run checks,
     assemble problems. Conversion (`CheckValues`) lives **in the plugin module**, format-tested to death.
     Plugins never see registry content beyond the compiled artifact (posture, as for #31). JSON has no position
@@ -291,13 +295,14 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 
 - `Payload.Null` ⇒ **reference-identical pass** (tombstones transit; the presence-model default).
 - `Payload.Empty` ⇒ fail closed.
-- `Present` ⇒ framing `require` → `client.schemaForIdAsync(id)` (coalesced, poison-cached per
-  `(schemaId, flavor)`, executor-isolated, compile-at-fetch including these checks) → parse → for each entry,
+- `Present` ⇒ the member deframed by the `Deframe` head (2026-12-24 amendment): tree-backed, tagged
+  `(ShellCodec, schemaKey)` and tag-reused against the artifact codec → parse is the walk itself, not a
+  second decode → for each entry,
   walk matches → convert → evaluate → collect → **no failure ⇒ member returned reference-identical**; any
   failure ⇒ **permanent** failure (`ValidationException` carrying problems) ⇒ member never forwarded,
-  never partially processed, framing/membership untouched.
-- Frame absent ⇒ permanent; registry 5xx/unreachable ⇒ temporary; non-conformant ⇒ permanent (unchanged
-  behaviour; conformance is the previous step's job).
+  never partially processed. Raw framed bytes with no `schemaKey()` ⇒ permanent ("deframing step not configured").
+- Registry 5xx/unreachable ⇒ temporary; non-conformant ⇒ permanent (conformance is the previous step's job);
+  framing absent is `Deframe`'s permanent failure — unchanged semantics, moved to the head.
 - `validations` apply in configured order; all entries run (collect-all, not fail-fast — the Problems channel
   carries many).
 - Config v1: `service` (required, registry named service — optional for JSON in unframed mode, see the JSON

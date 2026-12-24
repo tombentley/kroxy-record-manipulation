@@ -1,8 +1,11 @@
 # Plan — Domain validation: Avro (`AvroDomainValidate`)
 
 **Status:** proposed 2026-12-21. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
-0026) — read `2026-12-domain-validation.md` first (it is the cross-format plan; all shared decisions changed
-there). Companion to that plan; read it first. Depends on
+0026). **Amended 2026-12-24** (framing moves to the head — `Deframe` strips framing once and the payload carries
+the schema identity; `dev/plans/2026-12-framing-pipeline.md`, ADR 0027): the parse path below reads the deframed
+member via `Payload.schemaKey()` and tag-reused artifact codecs; `AvroDomainValidate` never parses framing. — read
+`2026-12-domain-validation.md` first (it is the cross-format plan; all shared decisions changed there). Companion
+to that plan; read it first. Depends on
 `manipulation-path-core` (ADRs 0024/0025/0026) and on `2026-12-avro-masking.md`'s `manipulation-avro-path` binding (lands with or
 before this plan; if masking is descoped, the binding lands standalone — this plan does not duplicate it).
 
@@ -35,10 +38,11 @@ backend, no JSON). Avro-specific:
 
 ## Settled decisions (Avro-specific; the umbrella plan carries the shared ones)
 
-1. **Parse path.** Identical to `AvroMask`/`SchemaRegistryValidate`: framing `require` →
+1. **Parse path.** Identical to `AvroMask`/`SchemaRegistryValidate`, amended 2026-12-24: the `Deframe` head
+   resolves the id once and hands over a tree-backed payload tagged `(shell, id)` →
    `client.schemaForIdAsync` (coalesced, poison-cached per `(schemaId, flavor)`) → `AvroSchemaParser` artifact
-   (pre-flight walk on; `avroMaxDecodedItems` honoured) → `GenericRecord` tree. The parse budget is the parse
-   budget; validation adds no decode.
+   (pre-flight walk on; `avroMaxDecodedItems` honoured) → tag-reused `GenericRecord` read. The parse budget is
+   the parse budget; validation adds no decode.
 2. **Conversion matrix (Avro → `CheckValue`).** Per *matched position*, lazily, against the position schema:
 
    | Avro position | CheckValue | CEL type | Note |
@@ -95,10 +99,11 @@ backend, no JSON). Avro-specific:
 Mirrors `AvroMask` plumbing minus mask pass:
 
 - `Payload.Null` ⇒ reference-identical pass; `Payload.Empty` ⇒ permanent failure (fail closed).
-- `Present` ⇒ framing require → `schemaForIdAsync(id)` → artifact → parse → for each entry: walk
+- `Present` ⇒ the member deframed by the `Deframe` head (2026-12-24 amendment): tag-reused artifact read
+  (one parse per member across the chain) → for each entry: walk
   (`manipulation-avro-path`) → convert (Decision 2) → evaluate cached program → collect problems (config
   order, ≤10) ⇒ none: reference-identical member; any: `ValidationException` permanent (umbrella
-  Decision 1).
+  Decision 1). Raw framed bytes with no `schemaKey()` ⇒ permanent ("deframing step not configured").
 - Config v1: `service` (required), `treeType` (optional pin, `avro-generic`), `avroMaxDecodedItems` (optional),
   `validations` (required, non-empty; entries
   `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}` —

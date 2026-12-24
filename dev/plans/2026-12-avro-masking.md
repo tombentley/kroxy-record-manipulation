@@ -4,6 +4,10 @@
 core is factored out into `manipulation-path-core` (owned and ADRed there); `manipulation-avro-path` is the
 Avro *binding* of it. The selector grammar table and locator rules live in ADR 0024, not here.
 Amended 2026-12-21 (owner ruling): zero-candidate artifact poisoning adopted family-wide (see below).
+Amended 2026-12-24: framing moves to the head — `Deframe` strips framing once and the payload carries the
+schema identity (`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). `AvroMask` never parses framing; the
+tag-reused, deframed tree is its input; re-framing is the carried codec's job at `ApplyTo`'s boundary. The
+plumbing bullets below are re-baselined accordingly.
 
 **Goal.** A Proxy User masks selected parts of Confluent-framed Avro records in flight: the schema is
 loaded from the registry (the #31 machinery), the payload is deserialized into the Avro generic tree, and
@@ -30,9 +34,10 @@ each configured *mask* — a binding `{path, with}` — replaces the values the 
 - **Two new modules.** `manipulation-avro-path` (the Avro **binding**: schema-context walk over the compiled
   schema; depends on `manipulation-path-core`; no registry deps — reusable by `manipulation-format-avro-generic`
   for #38) and `manipulation-avro-mask` (the `AvroMask` plugin; depends on `manipulation-schema-registry`,
-  `manipulation-format-avro-generic`, `manipulation-framing-confluent`, `manipulation-avro-path`).
-- **Zero SPI changes.** New plugin, new library; payload-scope steps are composed with existing
-  `ApplyTo`/`Chain`. Both modules unfrozen; `manipulation-avro-path` is internal (not SPI-policy covered).
+  `manipulation-format-avro-generic` (shell codecs), `manipulation-avro-path` — framing is the head's job, see the 2026-12-24 amendment).
+- **Zero SPI changes** (the one addition — `Payload.schemaKey()` — is the framing-pipeline plan's, not this
+  plan's). New plugin, new library; payload-scope steps are composed with existing `ApplyTo`/`Chain`. Both modules
+  unfrozen; `manipulation-avro-path` is internal (not SPI-policy covered).
 - **Zero candidates anywhere in the schema ⇒ the artifact is poisoned (owner ruling, 2026-12-21; adopted family-wide).** The
   no-match⇒reference-identical property must never hide a dead selector (typo'd path, field renamed or
   restructured by the producer) with PII flowing through. At the same boundary where the registry artifact is
@@ -80,12 +85,13 @@ subtree may be replaced with a conforming YAML literal (e.g. `$.meta` → `{owne
 
 ## Plugin behaviour (`AvroMask`, payload-scope, nested in `ApplyTo`)
 
-Mirrors `SchemaRegistryValidate`'s plumbing, minus validate-only extras: `Payload.Null` passes through
-reference-identical (no inspection — tombstone/keyless, the presence-model default); `Payload.Empty` fails
-closed; `Present` → `ConfluentFraming.require` → `client.schemaForIdAsync(id)` (fetch coalesced, compile at
-fetch time, poison-cached per (id, flavor), executor-isolated) → parse with the artifact → mask pass →
-unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`ConfluentFraming.frame`, same id) →
-`Result.value(Payload.ofBytes(framed))`.
+Mirrors `SchemaRegistryValidate`'s plumbing, minus validate-only extras — amended 2026-12-24 for the head deframe:
+`Payload.Null` passes through reference-identical (no inspection — tombstone/keyless, the presence-model default);
+`Payload.Empty` fails closed; a framed record reaches the plugin **only through `Deframe`** (raw framed bytes are a
+configuration error, fail closed); the deframed payload is tree-backed and tag-reused against the artifact codec
+(one parse per member across the chain); the mask pass walks it; unless nothing matched, the member is written
+back with `context.write(carriedCodec, tree)` — the carried shell codec (same family, same schema id, same
+message-index analog where it exists) re-frames on `ApplyTo`'s boundary. **`AvroMask` never touches framing.**
 
 - **No match → member returned reference-identical** (byte-splice property preserved; zero encode cost).
 - Untouched sibling slots are never copied; matched slots are mutated in place on the owned tree.
@@ -110,11 +116,13 @@ unless nothing matched, re-encode (`GenericDatumWriter`) and re-frame (`Confluen
   `forEachMatch(root, schema, Match)`; the core guard enforces the 1024 depth cap. No Avro-container mutation
   helpers beyond `Record.put`/`List.set`/`Map.put`/`EnumSymbol` construction — the walker never encodes.
 - The **plugin never sees registry content** beyond the compiled artifact — same posture as #31.
-- **Dependency direction.** Plugin depends on the registry/framing modules (like `SchemaRegistryValidate`);
-  the Avro binding depends on `manipulation-path-core` + Avro only. `format-avro-generic` does **not** depend
-  on either new module yet (that is #38's PR).
-- **Duplication accepted:** the encode path duplicates ~30 lines of what the codec plan wants; the codec
-  plan absorbs the plugin onto a `PayloadCodec` later. Note in the module README.
+- **Dependency direction.** Plugin depends on the registry modules and the shell codecs in
+  `manipulation-format-avro-generic` (framing itself is the head's; see the 2026-12-24 amendment); the Avro
+  binding depends on `manipulation-path-core` + Avro only. `format-avro-generic` does **not** depend on either
+  new module yet (that is #38's PR).
+- **Duplication accepted:** ~~the encode path duplicates ~30 lines of what the codec plan wants~~ — withdrawn by
+  the 2026-12-24 amendment: `context.write(carriedCodec, tree)` re-frames via the shell codec; no bespoke frame
+  wrap in the plugin.
 - New modules → READMEs per AGENTS.md; `docs` proxy-user-reference gains an `AvroMask` entry;
   spi-compatibility.adoc records "no SPI change".
 - Kafka ITs: mock registry (`manipulation-it/.../MockRegistry`), produce Confluent-framed Avro, assert at

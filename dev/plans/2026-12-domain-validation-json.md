@@ -2,7 +2,10 @@
 
 **Status:** proposed 2026-12-21. Scheduled, for uniformity with the Avro/Protobuf plans (owner ruling,
 2026-12-21) — not demand-gated. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
-0026). Companion to `2026-12-domain-validation.md` (read it first: message policy,
+0026). **Amended 2026-12-24** (framing moves to the head — `Deframe` strips framing once and the payload
+carries the schema identity; `dev/plans/2026-12-framing-pipeline.md`, ADR 0027): framed mode below no longer
+reads the frame itself — it resolves `Payload.schemaKey()` and tag-reuses the artifact codec.
+Companion to `2026-12-domain-validation.md` (read it first: message policy,
 module architecture, min/max multiplicity, `ValidationException`, failure semantics — all carry over). Depends on
 `manipulation-path-core` (ADRs 0024/0025/0026) and lands a new binding: `manipulation-json-path`. JSON is the uniformity case: same
 entry shape, same check engine, same failure type — with no position typing and two parse modes (framed vs
@@ -43,17 +46,21 @@ backend). JSON-specific:
    Duplicate object keys: the strict JSON codec rejects them before this plugin ever sees the tree (the parse
    path, Decision 2), so duplicate-key semantics never arise — unlike Protobuf, say so in the README.
 2. **Two parse modes, one config discriminator: `service`.**
-   - `service` configured (a registry named service): the member is **Confluent-framed JSON** — framing
-     `require` → `schemaForIdAsync(id)` → `JsonSchemaParser` artifact (compile-at-fetch, poison-cached per
-     `(schemaId, flavor)` as for the other formats) → strict parse → **domain checks only** (conformance is the
+   - `service` configured (a registry named service): the member is Confluent-framed JSON **stripped by the
+     `Deframe` head** (2026-12-24 amendment): framing `require` → `schemaForIdAsync(id)` → `JsonSchemaParser`
+     artifact (compile-at-fetch, poison-cached per `(schemaId, flavor)` as for the other formats) → strict
+     parse → the payload downstream carries the schema id in its codec tag (`Payload.schemaKey()`); this plugin
+     reads via a tag-reused codec — **no frame, no framing code** → **domain checks only** (conformance is the
      previous step's job; if the Proxy User wants schema enforcement they run `SchemaRegistryValidate` first or
-     after — either way, this plugin never re-checks conformance). The schema, when present, is used **only**
-     for the best-effort warning in Decision 3.
+     after — either way, this plugin never re-checks conformance). Service configured but the member carries no
+     `schemaKey()` ⇒ **permanent** ("deframing step not configured"), failing closed. The schema, when present,
+     is used **only** for the best-effort warning in Decision 3.
    - `service` absent: the member is **unframed strict JSON** — parsed with the same strict codec
      (`readFeatures`/`deserializationFeatures` overrides as for `JsonRemoveProperties`); no registry, no
      schema, no framing bytes are read or written. Framed-magic-byte members in this mode fail as malformed
      JSON (fail closed, correct).
-   There is no half-framed ambiguity: presence of `service` *is* the declaration of framing.
+   There is no half-framed ambiguity: presence of `service` plus a deframed member *is* the declaration of
+   framing (the discrimination moved into the payload's codec tag — 2026-12-24 amendment).
 3. **No artifact-build-time enumeration; checks compile untyped at plugin-config time.** With no position
    typing, there is no Decision-6 poisoning for JSON — and under the nested grammar there is **no
    exhaustiveness** either (there is nothing to enumerate). `kind:` in JSON is a **runtime node-class filter**,
@@ -108,7 +115,8 @@ backend). JSON-specific:
 ## Plugin behaviour
 
 Payload-scope step, nested in `ApplyTo`. With `service`: mirrors `SchemaRegistryValidate` minus conformance
-(framing `require` → `schemaForIdAsync` → JSON parse artifact → checks → reference-identical member on success /
+(2026-12-24 amendment: `Deframe` parses once via the artifact and tags the tree `(shell, id)`; the plugin
+tag-reuses that codec — no re-parse → checks → reference-identical member on success /
 `ValidationException` on any failure). Without `service`: unframed strict parse → checks → same outcomes. Empty
 member ⇒ fail closed; `Payload.Null` ⇒ reference-identical pass (presence-model default). `validations` in
 configured order; collect-all; ≤10 problems; `code` per entry (default `domain-validation`); static `message`
@@ -138,8 +146,9 @@ per sub-check; sub-check kinds pairwise disjoint per entry; `minMatches` require
 - Success ⇒ reference-identical member (asserted) in **both** modes. Any failing entry ⇒ permanent
   `ValidationException`; `recordErrors` carry code + RFC 6901 locator + static message only (hostile
   interpolation payload asserted).
-- Unframed mode rejects framed bytes as malformed JSON (fail closed); framed mode rejects unframed bytes as
-  framing failure (fail closed); the mode is decided by `service` presence and nothing else (asserted both).
+- Unframed mode rejects framed bytes as malformed JSON (fail closed); framed mode without `Deframe` fails
+  permanently naming the missing step (fail closed); the mode is decided by `service` presence plus a deframed
+  member and nothing else (asserted both).
 - Checks compile at plugin-init time: syntax/arity/undefined-function errors fail startup; record path performs
   zero cel compilation (counting harness).
 - `DecimalNode` exactness: `Decimal('123456789012345678.90').compareTo`-backed bounds hold exactly; `1e400`

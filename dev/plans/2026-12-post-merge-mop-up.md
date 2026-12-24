@@ -32,6 +32,12 @@
   - PR #31 was re-pointed at the ADRs; the plan set was substantially reworked on
     `plan-format-modules` (presence plan, `service-factory-context` revision, format-extraction
     rework). The branch was the record.
+- **Amended 2026-12-24:** framing moves to the head — `Deframe` strips framing once and the payload carries
+  the schema identity (`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). The "header framing is unsupported /
+  fails closed" statements in §2 above are the 0.1.0 release notes **as shipped** — they stay as the record of
+  that release. The tracked follow-on **#17 (header-framed wire format) is closed by that work**
+  (`framing: header` in the `Deframe` plugin; value bytes untouched on the wire); the new `manipulation-frame`
+  module joins the module-list checklist there.
 - **Updated 2026-12-21:**
   - **PR #31 merged (2026-12-21T00:54Z, `6df5048`)** — carrying skip-on-failure (ADR 0020), payload
     member presence (ADR 0022), format-module extraction (ADR 0023) and ADR 0021
@@ -257,7 +263,7 @@ Docs:
 |---|---|
 | #14 | Cross-step codec memo — benchmark-gated |
 | #16 | Recast `SchemaRegistryEnforce` as a payload plugin + benchmark suite (ADR 0018) | **Subsumed** — the recast landed as `SchemaRegistryValidate` with #31 (`6df5048`); the benchmark gate dissolved with the owner's ADR 0018 supersession (ADR 0023); the non-gating benchmark follow-up is filed as #40; close #16 at the #12 review |
-| #17 | Header-framed wire format |
+| #17 | Header-framed wire format | **Closed** — landed via `dev/plans/2026-12-framing-pipeline.md` (ADR 0027): `Deframe` with `framing: header` |
 | #18 | Subject/topic enforcement |
 | #19 | Config naming norms (feeds #12) |
 | #20 | Format-specific validator configuration |

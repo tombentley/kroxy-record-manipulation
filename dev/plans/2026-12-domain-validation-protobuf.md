@@ -1,7 +1,10 @@
 # Plan — Domain validation: Protobuf (`ProtobufDomainValidate`)
 
 **Status:** proposed 2026-12-21. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
-0026; the enum dual-type "warning" idiom is withdrawn — see Decision 7 below). Companion to
+0026; the enum dual-type "warning" idiom is withdrawn — see Decision 7 below). **Amended 2026-12-24**
+(framing moves to the head — `Deframe` strips framing once and the payload carries the schema identity;
+`dev/plans/2026-12-framing-pipeline.md`, ADR 0027): the parse path below reads the deframed member via
+`Payload.schemaKey()` and tag-reused artifact codecs; `ProtobufDomainValidate` never parses framing. Companion to
 `2026-12-domain-validation.md` (the cross-format plan — message
 policy, module architecture, compilation flow, min/max multiplicity, failure semantics); read that first. Depends on
 `manipulation-path-core` (ADRs 0024/0025/0026), on `2026-12-protobuf-masking.md` (`manipulation-format-protobuf`, and its
@@ -42,9 +45,11 @@ backend, no JSON). Protobuf-specific:
 
 ## Settled decisions (Protobuf-specific; the umbrella plan carries the shared ones)
 
-1. **Parse path.** Identical to `ProtobufMask`/`SchemaRegistryValidate`: `ProtobufFraming.require` →
-   `schemaForIdAsync(id)` → `(DescriptorPool, Descriptor)` artifact → pre-flight declared-items walk
-   (`protobuf.maxDeclaredItems`, default on) → `DynamicMessage`. No decode added for validation.
+1. **Parse path.** Identical to `ProtobufMask`/`SchemaRegistryValidate`, amended 2026-12-24: the `Deframe` head
+   resolves the id (from the Confluent envelope or its protobuf flavor) and hands over a tree-backed payload
+   tagged `(shell, id)` → `schemaForIdAsync(id)` → `(DescriptorPool, Descriptor)` artifact → pre-flight
+   declared-items walk (`protobuf.maxDeclaredItems`, default on) → tag-reused `DynamicMessage` read — no decode
+   added for validation, and no framing code in this plugin.
 2. **Conversion matrix (Protobuf → `CheckValue`).** Per matched position, lazily, against the
    `FieldDescriptor`:
 
@@ -100,11 +105,13 @@ backend, no JSON). Protobuf-specific:
 Mirrors `ProtobufMask` plumbing minus mask pass:
 
 - `Payload.Null` ⇒ reference-identical pass; `Payload.Empty` ⇒ permanent failure (fail closed).
-- `Present` ⇒ `ProtobufFraming.require` → `schemaForIdAsync(id)` → artifact (topo-built `DescriptorPool`,
-  `protobuf.maxDeclaredItems` on) → framing indexes resolve the message `Descriptor` → pre-flight +
-  materialising parse → for each entry: walk (present positions) → convert (Decision 2) → evaluate cached
-  program → collect problems (config order, ≤10) ⇒ none: reference-identical member; any:
-  `ValidationException` permanent (umbrella Decision 1).
+- `Present` ⇒ the member deframed by the `Deframe` head (2026-12-24 amendment): tag-reused read via the
+  artifact (topo-built `DescriptorPool`, `protobuf.maxDeclaredItems` on) → framing indexes already resolved the
+  message `Descriptor` upstream → pre-flight + materialising parse → for each entry: walk (present positions) →
+  convert (Decision 2) → evaluate cached program → collect problems (config order, ≤10) ⇒ none:
+  reference-identical member; any:
+  `ValidationException` permanent (umbrella Decision 1). Raw framed bytes with no `schemaKey()` ⇒ permanent
+  ("deframing step not configured").
 - Config v1: `service` (required), `treeType` (optional pin, `protobuf-dynamic`), `protobufMaxDecodedItems`
   (optional, feeds `formatLimits["protobuf.maxDeclaredItems"]`), `validations` (required, non-empty; entries
   `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}` — `minMatches` required per

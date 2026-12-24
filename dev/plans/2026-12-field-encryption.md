@@ -5,6 +5,10 @@
 library, registry machinery). The path selection core is specified in ADRs 0024/0025 (factored out
 2026-12-21); references to `manipulation-path-core` below point there. Amended 2026-12-21 (owner ruling):
 zero-candidate artifact poisoning adopted family-wide — this is where it matters most, see Decision 17.
+Amended 2026-12-24: framing moves to the head — `Deframe` strips framing once and the payload carries the
+schema identity (`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). The framing-schema-id recorded inside the
+AEAD below is the carried `Payload.schemaKey()`; re-framing is the carried codec's job; `FieldEncrypt`/`FieldDecrypt`
+never parse framing.
 
 **Goal.** A Proxy User performs **schema-preserving field-level encryption** of selected Confluent-framed
 Avro/Protobuf record fields: every value a configured selector selects is (a) replaced in the tree with the
@@ -65,7 +69,7 @@ partial outcome.
                ‖ edek-len varint ‖ edek (KMS serde bytes)
                ‖ iv (12B, counter-derived) ‖ ct-len varint ‖ ct
    inside AEAD (plaintext):
-               member (1B: 0x01 = value) ‖ framing-schema-id varint
+               member (1B: 0x01 = value) ‖ framing-schema-id varint   // == Payload.schemaKey() (2026-12-24 amendment)
                ‖ framing-flavor (1B: 0x01 avro, 0x02 protobuf)
                ‖ masked-digest (32B) ‖ count varint
                ‖ count × { locator-len varint ‖ locator utf8
@@ -82,7 +86,8 @@ partial outcome.
    any apply. This kills transplant (entry copied to another record), cross-record replay, and
    unprivileged tampering with the masked literals themselves. Deliberately **not** a hash of the whole
    value: unrelated fields must survive downstream edits; binding them would be brittle, not secure.
-6. **Schema-id pinning is mandatory.** The framing schema id and flavor travel inside the AEAD. Unmask refuses
+6. **Schema-id pinning is mandatory.** The schema id and flavor travel inside the AEAD — sourced from the
+   carried `Payload.schemaKey()` (2026-12-24 amendment), never from a frame parse. Unmask refuses
    to open/apply on mismatch (fail closed) unless the Proxy User configures an explicit allowlist. Position
    *type* is re-checked per entry via the registry artifact and the coercion engine before apply; a wrong-typed
    or missing position fails the record permanently. This is the only defense against
@@ -162,7 +167,8 @@ After the walk: if zero entries were staged, return the member reference-identic
 matched). Otherwise: entries sorted by locator → `masked-digest` over stored-order `(locator,
 masked-value-bytes)` pairs → serialize plaintext → pad per `padTo` → seal once with a DEK from the per-KEK
 cache (counter IV) → `appendHeader("kroxylicious.io/field-encryption", envelope)` → `Result.value` with the
-re-encoded, re-framed member. Envelope and member land in one `RecordEdit` (header API fold-on-`Value`
+re-encoded member (2026-12-24 amendment: `context.write` with the carried codec; the boundary `bytes()` call
+re-frames with the same id). Envelope and member land in one `RecordEdit` (header API fold-on-`Value`
 semantics) — apply or vanish together.
 
 Config (v1): `service` (required, KMS named service), `kekAlias` *or* `keyId` (exactly one; alias resolved at
@@ -203,13 +209,14 @@ Position values are carried as their *wire-encoded subtree bytes*, never a canon
   is the project's first module whose inputs include attacker-controlled *ciphertext*): envelope codec
   (serialize/parse/validate; golden vectors; parser fuzzing), value codecs (Avro, Protobuf), DEK cache +
   counter IVs, KMS named-service wiring shared by both plugins. No registry or plugin dependencies.
-- **Dependency direction.** Plugins → `manipulation-field-crypto` + registry/format/framing modules (like the
-  masking plugins); `manipulation-field-crypto` → KMS + `manipulation-path-core` only; path modules untouched.
+- **Dependency direction.** Plugins → `manipulation-field-crypto` + registry/format modules (like the
+  masking plugins; framing itself is the head's — 2026-12-24 amendment); `manipulation-field-crypto` → KMS + `manipulation-path-core` only; path modules untouched.
   No SPI additions beyond the header API plan. No new edit types; the header API's fold is the only new
   member-edit capability used.
 - **Capture needs no path-API change.** Encoding happens in the plugin's match handler (`Match.value()` +
   position schema already exposed by the path API) — `manipulation-path-core` is unchanged. The masking
-  plans' re-encode, framing and splice properties carry over verbatim; no-match ⇒ reference-identical ⇒
+  plans' re-encode and splice properties carry over verbatim; re-frame is the carried codec's job (2026-12-24
+  amendment); no-match ⇒ reference-identical ⇒
   zero header ops.
 - **Dependencies on record-encryption internals** (`DekManager`, `CipherManager`,
   `Wrapping96BitCounter`, `EncryptionDekCache`, `ResilientKms`): consumed as a dependency on
