@@ -23,7 +23,7 @@ Six single-purpose plugins and nothing else:
   the enclosing `ApplyTo` — tombstone for key/value, every occurrence named removed for headers) when the
   member's presence case matches its `match` set; everything else passes through reference-identical.
 - **SynthesizeIfNull** — presence gate: synthesize a configured value (`value`, UTF-8 by default; `encoding:
-  utf8 | base64 | hex`) for the absent member, as a `Present` member; every other member passes through
+  utf8 | base64 | hex`) for the absent member, as a `Bytes` member; every other member passes through
   unchanged.
 
 ## Public API
@@ -75,7 +75,7 @@ record bytes, so there is no input-handling attack surface beyond the pipeline's
   member is not special to any of them beyond being a case they may match; `Chain` gains exactly one rule
   for them (`Clear` short-circuits the remaining steps, not an error, not attributed). `match: [null]` is the
   default; `match: [null]` unquoted in YAML binds as the null token (YAML produces a Java null entry, which the
-  gates accept as `null`). `Present` never matches a gate.
+  gates accept as `null`). The byte-carrying cases never match a gate.
 - **Absorption is explicit.** `OnError` is the *only* built-in that swallows failures, and only failures matching
   its `on` kind; everything else lets failures propagate to the terminal policy.
 - **Accumulated-record semantics.** `InjectHeader` and `OnError` both observe the record as accumulated so far — composing

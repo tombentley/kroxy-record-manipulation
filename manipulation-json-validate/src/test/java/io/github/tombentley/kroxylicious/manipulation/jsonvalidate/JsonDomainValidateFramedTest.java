@@ -135,9 +135,10 @@ class JsonDomainValidateFramedTest {
         catch (Exception e) {
             throw new IllegalStateException(e);
         }
-        return PayloadContext.simple().writeFramed(
+        return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ConfluentJsonCodec(schemaId),
-                tree, ByteBuffer.wrap(framed));
+                tree, ByteBuffer.wrap(framed),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "JSON", null);
     }
 
     private static Result<Payload> outcome(PayloadTransform transform, Payload member) throws Exception {

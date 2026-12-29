@@ -189,7 +189,7 @@ class GateCompositionTest {
 
         assertThat(result).isInstanceOf(Result.Value.class);
         Payload out = ((Result.Value<Payload>) result).root();
-        assertThat(out).isInstanceOf(Payload.Present.class);
+        assertThat(out).isInstanceOf(Payload.Bytes.class);
         ByteBuffer bytes = out.bytes();
         byte[] content = new byte[bytes.remaining()];
         bytes.get(content);
@@ -283,7 +283,7 @@ class GateCompositionTest {
         Result<Payload> result = apply(transform, Payload.Null.INSTANCE);
 
         Payload out = ((Result.Value<Payload>) result).root();
-        assertThat(out).isInstanceOf(Payload.Present.class);
+        assertThat(out).isInstanceOf(Payload.Bytes.class);
         ByteBuffer bytes = out.bytes();
         byte[] content = new byte[bytes.remaining()];
         bytes.get(content);
@@ -292,7 +292,7 @@ class GateCompositionTest {
 
     /**
      * Appends a fixed suffix to the bytes; journals "append-<id>". Presence-tolerant like a well-behaved
-     * payload-scope step: a non-{@code Present} member passes through unchanged (still journalled).
+     * payload-scope step: a non-byte-carrying member passes through unchanged (still journalled).
      */
     private static final class Append implements PayloadTransformService<Object> {
         private final String id;
@@ -305,7 +305,7 @@ class GateCompositionTest {
         public PayloadTransform configure(Object config, PayloadInitializationContext context) {
             return (member, context1) -> {
                 journal.add("append-" + id);
-                if (!(member instanceof Payload.Present)) {
+                if (member instanceof Payload.Null || member instanceof Payload.Empty) {
                     return CompletableFuture.completedFuture(Result.value(member));
                 }
                 ByteBuffer bytes = member.bytes();
@@ -320,7 +320,7 @@ class GateCompositionTest {
     }
 
     /**
-     * The downstream-validator shape: requires a {@code Present} member, fails permanently otherwise. Stands in
+     * The downstream-validator shape: requires a byte-carrying member, fails permanently otherwise. Stands in
      * for a SchemaRegistryValidate-style step until the format-extraction plan lands; journals "presence-validator".
      */
     private static final class PresenceValidator implements PayloadTransformService<Object> {
@@ -329,7 +329,7 @@ class GateCompositionTest {
         public PayloadTransform configure(Object config, PayloadInitializationContext context) {
             return (member, context1) -> {
                 journal.add("presence-validator");
-                if (member instanceof Payload.Present) {
+                if (!(member instanceof Payload.Null) && !(member instanceof Payload.Empty)) {
                     return CompletableFuture.completedFuture(Result.value(member));
                 }
                 return CompletableFuture.failedFuture(

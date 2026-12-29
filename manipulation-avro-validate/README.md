@@ -9,7 +9,7 @@ Deframed Avro record members in flight, as a payload-scope step.
 `recordValue`, behind a `Deframe` step in the same pipeline. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
 maxMatches?, checks: [{kind, check, message}]}` — over the positions the entry's path selects, and fails the
 member (permanently) if any sub-check does not hold. The member arrives deframed — the schema identity rides
-the payload (`Payload#schemaKey()`) — and the datum is the tree the head decoded, reached through the member's
+the payload (`Payload#schemaId()`) — and the datum is the tree the head decoded, reached through the member's
 own codec tag: framing is not touched here; the registry is consulted for schema *resolution* only. A member
 that was not deframed fails permanently naming the missing step. It never edits a member — on success the member is returned
 reference-identical; on failure the member never forwards.

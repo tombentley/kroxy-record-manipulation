@@ -122,7 +122,7 @@ startup, never a record path.
   bytes it wants (the member minus its prefix; the member itself for header and unframed framing);
   `framedBytes()` hands the wire form. An unedited deframed payload serves its original buffer verbatim.
   Steps behind the head never look at the framing; the boundary re-emits it through the carried codec.
-  The deprecated `schemaKey()` delegates to `schemaId()`.
+  The deprecated `schemaKey()` reports the carrying codec's tag verbatim (typed ids where the codec tags them).
 - **Class-typed `CodecTag`.** `(Class<? extends PayloadCodec<?>>, @Nullable Object schemaKey)` — identity without
   a namespace convention; `schemaKey` is value-semantic and codec-chosen (registry id for framed codecs). A shaded
   duplicate codec is a *different* class — every tag check silently deopts to re-encode+parse (never corruption);

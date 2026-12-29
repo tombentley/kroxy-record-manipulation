@@ -53,13 +53,24 @@ class FramedTestCodec implements PayloadCodec<String>, FramedCodec {
 
             @Override
             public byte[] encode(Object schemaKey) {
-                if (!(schemaKey instanceof Long id)) {
+                final int id;
+                if (schemaKey instanceof Long longId) {
+                    id = longId.intValue();
+                }
+                else if (schemaKey instanceof ContentId contentId) {
+                    id = contentId.value();
+                }
+                else if (schemaKey instanceof GlobalId32 globalId) {
+                    id = globalId.value();
+                }
+                else {
                     throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
-                            "the confluent framing encodes a registry content id (a Long), not " + schemaKey);
+                            "the confluent framing encodes a registry content id (a Long, a ContentId or a "
+                                    + "GlobalId32), not " + schemaKey);
                 }
                 ByteBuffer out = ByteBuffer.allocate(5);
                 out.put((byte) 0x00);
-                out.putInt(id.intValue());
+                out.putInt(id);
                 return out.array();
             }
         };

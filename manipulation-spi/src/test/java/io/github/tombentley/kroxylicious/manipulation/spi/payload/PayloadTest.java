@@ -44,8 +44,8 @@ class PayloadTest {
     }
 
     @Test
-    void ofBytesNonEmptyYieldsAPresentPayload() {
-        assertThat(Payload.ofBytes(ByteBuffer.wrap(HELLO))).isInstanceOf(Payload.Present.class);
+    void ofBytesNonEmptyYieldsABytesPayload() {
+        assertThat(Payload.ofBytes(ByteBuffer.wrap(HELLO))).isInstanceOf(Payload.Bytes.class);
     }
 
     @Test

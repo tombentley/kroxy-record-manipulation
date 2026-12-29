@@ -130,7 +130,7 @@ class DeframeTest {
         PayloadTransform transform = deframer(client, "confluent", null, null, null);
         byte[] member = FrameTestSupport.frame(42L, FrameTestSupport.avroBinary(STRING_SCHEMA, "s", "tofu"));
         Payload payload = payloadOf(transform.apply(Payload.ofBytes(Buffer(member)), PayloadContext.simple()));
-        assertThat(payload.schemaKey()).isEqualTo(42L);
+        assertThat(payload.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42));
         assertThat(payload.framing()).isNotNull();
         assertThat(payload.framing().family()).isEqualTo("confluent");
         assertThat(payload.framing().prefixLength()).isEqualTo(5);
@@ -231,7 +231,7 @@ class DeframeTest {
         PayloadTransform transform = deframer(client, "confluent", null, null, null);
         byte[] member = FrameTestSupport.frame(42L, "{ \"s\" : \"tofu\" }".getBytes(StandardCharsets.UTF_8));
         Payload payload = payloadOf(transform.apply(Payload.ofBytes(Buffer(member)), PayloadContext.simple()));
-        assertThat(payload.schemaKey()).isEqualTo(42L);
+        assertThat(payload.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42));
         assertThat(payload.framing().encoding()).isEqualTo("strict");
         assertThat(copy(payload.bytes())).containsExactly(member); // whitespace retained
         assertThat(copy(payload.unframedBytes()))
@@ -257,7 +257,7 @@ class DeframeTest {
         PayloadContext context = contextWith(List.of(
                 new HeaderView("__value_schema_id", ByteBuffer.wrap(new byte[]{ 0, 0, 0, 42 }))));
         Payload result = payloadOf(transform.apply(Payload.ofBytes(Buffer(payload.clone())), context));
-        assertThat(result.schemaKey()).isEqualTo(42L);
+        assertThat(result.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42));
         assertThat(result.framing().family()).isEqualTo("header");
         assertThat(result.framing().header()).isEqualTo("__value_schema_id");
         assertThat(result.framing().prefixLength()).isZero();
@@ -305,7 +305,7 @@ class DeframeTest {
                 new HeaderView("__value_schema_id", ByteBuffer.wrap(new byte[]{ 0, 0, 0, 42 })),
                 new HeaderView("__value_schema_id", ByteBuffer.wrap(new byte[]{ 0, 0, 0, 7 }))));
         Payload result = payloadOf(transform.apply(Payload.ofBytes(Buffer(payload.clone())), context));
-        assertThat(result.schemaKey()).isEqualTo(42L);
+        assertThat(result.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42));
     }
 
     @Test
@@ -330,7 +330,7 @@ class DeframeTest {
         value.flip();
         PayloadContext context = contextWith(List.of(new HeaderView("apicurio.value.contentId", value)));
         Payload result = payloadOf(transform.apply(Payload.ofBytes(Buffer(payload.clone())), context));
-        assertThat(result.schemaKey()).isEqualTo(42L);
+        assertThat(result.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42));
     }
 
     // --- binding-time configuration checks ---

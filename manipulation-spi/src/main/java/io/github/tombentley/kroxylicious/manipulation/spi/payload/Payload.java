@@ -499,6 +499,18 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
             return null;
         }
 
+        /**
+         * The codec tag's key, verbatim.
+         * @deprecated This predates typed identities. Use {@link #schemaId()}; the key is reported as it was
+         *             tagged — a {@link SchemaId} where the codec mints one, verbatim whatever the codec
+         *             tagged otherwise.
+         */
+        @Deprecated
+        @Override
+        public @Nullable Object schemaKey() {
+            return backing.tag.schemaKey();
+        }
+
         @Override
         public String toString() {
             // Debugging aid; prints no content, only the codec indicator.
@@ -822,8 +834,9 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
      * The schema identity the framing attested, or {@code null} when there is none.
      *
      * @deprecated Use {@link #schemaId()}, which types the identity as a {@link SchemaId}. This default
-     *             delegates to {@code schemaId()}; the transitional {@link Present} case overrides this method
-     *             to report its codec tag's key verbatim while built-in steps and plugins migrate.
+     *             delegates to {@code schemaId()}; the transitional {@link Present} case and {@link Tree}
+     *             override this method to report their codec tag's key verbatim while built-in steps and
+     *             plugins migrate.
      * @return the schema identity, or null when the member carries none
      */
     @Deprecated
@@ -847,10 +860,10 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
 
     /**
      * Creates a payload from the given bytes, normalising by remaining content: zero remaining ⇒ {@link Empty},
-     * otherwise ⇒ {@link Present} (defensive read-only duplicate; the bytes are not copied). Call sites that do
-     * not care about presence keep compiling with unchanged meaning.
+     * otherwise ⇒ a bytes-backed {@link Bytes} (zero-copy read-only view; the bytes are not copied). Call sites that
+     * do not care about presence keep compiling with unchanged meaning.
      * @param bytes the payload bytes (never null)
-     * @return the payload: {@link Empty#INSTANCE}, or a bytes-backed {@link Present}
+     * @return the payload: {@link Empty#INSTANCE}, or a bytes-backed {@link Bytes}
      * @throws NullPointerException if {@code bytes} is null
      */
     static Payload ofBytes(ByteBuffer bytes) {
@@ -858,7 +871,7 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
         if (!bytes.hasRemaining()) {
             return Empty.INSTANCE;
         }
-        return new Present(bytes);
+        return new Bytes(bytes);
     }
 
 }

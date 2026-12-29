@@ -68,7 +68,7 @@ class SynthesizeIfNullTest {
 
         Payload synthesized = synthesized(gate);
 
-        assertThat(synthesized).isInstanceOf(Payload.Present.class);
+        assertThat(synthesized).isInstanceOf(Payload.Bytes.class);
         assertThat(new String(bytesOf(synthesized), StandardCharsets.UTF_8)).isEqualTo("backfill");
     }
 

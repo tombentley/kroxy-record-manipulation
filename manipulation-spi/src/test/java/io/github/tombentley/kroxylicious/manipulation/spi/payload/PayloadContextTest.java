@@ -70,7 +70,7 @@ class PayloadContextTest {
 
             @Override
             public <T> Payload write(PayloadCodec<T> codec, T tree) {
-                return Payload.Present.tree(codec, tree);
+                return Payload.Tree.of(codec, tree);
             }
 
             @Override

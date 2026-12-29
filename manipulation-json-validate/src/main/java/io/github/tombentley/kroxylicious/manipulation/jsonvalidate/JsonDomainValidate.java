@@ -80,7 +80,8 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       first, with its own attribution;</li>
  *   <li>an <strong>empty</strong> member ({@code Payload.Empty} — the member exists but carries no bytes) is
  *       not JSON — zero bytes fails with a {@linkplain SchemaConformanceException};</li>
- *   <li>a <strong>present</strong> member ({@code Payload.Present}) is checked as below.</li>
+ *   <li>a <strong>byte-carrying</strong> member ({@code Payload.Bytes}, {@code Payload.SchemaTagged} or
+ *       {@code Payload.Tree}) is checked as below.</li>
  * </ul>
  *
  * <p>Two parse modes, discriminated by the presence of {@code service} — and by nothing else:</p>
@@ -165,7 +166,7 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
     /**
      * Configuration for the plugin.
      * @param service optional; the name of the {@code SchemaRegistryClientFactory} named service to resolve the
-     *               carried schema id against. Absent: the member is unframed strict JSON. Present: the member is a
+     *               carried schema id against. Absent: the member is unframed strict JSON. Byte-carrying: the member is a
      *               deframed JSON member (a {@code Deframe} step ahead stripped the framing; the tree is the
      *               carried one — no re-parse)
      * @param treeType optional tree-type token pinning the flavor the framed mode uses (matched
@@ -507,24 +508,19 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
             }
             // framed: the member must arrive deframed — a Deframe step ahead of this one stripped the framing
             // and tagged the payload with the schema identity; fail closed naming the missing step otherwise
-            Object schemaKey = member.schemaKey();
-            if (schemaKey == null) {
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
+            if (carried == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
                         "member carries no schema identity — a deframing step is not configured; "
                                 + "prepend Deframe (manipulation-frame) to the pipeline"));
             }
-            if (!(schemaKey instanceof Long id)) {
+            Long contentId = intContentId(carried);
+            if (contentId == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "the member carries a non-registry schema identity (" + schemaKey.getClass().getSimpleName()
+                        "the member carries a non-registry schema identity (" + carried.getClass().getSimpleName()
                                 + "); this plugin validates registry content ids"));
             }
-            long schemaId = id;
-            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
-                return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "schema id " + schemaId + " does not fit a signed 32-bit content id; the registry client "
-                                + "resolves int ids"));
-            }
-            return client.schemaForIdAsync((int) schemaId).thenApply(entry -> checkFramed(member, entry, context));
+            return client.schemaForIdAsync(contentId.intValue()).thenApply(entry -> checkFramed(member, entry, context));
         }
 
         private Result<Payload> checkFramed(Payload member, SchemaEntry entry, PayloadContext context) {
@@ -562,11 +558,22 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
             if (framing == null) {
                 return null;
             }
-            Object schemaKey = member.schemaKey();
-            if (!(schemaKey instanceof Long id)) {
+            Long id = intContentId(member.schemaId());
+            if (id == null) {
                 return null;
             }
             return JsonFramedShells.codecFor(framing, id);
+        }
+
+        /** The 32-bit content id of a registry-id identity, or null for anything else (a foreign or file-mode id). */
+        private static @Nullable Long intContentId(@Nullable io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried) {
+            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+                return (long) contentId.value();
+            }
+            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+                return (long) globalId.value();
+            }
+            return null;
         }
 
         /**

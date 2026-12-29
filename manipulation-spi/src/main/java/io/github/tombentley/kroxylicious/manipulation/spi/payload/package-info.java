@@ -87,7 +87,7 @@
  *       member. A deframed payload carries the identity its framing attested through
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#schemaId()} (a typed
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId} — the deprecated
- *       {@code schemaKey()} delegates to it), {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#rawSchemaType()}
+ *       {@code schemaKey()} reports the carrying codec's tag verbatim), {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#rawSchemaType()}
  *       (the open dispatch token, e.g. {@code AVRO}) and
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#resolvedSchema()} (opaque to this
  *       contract; the built-ins carry a schema entry whose own {@code schemaId()} equals the payload's — the

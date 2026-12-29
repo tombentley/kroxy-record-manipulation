@@ -13,10 +13,10 @@
  * <h2>What this is for</h2>
  * <p>Framing used to be re-implemented inside every framed plugin (framing {@code require} → fetch → parse).
  * This module owns it instead: one built-in head step ({@code Deframe}) produces a tree-backed payload tagged
- * {@code (ShellCodec, schemaKey)}; every plugin behind the head is framing-free and decodes through
- * {@code context.read(codec)} with a codec built for that {@code (shell, id)} pair — one parse per member across
- * the whole chain, and the registry artifact is fetched once per id (coalesced, per-step fetches hit the
- * poison-cached entry).</p>
+ * {@code (ShellCodec, schema id)} and carrying the fetched entry as its resolved schema; every plugin behind the
+ * head is framing-free and decodes through {@code context.read(codec)} with a codec built for that
+ * {@code (shell, id)} pair — one parse per member across the whole chain, and the registry artifact is fetched
+ * once per id (coalesced, per-step fetches hit the poison-cached entry).</p>
  *
  * <h2>Two framing families in this module</h2>
  * <p>{@code confluent} — the magic-byte envelope: one {@code 0x00} byte, a big-endian int32 schema id, then the

@@ -110,7 +110,7 @@ class ReframeTest {
         PayloadTransform reframe = reframe(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
-        assertThat(reTagged.schemaKey()).isEqualTo(43L);
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(43));
         assertThat(reTagged.framing().family()).isEqualTo("confluent");
         assertThat(copy(reTagged.bytes()))
                 .containsExactly(FrameTestSupport.frame(43L, FrameTestSupport.avroBinary(STRING_SCHEMA, "s", "tofu")));
@@ -124,7 +124,7 @@ class ReframeTest {
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
         assertThat(reTagged.framing().encoding()).isEqualTo("json");
-        assertThat(reTagged.schemaKey()).isEqualTo(42L);
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42));
         String payload = new String(copy(reTagged.bytes()), 5, reTagged.bytes().remaining() - 5,
                 StandardCharsets.UTF_8);
         assertThat(payload).isEqualTo("{\"s\":\"tofu\"}");
@@ -241,8 +241,8 @@ class ReframeTest {
         PayloadTransform reframe = reframe(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, context)
                 .toCompletableFuture().join()).root();
-        assertThat(reTagged.schemaKey()).isEqualTo(43L);
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(43));
         assertThat(reTagged.framing().header()).isEqualTo("__value_schema_id");
-        assertThat(reTagged.framing().encode(reTagged.schemaKey())).containsExactly(0, 0, 0, 43);
+        assertThat(reTagged.framing().encode(reTagged.schemaId())).containsExactly(0, 0, 0, 43);
     }
 }

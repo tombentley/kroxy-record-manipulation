@@ -45,7 +45,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
@@ -135,14 +134,16 @@ final class TestSupport {
             // record schema an empty record is a defective tree, which tree-typed AVRO conformance rejects
             tree = new GenericData.Record(schema);
         }
-        return PayloadContext.simple().writeFramed(shell, tree, ByteBuffer.wrap(framed(schemaId, member)));
+        return Payload.Tree.of(shell, tree, ByteBuffer.wrap(framed(schemaId, member)),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
     }
 
     /**
-     * A minimal framing shell with an unrecognised family, to drive the no-shell fallback path. Reports a Long
-     * schema identity through its tag (so the member is "deframed") and {@code framing() == this} (so the member
-     * is tree-backed with a framing descriptor) — but {@code family()} is one this build cannot re-frame, so
-     * the validate step has no shell and re-decodes the bytes.
+     * A minimal framing shell with an unrecognised family, to drive the no-shell fallback path. The member is
+     * built carrying a registry content id as its schema identity (so the member is "deframed") and
+     * {@code framing() == this} (so the member is tree-backed with a framing descriptor) — but
+     * {@code family()} is one this build cannot re-frame, so the validate step has no shell and re-decodes
+     * the bytes.
      */
     private static final class AlienFramedCodec
             implements PayloadCodec<Object>,
@@ -225,8 +226,9 @@ final class TestSupport {
         if (tree == null) {
             tree = MAPPER.createObjectNode();
         }
-        return PayloadContext.simple().writeFramed(new ConfluentJsonCodec(schemaId), tree,
-                ByteBuffer.wrap(framed(schemaId, document.getBytes(StandardCharsets.UTF_8))));
+        return Payload.Tree.of(new ConfluentJsonCodec(schemaId), tree,
+                ByteBuffer.wrap(framed(schemaId, document.getBytes(StandardCharsets.UTF_8))),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "JSON", null);
     }
 
     private static byte firstNonWhitespace(byte[] bytes) {

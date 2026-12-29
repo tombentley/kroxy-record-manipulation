@@ -14,8 +14,8 @@ import java.util.stream.Collectors;
  * The outcome of one payload-scope stage: one of the three cases below. This type is sealed; the permitted
  * subtypes are fixed, so exhaustive pattern matching without a default arm is safe.
  *
- * <p>Presence is the payload's own structure ({@link Payload.Null}, {@link Payload.Empty}, {@link Payload.Present});
- * validity and disposition are this type's currency, and never enter the {@code Payload} hierarchy.</p>
+ * <p>Presence is the payload's own structure ({@link Payload.Null}, {@link Payload.Empty}, and the byte-carrying
+ * cases); validity and disposition are this type's currency, and never enter the {@code Payload} hierarchy.</p>
  *
  * <ul>
  *   <li>{@link Value} — success: the member's post-stage payload. A {@code Value} whose root is the stage's

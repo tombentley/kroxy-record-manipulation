@@ -27,7 +27,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
  */
 final class PresenceMatch {
 
-    /** The presence cases a gate can act on. {@link Payload.Present} never matches a gate. */
+    /** The presence cases a gate can act on. The byte-carrying cases never match a gate. */
     enum MemberCase {
         /** The absent member (tombstone, keyless record, null-valued header occurrence). */
         NULL,

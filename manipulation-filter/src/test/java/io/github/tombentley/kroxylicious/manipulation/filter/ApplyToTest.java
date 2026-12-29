@@ -770,7 +770,7 @@ class ApplyToTest {
     }
 
     private static PayloadTransformService<Object> synthesizingPlugin(String value) {
-        // votes Value(Present(configured bytes)) for an absent member; passthrough otherwise
+        // votes Value(Bytes(configured bytes)) for an absent member; passthrough otherwise
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         return new PayloadTransformService<>() {
             @Override

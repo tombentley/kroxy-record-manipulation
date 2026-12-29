@@ -174,13 +174,14 @@ class AvroMaskFramedTest {
         }
     }
 
-    /** Builds a payload in the shape Deframe's head produces: tree-backed, tagged (ShellCodec, id). */
+    /** Builds a payload in the shape Deframe's head produces: tree-backed, tagged (ShellCodec, id), carrying the identity triple. */
     private static Payload deframedRecord(int schemaId, String schema, GenericRecord record) {
         Schema parsed = parse(schema);
-        return PayloadContext.simple().writeFramed(
+        return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
                         schemaId, parsed),
-                record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))));
+                record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
     }
 
     private static byte[] frame(int schemaId, byte[] payload) {
@@ -301,8 +302,11 @@ class AvroMaskFramedTest {
     void memberWithNonRegistrySchemaIdentityFailsClosed() {
         registry.register(1, PRIM_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-        // a tree-backed payload whose codec tag carries a non-Long schema key
-        Payload member = PayloadContext.simple().write(new ForeignKeyedCodec(), new Object());
+        // a tree-backed payload whose carried identity is a file-mode id — not a registry content id
+        Payload member = Payload.Tree.of(new ForeignKeyedCodec(), new Object(),
+                ByteBuffer.wrap(new byte[]{ 0x00 }),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId("AVRO", "0".repeat(64)),
+                "AVRO", null);
 
         Throwable t = failure(transform, member);
 
@@ -310,19 +314,7 @@ class AvroMaskFramedTest {
         Assertions.assertThat(t.getMessage()).contains("non-registry");
     }
 
-    @Test
-    void memberWithOutOfRangeSchemaIdFailsClosed() {
-        registry.register(1, PRIM_SCHEMA, "AVRO");
-        PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-        Payload member = treeBackedWithKey(4294967296L);
-
-        Throwable t = failure(transform, member);
-
-        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
-        Assertions.assertThat(t.getMessage()).contains("32-bit");
-    }
-
-    /** A tree-backed codec whose tag carries a foreign (non-Long) schema key. */
+    /** A tree-backed codec whose tag carries a foreign schema key. */
     private static final class ForeignKeyedCodec implements io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<Object> {
         private final io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag = new io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag(
                 ForeignKeyedCodec.class, "not-a-registry-id");
@@ -374,17 +366,17 @@ class AvroMaskFramedTest {
         }
     }
 
-    private static Payload treeBackedWithKey(Object key) {
+    private static Payload treeBackedWithId(io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId id) {
         GenericRecord record = prim(1, "s", new byte[]{ 1 }, true);
-        return PayloadContext.simple().writeFramed(
-                new KeyedCodec(key), record, ByteBuffer.wrap(encode(PRIM_SCHEMA, record)));
+        return Payload.Tree.of(
+                new KeyedCodec(id), record, ByteBuffer.wrap(encode(PRIM_SCHEMA, record)), id, "AVRO", null);
     }
 
-    /** A tree-backed codec tagged with an arbitrary (Long) schema key and the Confluent framing bytes. */
+    /** A tree-backed codec tagged with a typed schema id and no framing descriptor (not one of ours). */
     private static final class KeyedCodec implements io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<Object> {
         private final io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag;
 
-        private KeyedCodec(Object key) {
+        private KeyedCodec(io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId key) {
             this.tag = new io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag(KeyedCodec.class, key);
         }
 
@@ -780,7 +772,7 @@ class AvroMaskFramedTest {
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
         // a tree-backed payload tagged with our registry id but with a foreign codec: the fallback parse
         // succeeds on the carried bytes, the mask matches, and there is no framing to write back with
-        Payload member = treeBackedWithKey(1L);
+        Payload member = treeBackedWithId(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1));
 
         Throwable t = failure(transform, member);
 
@@ -792,8 +784,9 @@ class AvroMaskFramedTest {
     void aForeignPayloadThatDoesNotParseFailsAsNonConformance() {
         registry.register(1, PRIM_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-        // a tree-backed foreign codec (Long registry key) whose bytes the strict artifact rejects
-        Payload member = PayloadContext.simple().write(new GarbageBytesCodec(), new Object());
+        // a tree-backed foreign codec carrying a registry id whose bytes the strict artifact rejects
+        Payload member = Payload.Tree.of(new GarbageBytesCodec(), new Object(), ByteBuffer.wrap(new byte[]{ 0x7F }),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", null);
 
         Throwable t = failure(transform, member);
 

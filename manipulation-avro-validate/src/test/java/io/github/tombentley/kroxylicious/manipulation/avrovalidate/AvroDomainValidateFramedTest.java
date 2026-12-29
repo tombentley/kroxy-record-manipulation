@@ -229,10 +229,11 @@ class AvroDomainValidateFramedTest {
         try {
             Object datum = new org.apache.avro.generic.GenericDatumReader<>(parsed)
                     .read(null, org.apache.avro.io.DecoderFactory.get().binaryDecoder(payload, null));
-            return PayloadContext.simple().writeFramed(
+            return Payload.Tree.of(
                     new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
                             schemaId, parsed),
-                    datum, ByteBuffer.wrap(frame(schemaId, payload)));
+                    datum, ByteBuffer.wrap(frame(schemaId, payload)),
+                    new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
         }
         catch (java.io.IOException | RuntimeException e) {
             throw new IllegalStateException("the fixture bytes do not decode for the schema", e);
@@ -247,13 +248,14 @@ class AvroDomainValidateFramedTest {
         return framed;
     }
 
-    /** Builds a payload in the shape Deframe's head produces: tree-backed, tagged (ShellCodec, id). */
+    /** Builds a payload in the shape Deframe's head produces: tree-backed, tagged (ShellCodec, id), carrying the identity triple. */
     private static Payload deframedRecord(int schemaId, String schema, GenericRecord record) {
         Schema parsed = new Schema.Parser().parse(schema);
-        return PayloadContext.simple().writeFramed(
+        return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
                         schemaId, parsed),
-                record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))));
+                record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
     }
 
     private static Result<Payload> outcome(PayloadTransform transform, Payload member) throws Exception {
@@ -651,20 +653,22 @@ class AvroDomainValidateFramedTest {
 
     @Test
     void aForeignPayloadThatDoesNotParseFailsAsNonConformance() {
-        // a tree-backed payload with a registry schemaKey that is not one of ours — forces the fallback
+        // a tree-backed payload with a registry id that is not one of ours — forces the fallback
         // artifact parse, which fails closed on the bytes
         registry.register(1, INTS_SCHEMA, "AVRO");
         PayloadTransform transform = framed(
                 entry("$.a", 1L, check("int", "true", "m")));
 
-        Payload member = PayloadContext.simple().write(new GarbageAvroCodec(), new Object());
+        Payload member = Payload.Tree.of(new GarbageAvroCodec(), new Object(),
+                ByteBuffer.wrap(new byte[]{ 0x06, 0x7F }),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", null);
 
         Throwable t = failure(transform, member);
 
         Assertions.assertThat(t).isInstanceOf(SchemaConformanceException.class);
     }
 
-    /** A tree-backed codec that is not ours: forged schemaKey, garbage bytes, and not a {@code FramedCodec}. */
+    /** A tree-backed codec that is not ours: forged tag, garbage bytes, and not a {@code FramedCodec}. */
     private static final class GarbageAvroCodec
             implements io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<Object> {
 

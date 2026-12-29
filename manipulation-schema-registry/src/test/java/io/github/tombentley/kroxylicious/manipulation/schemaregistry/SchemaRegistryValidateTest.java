@@ -181,8 +181,9 @@ class SchemaRegistryValidateTest {
         GenericData.Record defective = new GenericData.Record(schema);
         defective.put("name", "gadget");
         defective.put("count", "not-an-int");
-        Payload member = PayloadContext.simple().writeFramed(new ConfluentAvroGenericCodec(1, schema), defective,
-                ByteBuffer.wrap(TestSupport.framed(1, TestSupport.avroWidget("gadget", 3))));
+        Payload member = Payload.Tree.of(new ConfluentAvroGenericCodec(1, schema), defective,
+                ByteBuffer.wrap(TestSupport.framed(1, TestSupport.avroWidget("gadget", 3))),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", null);
         PayloadTransform transform = configure(configService("registry", null));
 
         Throwable failure = failure(transform, member);
@@ -204,8 +205,9 @@ class SchemaRegistryValidateTest {
         GenericData.Record defective = new GenericData.Record(schema);
         defective.put("shade", new GenericData.EnumSymbol(enumType, "GREEN"));
         // the original bytes decode cleanly as RED; they are never consulted on the tree path
-        Payload member = PayloadContext.simple().writeFramed(new ConfluentAvroGenericCodec(60, schema), defective,
-                ByteBuffer.wrap(TestSupport.framed(60, new byte[]{ 0x00 })));
+        Payload member = Payload.Tree.of(new ConfluentAvroGenericCodec(60, schema), defective,
+                ByteBuffer.wrap(TestSupport.framed(60, new byte[]{ 0x00 })),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(60), "AVRO", null);
         PayloadTransform transform = configure(configService("registry", null));
 
         Throwable failure = failure(transform, member);
@@ -226,8 +228,9 @@ class SchemaRegistryValidateTest {
         Schema schema = new Schema.Parser().parse(itemsSchema);
         GenericData.Record big = new GenericData.Record(schema);
         big.put("items", Collections.nCopies(2_000_000, null));
-        Payload member = PayloadContext.simple().writeFramed(new ConfluentAvroGenericCodec(61, schema), big,
-                ByteBuffer.wrap(TestSupport.framed(61, new byte[]{ 0x00 })));
+        Payload member = Payload.Tree.of(new ConfluentAvroGenericCodec(61, schema), big,
+                ByteBuffer.wrap(TestSupport.framed(61, new byte[]{ 0x00 })),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(61), "AVRO", null);
         PayloadTransform transform = configure(configService("registry", null));
 
         Result<Payload> result = outcome(transform, member);

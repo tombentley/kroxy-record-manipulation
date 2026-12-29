@@ -95,11 +95,21 @@ public final class ConfluentJsonCodec implements PayloadCodec<JsonNode>, FramedC
     }
 
     @Override
-    public byte[] encode(Object schemaKey) {
-        if (!(schemaKey instanceof Long id)) {
-            throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
-                    "the confluent framing encodes a registry content id (a Long), not " + schemaKey);
+    public byte[] encode(Object schemaId) {
+        return ConfluentFraming.encodeId(intId(schemaId));
+    }
+
+    private static int intId(Object schemaId) {
+        if (schemaId instanceof Long longId) {
+            return longId.intValue();
         }
-        return ConfluentFraming.encodeId(id);
+        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+            return contentId.value();
+        }
+        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+            return globalId.value();
+        }
+        throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
+                "the confluent framing encodes a registry content id (a Long, a ContentId or a GlobalId32), not " + schemaId);
     }
 }

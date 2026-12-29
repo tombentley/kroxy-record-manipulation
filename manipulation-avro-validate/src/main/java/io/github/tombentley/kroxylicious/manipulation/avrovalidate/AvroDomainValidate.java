@@ -88,7 +88,8 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       first, with its own attribution;</li>
  *   <li>an <strong>empty</strong> member ({@code Payload.Empty} — the member exists but carries no bytes) is
  *       not Avro — zero bytes fails with a {@linkplain SchemaConformanceException};</li>
- *   <li>a <strong>present</strong> member ({@code Payload.Present}) is a deframed Avro member: the datum the
+ *   <li>a <strong>byte-carrying</strong> member ({@code Payload.Bytes}, {@code Payload.SchemaTagged} or
+ *       {@code Payload.Tree}) is a deframed Avro member: the datum the
  *       head decoded is reached through the member's own codec tag — no re-parse — and walked per entry.
  *       Conformance itself is the earlier steps' job ({@code Deframe}, then {@code SchemaRegistryValidate});
  *       a payload that does not conform fails there, never gets past the checks. The artifact is still fetched
@@ -531,24 +532,19 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
             }
             // the member must arrive deframed — a Deframe step ahead of this one stripped the framing and
             // tagged the payload with the schema identity; fail closed naming the missing step otherwise
-            Object schemaKey = member.schemaKey();
-            if (schemaKey == null) {
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
+            if (carried == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
                         "member carries no schema identity — a deframing step is not configured; "
                                 + "prepend Deframe (manipulation-frame) to the pipeline"));
             }
-            if (!(schemaKey instanceof Long id)) {
+            Long contentId = intContentId(carried);
+            if (contentId == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "the member carries a non-registry schema identity (" + schemaKey.getClass().getSimpleName()
+                        "the member carries a non-registry schema identity (" + carried.getClass().getSimpleName()
                                 + "); this plugin validates registry content ids"));
             }
-            long schemaId = id;
-            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
-                return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "schema id " + schemaId + " does not fit a signed 32-bit content id; the registry client "
-                                + "resolves int ids"));
-            }
-            return client.schemaForIdAsync((int) schemaId).thenApply(entry -> checkFramed(member, entry, context));
+            return client.schemaForIdAsync(contentId.intValue()).thenApply(entry -> checkFramed(member, entry, context));
         }
 
         private Result<Payload> checkFramed(Payload member, SchemaEntry entry, PayloadContext context) {
@@ -606,11 +602,22 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
             if (framing == null) {
                 return null;
             }
-            Object schemaKey = member.schemaKey();
-            if (!(schemaKey instanceof Long id)) {
+            Long id = intContentId(member.schemaId());
+            if (id == null) {
                 return null;
             }
             return AvroFramedShells.codecFor(framing, id, schema, framing.encoding());
+        }
+
+        /** The 32-bit content id of a registry-id identity, or null for anything else (a foreign or file-mode id). */
+        private static @Nullable Long intContentId(@Nullable io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried) {
+            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+                return (long) contentId.value();
+            }
+            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+                return (long) globalId.value();
+            }
+            return null;
         }
 
         private Result<Payload> checkMember(Payload member, org.apache.avro.Schema schema,

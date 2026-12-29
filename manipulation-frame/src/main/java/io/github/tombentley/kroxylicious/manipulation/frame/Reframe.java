@@ -155,17 +155,25 @@ public final class Reframe implements PayloadTransformService<Reframe.Config> {
                 // absent is absent; zero bytes is not ours to reject — Deframe/Validate enforce conformance
                 return CompletableFuture.completedFuture(Result.value(member));
             }
-            @edu.umd.cs.findbugs.annotations.Nullable
-            Object schemaKey = member.schemaKey();
+            // byte-carrying member that carries a framing descriptor: a deframed member produced by Deframe
+            // (or an equivalent resolving step) ahead of this one
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carriedId0 = member.schemaId();
             @edu.umd.cs.findbugs.annotations.Nullable
             io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
-            if (schemaKey == null || framing == null) {
+            if (carriedId0 == null || framing == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
                         "member carries no framing descriptor; re-framing requires a deframed member (prepend Deframe)"));
             }
-            if (!(schemaKey instanceof Long carriedId)) {
+            final int carriedId;
+            if (carriedId0 instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+                carriedId = contentId.value();
+            }
+            else if (carriedId0 instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+                carriedId = globalId.value();
+            }
+            else {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "the member carries a non-registry schema identity (" + schemaKey.getClass().getSimpleName()
+                        "the member carries a non-registry schema identity (" + carriedId0.getClass().getSimpleName()
                                 + "); Reframe re-frames registry content ids only"));
             }
             long targetId = config.targetId() != null ? config.targetId() : carriedId;
@@ -173,11 +181,6 @@ public final class Reframe implements PayloadTransformService<Reframe.Config> {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
                         "targetId " + targetId + " does not fit a signed 32-bit content id; the registry client "
                                 + "resolves int ids"));
-            }
-            if (carriedId > Integer.MAX_VALUE || carriedId < Integer.MIN_VALUE) {
-                return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "the member carries schema id " + carriedId + ", which does not fit a signed 32-bit "
-                                + "content id; the registry client resolves int ids"));
             }
             String carriedEncoding = framing.encoding();
             String carriedRawType = rawTypeOf(carriedEncoding);
@@ -189,11 +192,12 @@ public final class Reframe implements PayloadTransformService<Reframe.Config> {
             String encoding = config.encoding() != null ? config.encoding() : carriedEncoding;
             // the target entry is always fetched; the carried entry is fetched too when they differ and the
             // carried schema is needed to build the read shell (AVRO) — usually a cache hit, coalesced at the client
+            long carriedIdLong = carriedId;
             CompletableFuture<SchemaEntry> targetFetch = client.schemaForIdAsync((int) targetId);
-            CompletableFuture<SchemaEntry> carriedFetch = FramingSupport.RAW_AVRO.equals(carriedRawType) && targetId != carriedId
-                    ? client.schemaForIdAsync(carriedId.intValue())
+            CompletableFuture<SchemaEntry> carriedFetch = FramingSupport.RAW_AVRO.equals(carriedRawType) && targetId != carriedIdLong
+                    ? client.schemaForIdAsync(carriedId)
                     : targetFetch;
-            return carriedFetch.thenCombine(targetFetch, (carried, target) -> reframe(carried, target, carriedId, targetId, carriedEncoding, carriedRawType, encoding,
+            return carriedFetch.thenCombine(targetFetch, (carried, target) -> reframe(carried, target, carriedIdLong, targetId, carriedEncoding, carriedRawType, encoding,
                     member, context));
         }
 
@@ -236,7 +240,9 @@ public final class Reframe implements PayloadTransformService<Reframe.Config> {
             // read the tree through a carried-compatible shell: tag reuse returns the carried tree without
             // re-parsing; a new target id re-encodes + parses once through it
             Object tree = context.read(member, carriedShell);
-            Payload payload = context.write(targetShell, tree);
+            // the target entry rides the payload from here on — resolved, typed and carried as one unit
+            Payload payload = Payload.Tree.of(targetShell, tree, null,
+                    target.schemaId(), target.rawSchemaType(), target);
             return Result.value(payload);
         }
 

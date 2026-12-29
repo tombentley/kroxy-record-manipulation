@@ -45,7 +45,7 @@ public final class UpperCasePayload implements PayloadTransformService<UpperCase
     }
 
     private static java.util.concurrent.CompletionStage<Result<Payload>> upperCase(Payload member, PayloadContext context) {
-        if (!(member instanceof Payload.Present)) {
+        if (member instanceof Payload.Null || member instanceof Payload.Empty) {
             // presence passthrough: a stage that does not opt in passes the case through unchanged
             return CompletableFuture.completedFuture(Result.value(member));
         }

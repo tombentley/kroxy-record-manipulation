@@ -54,14 +54,15 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
  *       form matches the exact name, never a pattern; every occurrence (including duplicates) is
  *       transformed.</li>
  *   <li><b>Presence.</b> Every targeted member — every occurrence, for headers — flows through the pipeline in
- *       all cases; the nested step always sees one of the three presence cases. A member that is not there
+ *       all cases; the nested step always sees one of the presence cases. A member that is not there
  *       (a tombstone, a keyless record, a null-valued header occurrence) is a {@link Payload.Null}; a member
- *       that exists but carries no bytes is a {@link Payload.Empty}; otherwise it is a
- *       {@link Payload.Present}. What happens to the absent member is the nested step's business: a step that
+ *       that exists but carries no bytes is a {@link Payload.Empty}; otherwise it is one of the byte-carrying
+ *       cases ({@link Payload.Bytes}, {@link Payload.SchemaTagged} or {@link Payload.Tree}). What happens to
+ *       the absent member is the nested step's business: a step that
  *       does not opt in to presence handling passes the case through unchanged — so the record goes on
  *       byte- and header-identical — and failing an absent member is opt-in, by composing a gate (prepend
  *       {@code FailOnNull} in a {@code Chain}) rather than by a configuration key on this step. The outcome is
- *       mapped at the write-back, kind-aware: {@code Value(Present)} sets the member's bytes (or the
+ *       mapped at the write-back, kind-aware: {@code Value} sets the member's bytes (or the
  *       occurrence's), {@code Value(Empty)} sets a zero-byte member (or occurrence), {@code Value(Null)} leaves
  *       the member absent (or drops the occurrence), and {@link Result.Clear} ensures the targeted member is
  *       absent — {@code clearKey()} / {@code clearValue()} for the key and value (a no-op when already absent),
@@ -233,11 +234,11 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         if (header == null) {
             return null;
         }
-        Object schemaKey = out.schemaKey();
-        if (!(schemaKey instanceof Long id)) {
+        io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId schemaId = out.schemaId();
+        if (schemaId == null) {
             return null; // defensive — nothing sensible to encode
         }
-        byte[] encoded = framing.encode(id);
+        byte[] encoded = framing.encode(schemaId);
         boolean anyPresent = false;
         boolean anyStale = false;
         for (HeaderView occurrence : headers) {
@@ -374,7 +375,7 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             List<CompletionStage<Result<Payload>>> calls = new ArrayList<>(targets.size());
             for (int index : targets) {
                 HeaderView header = headers.get(index);
-                // a null-valued occurrence is a Null member; a zero-byte valued occurrence is Empty; otherwise Present
+                // a null-valued occurrence is a Null member; a zero-byte valued occurrence is Empty; otherwise a byte-carrying case
                 Payload payload = header.value() == null ? Payload.Null.INSTANCE : Payload.ofBytes(header.value());
                 inputs.add(payload);
                 calls.add(viaCall(payload, what, payloadContext));

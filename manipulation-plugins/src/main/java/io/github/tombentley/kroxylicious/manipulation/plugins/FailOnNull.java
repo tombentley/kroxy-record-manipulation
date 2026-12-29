@@ -48,7 +48,8 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
  *       {@link PermanentTransformException} naming this gate and the case it failed on. When nested in a
  *       {@code Chain}, the chain wraps the failure with the chain-step attribution
  *       ({@code chain step <k> ('FailOnNull') …}). The enclosing {@code ApplyTo} adds the member context.</li>
- *   <li>Every other member — including a {@link Payload.Present} member always — is carried through
+ *   <li>Every other member — any byte-carrying case ({@code Payload.Bytes}, {@code Payload.SchemaTagged}
+ *       or {@code Payload.Tree}) always — is carried through
  *       reference-identical. This gate never writes, never produces a {@code Clear} and never produces
  *       {@code Problems}.</li>
  *   <li>{@code match} is a list of the presence tokens {@code null} and {@code empty}, matched

@@ -77,15 +77,18 @@ class PayloadFramingTest {
     void aDeframedPayloadCarriesItsIdentityAndFraming() {
         FramedTestCodec shell = new FramedTestCodec(42L);
         ByteBuffer original = ByteBuffer.wrap(member(42L, "olleh"));
-        Payload payload = context.writeFramed(shell, "hello", original);
-        assertThat(payload.schemaKey()).isEqualTo(42L);
+        Object entry = new Object();
+        Payload payload = Payload.Tree.of(shell, "hello", original, new ContentId(42), "AVRO", entry);
+        assertThat(payload.schemaId()).isEqualTo(new ContentId(42));
+        assertThat(payload.rawSchemaType()).isEqualTo("AVRO");
+        assertThat(payload.resolvedSchema()).isSameAs(entry);
         assertThat(payload.framing()).isNotNull();
         assertThat(payload.framing().family()).isEqualTo("confluent");
         assertThat(payload.framing().prefixLength()).isEqualTo(5);
         assertThat(payload.framing().header()).isNull();
         assertThat(payload.framing().encoding()).isEqualTo("binary");
-        assertThat(payload.framing().encode(42L)).isEqualTo(new byte[]{ 0, 0, 0, 0, 42 });
-        assertThatThrownBy(() -> payload.framing().encode("not a long"))
+        assertThat(payload.framing().encode(new ContentId(42))).isEqualTo(new byte[]{ 0, 0, 0, 0, 42 });
+        assertThatThrownBy(() -> payload.framing().encode("not a registry id"))
                 .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
     }
 
@@ -117,7 +120,8 @@ class PayloadFramingTest {
         assertThat(Copying.copy(edited.bytes())).containsExactly(member(42L, "dlrow"));
         assertThat(Copying.copy(edited.unframedBytes())).containsExactly("dlrow".getBytes(StandardCharsets.UTF_8));
         assertThat(edited.framing()).isNotNull(); // the framing descriptor survives edits
-        assertThat(edited.schemaKey()).isEqualTo(42L);
+        // an edit through write() rides the tag alone — the carried identity is whoever writes attaches one
+        assertThat(edited.schemaId()).isNull();
     }
 
     @Test
@@ -150,14 +154,15 @@ class PayloadFramingTest {
 
             @Override
             public <T> Payload write(PayloadCodec<T> codec, T tree) {
-                return Payload.Present.tree(codec, tree);
+                return Payload.Tree.of(codec, tree);
             }
         };
         FramedTestCodec shell = new FramedTestCodec(42L);
         ByteBuffer original = ByteBuffer.wrap(member(42L, "olleh"));
         Payload payload = minimal.writeFramed(shell, "hello", original);
         assertThat(payload.framing()).isNotNull();
-        assertThat(payload.schemaKey()).isEqualTo(42L);
+        // the fallback loses the identity with the retention; the framing descriptor still rides the codec
+        assertThat(payload.schemaId()).isNull();
         // no original retained: bytes() comes from the memoized shell re-encode, not the source buffer
         assertThat(Copying.copy(payload.bytes())).containsExactly(member(42L, "olleh"));
         assertThat(Arrays.equals(Copying.copy(payload.bytes()), member(42L, "olleh"))).isTrue();

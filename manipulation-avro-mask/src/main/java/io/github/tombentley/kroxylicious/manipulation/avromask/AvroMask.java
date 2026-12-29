@@ -61,7 +61,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * <p>The typical use is redaction before a record leaves a trust boundary: {@code $.card.number} →
  * {@code "0000-0000-0000-0000"}, {@code $..cvv} → {@code "000"}.</p>
  *
- * <p>The member arrives deframed — the schema identity rides the payload ({@code Payload#schemaKey()}) —
+ * <p>The member arrives deframed — the schema identity rides the payload ({@code Payload#schemaId()}) —
  * and the datum is the tree the head decoded, reached through the member's own codec tag (no re-parse).
  * The registry is consulted for schema <em>resolution</em> only. Unless nothing matched, the member is
  * written back with the carried shell codec (same framing family, same schema id), which re-frames at the
@@ -74,7 +74,8 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       reference-identical <em>without inspection</em>;</li>
  *   <li>an <strong>empty</strong> member ({@code Payload.Empty} — the member exists but carries no bytes) is
  *       not Avro — zero bytes fails with a {@linkplain SchemaConformanceException};</li>
- *   <li>a <strong>present</strong> member ({@code Payload.Present}) is a deframed Avro member, masked as
+ *   <li>a <strong>byte-carrying</strong> member ({@code Payload.Bytes}, {@code Payload.SchemaTagged} or
+ *       {@code Payload.Tree}) is a deframed Avro member, masked as
  *       above.</li>
  * </ul>
  *
@@ -467,24 +468,19 @@ public final class AvroMask implements PayloadTransformService<AvroMask.Config> 
             }
             // the member must arrive deframed — a Deframe step ahead of this one stripped the framing and
             // tagged the payload with the schema identity; fail closed naming the missing step otherwise
-            Object schemaKey = member.schemaKey();
-            if (schemaKey == null) {
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
+            if (carried == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
                         "member carries no schema identity — a deframing step is not configured; "
                                 + "prepend Deframe (manipulation-frame) to the pipeline"));
             }
-            if (!(schemaKey instanceof Long id)) {
+            Long contentId = intContentId(carried);
+            if (contentId == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "the member carries a non-registry schema identity (" + schemaKey.getClass().getSimpleName()
+                        "the member carries a non-registry schema identity (" + carried.getClass().getSimpleName()
                                 + "); this plugin masks registry content ids"));
             }
-            long schemaId = id;
-            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
-                return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "schema id " + schemaId + " does not fit a signed 32-bit content id; the registry client "
-                                + "resolves int ids"));
-            }
-            return client.schemaForIdAsync((int) schemaId).thenApply(entry -> maskFramed(member, entry, context));
+            return client.schemaForIdAsync(contentId.intValue()).thenApply(entry -> maskFramed(member, entry, context));
         }
 
         private Result<Payload> maskFramed(Payload member, SchemaEntry entry, PayloadContext context) {
@@ -569,7 +565,10 @@ public final class AvroMask implements PayloadTransformService<AvroMask.Config> 
                         "the member was masked but carries no framing this plugin can re-apply; "
                                 + "a deframing step with a supported framing is required ahead of this step");
             }
-            return Result.value(context.write(shell, current));
+            // the member transits with its identity: the carried entry rides the rewritten tree, exactly as it
+            // rode the input — carried and replaced as one unit
+            return Result.value(Payload.Tree.of(shell, current, null,
+                    member.schemaId(), member.rawSchemaType(), member.resolvedSchema()));
         }
 
         /**
@@ -585,11 +584,22 @@ public final class AvroMask implements PayloadTransformService<AvroMask.Config> 
             if (framing == null) {
                 return null;
             }
-            Object schemaKey = member.schemaKey();
-            if (!(schemaKey instanceof Long id)) {
+            Long id = intContentId(member.schemaId());
+            if (id == null) {
                 return null;
             }
             return AvroFramedShells.codecFor(framing, id, schema, framing.encoding());
+        }
+
+        /** The 32-bit content id of a registry-id identity, or null for anything else (a foreign or file-mode id). */
+        private static @Nullable Long intContentId(@Nullable io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried) {
+            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+                return (long) contentId.value();
+            }
+            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+                return (long) globalId.value();
+            }
+            return null;
         }
 
         private void rejectPoisonedMasks(SchemaEntry entry, AvroSchemaParser artifact, TreeType flavor,

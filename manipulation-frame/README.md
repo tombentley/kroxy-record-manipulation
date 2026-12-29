@@ -9,7 +9,7 @@ identity rides the payload; the carried codec re-frames at the boundary.
 `manipulation-frame` owns the plumbing that used to be inlined in every framed plugin: read the frame (magic byte
 and big-endian int32 id, or a signed big-endian integer in a record header), fetch the registry-compiled schema
 (coalesced, compile at fetch, poison-cached), parse through a bounded artifact, and hand down a tree-backed payload
-tagged `(ShellCodec, schemaKey)`. `Deframe` is a new built-in payload-scope plugin; `Reframe` is the one step that
+tagged `(ShellCodec, schema id)` and carrying the fetched entry as its resolved schema. `Deframe` is a new built-in payload-scope plugin; `Reframe` is the one step that
 changes the member's target — a different schema id under the same family and encoding, or the same id under
 another encoding. Nothing else in this module implements plugins; it is the home of the framing pipeline's head and
 of its opt-in re-targeting step.
@@ -53,7 +53,7 @@ registry, and the record bytes.
 | Registry outage / 5xx storm → every record waits on HTTP | Fetches run on the client's executor (never the assembly thread); concurrent ids coalesce; transport failures are never cached — an outage surfaces as temporary failures immediately, not as a backlog |
 | A header-framing member carries a wrong or absurd `idBytes` width, or an id wider than int32 | Width checked at binding time (4 or 8 only); an 8-byte id beyond int32 fails permanently naming the header — it cannot be resolvable by the int-id registry client, and pretending otherwise would be a silent mis-frame |
 | A malicious producer relies on the proxy to decode what a consumer would reject | The head decodes independently of downstream consumers; a payload that does not conform fails permanently before any step that would act on it; failure messages carry code + locator only |
-| Steps behind the head are wrong about what they are looking at (wrong schema id in a tag, wrong tree) | Tag identity is codec-class-`==` + `schemaKey` `equals`; a mismatch deopts to re-encode+parse — always correct, never corruption; a tree that does not fit the codec's `treeType` never enters this step's output (the tree produced here <em>is</em> the artifact's datum) |
+| Steps behind the head are wrong about what they are looking at (wrong schema id in a tag, wrong tree) | Tag identity is codec-class-`==` + tag-key `equals` (the registry content id); a mismatch deopts to re-encode+parse — always correct, never corruption; a tree that does not fit the codec's `treeType` never enters this step's output (the tree produced here <em>is</em> the artifact's datum) |
 | An edited member re-encodes into bytes a conforming reader cannot decode (a step corrupts the tree) | Re-encoding goes through the same shells the framing descriptor was written for; downstream `SchemaRegistryValidate` validates the carried Avro tree structurally (tree-typed conformance, `AvroSchemaParser#validate`) as a fail-closed backstop for anything the encoder lets through — including the `int32` wrap and fractional-`int` truncation the writer permits silently |
 | Poisoned registry entry makes one hot id cost CPU per record | Whole-fetch content failures and compile failures are poison-cached per (id, flavor) for `negativeCacheTtl`; the in-flight future is itself the entry — a hot broken id costs one fetch per TTL |
 | An unconfigured `Deframe` ahead of a framed step, present in the config but missing from the pipeline | Downstream framed steps fail permanently on every member with a message naming the missing step (fail closed, loud); demos document the required wiring |
@@ -70,8 +70,9 @@ are trusted only to be an id the boundary can re-encode.
 - **Deframing is a built-in step, not a base class or a plugin interface.** One implementation; every framed
   pipeline gets it by configuring it (`ApplyTo → Chain → Deframe → …`). Validation-only and masking-only pipelines
   both work; no plugin-pair special cases.
-- **The payload carries the identity (`schemaKey`), not the frame.** Behind the head, a member is unframed bytes
-  plus a tag; the zero-marshalling rule (ADR 0011) does the rest: one parse per member across the chain.
+- **The payload carries the identity (`schemaId()`), not the frame.** Behind the head, a member is unframed bytes
+  plus a tag and the triple `schemaId()` / `rawSchemaType()` / `resolvedSchema()` riding the payload as one unit
+  (the fetched entry included); the zero-marshalling rule (ADR 0011) does the rest: one parse per member across the chain.
 - **The boundary re-frames via the carried codec; there is no terminal plugin.** `ApplyTo`'s existing
   `out.bytes()` call is the serialization boundary — encoding happens at most once, memoized; an unedited
   deframed payload returns the original buffer verbatim (no re-encode at all, for any format, for an unedited
@@ -112,7 +113,7 @@ configuration keys may gain additions; nothing here is a stable API surface for 
 ## See also
 
 - [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — configuration reference
-- [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the `Payload.schemaKey()` / `framing()` surface
+- [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the `Payload.schemaId()` / `framing()` surface
 - `manipulation-spi` — the payload seam the shells plug into
 - `manipulation-framing-confluent` — the wire primitives (`ConfluentFraming`, `HeaderFraming`) and the registry client
 - `manipulation-schema-registry` — the validation plugin that consumes deframed members

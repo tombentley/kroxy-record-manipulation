@@ -29,12 +29,12 @@ final class SimplePayloadContext implements PayloadContext {
 
     @Override
     public <T> Payload write(PayloadCodec<T> codec, T tree) {
-        return Payload.Present.tree(codec, tree);
+        return Payload.Tree.of(codec, tree);
     }
 
     @Override
     public <T> Payload writeFramed(PayloadCodec<T> codec, T tree, ByteBuffer originalMember) {
         Objects.requireNonNull(originalMember, "originalMember must not be null");
-        return Payload.Present.tree(codec, tree, originalMember);
+        return Payload.Tree.of(codec, tree, originalMember, null, null, null);
     }
 }

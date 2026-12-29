@@ -37,7 +37,9 @@ import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
@@ -47,6 +49,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
@@ -78,7 +81,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *
  * <p>What is checked, per member the enclosing {@code ApplyTo} targets:</p>
  * <ul>
- *   <li>the member was deframed — it carries a schema identity ({@code Payload#schemaKey()});</li>
+ *   <li>the member was deframed — it carries a schema identity ({@code Payload#schemaId()});</li>
  *   <li>the schema id is registered in the configured registry;</li>
  *   <li>the payload conforms to that schema, per the flavor selected (see {@code treeType} below).
  *       For {@code AVRO} the carried tree is validated against the compiled schema when the member is one of
@@ -104,7 +107,8 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       gate fails first, with its own attribution;</li>
  *   <li>an <strong>empty</strong> member ({@code Payload.Empty} — the member exists but carries no bytes) is
  *       not conformant — zero bytes fails with a {@linkplain SchemaConformanceException SchemaConformanceException};</li>
- *   <li>a <strong>present</strong> member ({@code Payload.Present}) is checked as above.</li>
+ *   <li>a <strong>byte-carrying</strong> member ({@code Payload.Bytes}, {@code Payload.SchemaTagged} or
+ *       {@code Payload.Tree}) is checked as above.</li>
  * </ul>
  *
  * <p>Schemas are fetched once per id and cached by the shared {@code SchemaRegistryClient} service; the schema is
@@ -461,31 +465,26 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
                 return CompletableFuture.failedFuture(new SchemaConformanceException(
                         List.of(new ValidationProblem("empty", "/", "zero bytes is not a conformant payload"))));
             }
-            // Payload.Present: the member must arrive deframed — a deframing step ahead of this one has
+            // byte-carrying member: the member must arrive deframed — a deframing step ahead of this one has
             // already stripped the framing and tagged the payload with the schema identity. Fail closed with
             // a message naming the missing step otherwise.
-            Object schemaKey = member.schemaKey();
-            if (schemaKey == null) {
+            SchemaId carried = member.schemaId();
+            if (carried == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
                         "member carries no schema identity — a deframing step is not configured; "
                                 + "prepend Deframe (manipulation-frame) to the pipeline"));
             }
-            if (!(schemaKey instanceof Long id)) {
+            Long contentId = intContentId(carried);
+            if (contentId == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "the member carries a non-registry schema identity (" + schemaKey.getClass().getSimpleName()
+                        "the member carries a non-registry schema identity (" + carried.getClass().getSimpleName()
                                 + "); this step validates registry content ids"));
-            }
-            long schemaId = id;
-            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
-                return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "schema id " + schemaId + " does not fit a signed 32-bit content id; the registry client "
-                                + "resolves int ids"));
             }
             // the bytes are valid only for the duration of this invocation and must not escape to another
             // thread, so the payload is copied and the check runs on the client's fetch executor (or inline,
             // when the schema is already cached)
             ByteBuffer unframed = member.unframedBytes();
-            return client.schemaForIdAsync((int) schemaId)
+            return client.schemaForIdAsync(contentId.intValue())
                     .thenApply(entry -> validate(member, entry, unframed, context));
         }
 
@@ -559,8 +558,8 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
             if (framing == null) {
                 return null;
             }
-            Object schemaKey = member.schemaKey();
-            if (!(schemaKey instanceof Long id)) {
+            Long id = intContentId(member.schemaId());
+            if (id == null) {
                 return null;
             }
             return JsonFramedShells.codecFor(framing, id);
@@ -581,11 +580,22 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
             if (framing == null) {
                 return null;
             }
-            Object schemaKey = member.schemaKey();
-            if (!(schemaKey instanceof Long id)) {
+            Long id = intContentId(member.schemaId());
+            if (id == null) {
                 return null;
             }
             return AvroFramedShells.codecFor(framing, id, artifact.schema(), framing.encoding());
+        }
+
+        /** The 32-bit content id of a registry-id identity, or null for anything else (a foreign or file-mode id). */
+        private static @Nullable Long intContentId(@Nullable SchemaId carried) {
+            if (carried instanceof ContentId contentId) {
+                return (long) contentId.value();
+            }
+            if (carried instanceof GlobalId32 globalId) {
+                return (long) globalId.value();
+            }
+            return null;
         }
 
         private TreeType selectFlavor(String rawType) {

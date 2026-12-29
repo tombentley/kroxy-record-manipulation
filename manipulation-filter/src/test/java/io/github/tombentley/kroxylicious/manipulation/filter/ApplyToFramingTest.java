@@ -62,7 +62,10 @@ class ApplyToFramingTest {
         private final CodecTag tag;
 
         EchoCodec(long schemaId) {
-            this.tag = new CodecTag(EchoCodec.class, schemaId);
+            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("schemaId does not fit a signed 32-bit content id");
+            }
+            this.tag = new CodecTag(EchoCodec.class, new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId((int) schemaId));
         }
 
         @Override
@@ -118,12 +121,19 @@ class ApplyToFramingTest {
         }
 
         @Override
-        public byte[] encode(Object schemaKey) {
-            if (!(schemaKey instanceof Long id)) {
-                throw new PermanentTransformException("expected a Long schema id, not " + schemaKey);
+        public byte[] encode(Object schemaId) {
+            final int id;
+            if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+                id = contentId.value();
+            }
+            else if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+                id = globalId.value();
+            }
+            else {
+                throw new PermanentTransformException("expected a registry content id, not " + schemaId);
             }
             ByteBuffer out = ByteBuffer.allocate(4);
-            out.putInt((int) (long) id);
+            out.putInt(id);
             return out.array();
         }
     }
@@ -138,13 +148,15 @@ class ApplyToFramingTest {
         public PayloadTransform configure(Config config,
                                           io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
             return (member, context1) -> {
-                if (!(member instanceof Payload.Present)) {
+                if (member instanceof Payload.Null || member instanceof Payload.Empty) {
                     return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
                 }
                 String tree = context1.read(member, new EchoCodec(0));
-                EchoCodec shell = new EchoCodec(config.targetId());
+                EchoCodec shell = new EchoCodec(config.targetId().intValue());
                 return java.util.concurrent.CompletableFuture.completedFuture(
-                        Result.value(context1.writeFramed(shell, tree, member.bytes())));
+                        Result.value(Payload.Tree.of(shell, tree, member.bytes(),
+                                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(config.targetId().intValue()),
+                                "ECHO", null)));
             };
         }
     }
@@ -156,14 +168,16 @@ class ApplyToFramingTest {
         public PayloadTransform configure(RetagPayload.Config config,
                                           io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
             return (member, context1) -> {
-                if (!(member instanceof Payload.Present)) {
+                if (member instanceof Payload.Null || member instanceof Payload.Empty) {
                     return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
                 }
                 String tree = context1.read(member, new EchoCodec(0));
-                EchoCodec shell = new EchoCodec(config.targetId());
+                EchoCodec shell = new EchoCodec(config.targetId().intValue());
                 // no original retained: this one re-encodes
                 return java.util.concurrent.CompletableFuture.completedFuture(
-                        Result.value(context1.write(shell, tree.toUpperCase(java.util.Locale.ROOT))));
+                        Result.value(Payload.Tree.of(shell, tree.toUpperCase(java.util.Locale.ROOT), null,
+                                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(config.targetId().intValue()),
+                                "ECHO", null)));
             };
         }
     }

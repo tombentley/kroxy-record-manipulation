@@ -13,9 +13,10 @@ import java.util.concurrent.CompletionStage;
  * record's key, its value, or one of its headers. A step may rewrite the payload — masking, redaction,
  * encryption, format conversion — or observe it and change nothing.
  *
- * <p>Steps always see one of the three {@link Payload} cases: {@link Payload.Null} when the member is absent
+ * <p>Steps always see one of the {@link Payload} cases: {@link Payload.Null} when the member is absent
  * (a tombstone, a keyless record, a null-valued header occurrence), {@link Payload.Empty} when the member
- * exists but carries no bytes, or {@link Payload.Present} otherwise. There is no "absent members are skipped":
+ * exists but carries no bytes, or one of the byte-carrying cases otherwise ({@link Payload.Bytes},
+ * {@link Payload.SchemaTagged} or {@link Payload.Tree}). There is no "absent members are skipped":
  * absence is the member's case, visible to the stage itself. A stage that does not opt in to presence handling
  * passes the case through unchanged — {@code Null} in, {@code Null} out — and the record goes on unchanged.</p>
  *
@@ -47,7 +48,7 @@ public interface PayloadTransform {
 
     /**
      * Applies this step to the given member's payload.
-     * @param member the member's payload — one of {@link Payload.Null}, {@link Payload.Empty}, {@link Payload.Present} (never null)
+     * @param member the member's payload — one of {@link Payload.Null}, {@link Payload.Empty}, {@link Payload.Bytes}, {@link Payload.SchemaTagged}, {@link Payload.Tree} (never null)
      * @param context the seam for reading and re-encoding the payload (never null)
      * @return a stage completing with the outcome (never null; a {@link Result.Value}, {@link Result.Problems} or {@link Result.Clear})
      */

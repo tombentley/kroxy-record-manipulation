@@ -27,7 +27,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 /**
  * A presence gate: synthesizes a configured value for the absent member, and passes every other member through
- * unchanged. The {@code Null}→{@code Present} spelling of the presence gates — for test data generation, for
+ * unchanged. The {@code Null}→{@code Bytes} spelling of the presence gates — for test data generation, for
  * backfilling a header that is only sometimes present, for giving a downstream validator a value to chew on:
  *
  * <pre>{@code
@@ -46,9 +46,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
  *
  * <p>Behaviour:</p>
  * <ul>
- *   <li>A {@link Payload.Null} member is replaced by a {@link Payload.Present} carrying the configured bytes;
+ *   <li>A {@link Payload.Null} member is replaced by a {@link Payload.Bytes} carrying the configured bytes;
  *       downstream steps in the same pipeline see ordinary bytes, not a hole.</li>
- *   <li>Any other member — {@link Payload.Present} and {@link Payload.Empty} alike — is carried through
+ *   <li>Any other member — the byte-carrying cases and {@link Payload.Empty} alike — is carried through
  *       reference-identical. This gate never fires on a member that exists.</li>
  *   <li>{@code value} is required and must decode to at least one byte (a zero-byte synthesis is rejected at
  *       startup — leave the absent member absent by omitting the step instead). {@code encoding} selects how

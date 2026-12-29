@@ -46,8 +46,10 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  * schema id for {@code framing: confluent}; a signed big-endian integer in a record header for
  * {@code framing: header}), fetches the registry-compiled schema (coalesced, compile at fetch, poison-cached —
  * exactly as every framed plugin did inline), parses the payload through a bounded artifact, and returns a
- * tree-backed payload tagged {@code (ShellCodec, schemaKey)} — the payload <em>is</em> the raw member, decoded,
- * with its identity in the tag. Every step behind this one is framing-free.
+ * tree-backed payload tagged {@code (ShellCodec, schema id)} and carrying the fetched entry as its resolved
+ * schema — the payload <em>is</em> the raw member, decoded, with its identity in the tag and the triple
+ * {@code (schemaId, rawSchemaType, resolvedSchema)} riding the payload. Every step behind this one is
+ * framing-free.
  *
  * <p>The typical use is an {@code INTO_CLUSTER} manipulation whose terminal {@code onError} policy is
  * {@code respond} or {@code fail}: a record that fails framing or conformance never lands. The typical nesting
@@ -273,7 +275,7 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
                 return CompletableFuture.failedFuture(new SchemaConformanceException(List.of(
                         new ValidationProblem("empty", "/", "zero bytes is not a conformant payload"))));
             }
-            // Payload.Present: the bytes are valid only for the duration of this invocation and must not
+            // byte-carrying member: the bytes are valid only for the duration of this invocation and must not
             // escape to another thread, so the frame is read synchronously and the fetch is awaited on the
             // returned stage — records referencing one uncached id are coalesced onto a single fetch
             final long schemaId;
@@ -312,7 +314,7 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
             ByteBuffer memberBytes = member.bytes();
             ByteBuffer unframed = FramingSupport.unframed(memberBytes, prefix);
             long id = schemaId;
-            return client.schemaForIdAsync((int) id).thenApply(entry -> deframed(entry, unframed, member, memberBytes, context, id));
+            return client.schemaForIdAsync((int) id).thenApply(entry -> deframed(entry, unframed, member, memberBytes, id));
         }
 
         /** The first occurrence of the header wins (duplicates are left on the wire, rewritten at the boundary). */
@@ -327,19 +329,19 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
         }
 
         private Result<Payload> deframed(SchemaEntry entry, ByteBuffer unframed, Payload member,
-                                         ByteBuffer memberBytes, PayloadContext context, long schemaId) {
+                                         ByteBuffer memberBytes, long schemaId) {
             String rawType = entry.rawSchemaType();
             if (FramingSupport.RAW_AVRO.equals(rawType.trim().toUpperCase(java.util.Locale.ROOT))) {
-                return deframedAvro(entry, unframed, memberBytes, context, schemaId);
+                return deframedAvro(entry, unframed, memberBytes, schemaId);
             }
             if (FramingSupport.RAW_JSON.equals(rawType.trim().toUpperCase(java.util.Locale.ROOT))) {
-                return deframedJson(entry, member, memberBytes, context, schemaId);
+                return deframedJson(entry, member, memberBytes, schemaId);
             }
             throw new PermanentTransformException("no framing shell for raw schema type '" + rawType + "'");
         }
 
         private Result<Payload> deframedAvro(SchemaEntry entry, ByteBuffer unframed, ByteBuffer memberBytes,
-                                             PayloadContext context, long schemaId) {
+                                             long schemaId) {
             String rawType = entry.rawSchemaType();
             TreeType flavor = selectFlavor(entry, rawType);
             AvroSchemaParser artifact = entry.compiledAs(AvroSchemaParser.class, flavor);
@@ -354,12 +356,13 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
             }
             Schema schema = artifact.schema();
             PayloadCodec<Object> shell = shellObject(schemaId, FramingSupport.RAW_AVRO, "binary", schema);
-            Payload payload = context.writeFramed(shell, value.root(), memberBytes);
+            Payload payload = Payload.Tree.of(shell, value.root(), memberBytes,
+                    entry.schemaId(), entry.rawSchemaType(), entry);
             return Result.value(payload);
         }
 
         private Result<Payload> deframedJson(SchemaEntry entry, Payload member, ByteBuffer memberBytes,
-                                             PayloadContext context, long schemaId) {
+                                             long schemaId) {
             String rawType = entry.rawSchemaType();
             selectFlavor(entry, rawType); // fail closed on an ambiguous/unpinnable JSON raw type, same as AVRO
             PayloadCodec<JsonNode> shell = shellJson(schemaId);
@@ -371,7 +374,8 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
                 throw new SchemaConformanceException(List.of(
                         new ValidationProblem("parse", "/", "payload is not JSON")));
             }
-            Payload payload = context.writeFramed(shell, tree, memberBytes);
+            Payload payload = Payload.Tree.of(shell, tree, memberBytes,
+                    entry.schemaId(), entry.rawSchemaType(), entry);
             return Result.value(payload);
         }
 
