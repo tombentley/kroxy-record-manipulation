@@ -4,29 +4,43 @@
 # Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 #
 
-# Kroxylicious demo proxy: INTO_CLUSTER conformance THEN masking, composed as a Chain
-# inside an ApplyTo nesting SchemaRegistryValidate ahead of AvroMask.
-# Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
+# Kroxylicious demo proxy: fetch-path (OUT_OF_CLUSTER) AvroMask for ONE consumer subject.
+#
+# The topic holds pristine payment records; redaction happens on the way OUT, never on the way
+# in. Clients produce to localhost:9199 (the proxy), which forwards to Kafka on localhost:9093 —
+# the broker's SASL_PLAINTEXT listener, SCRAM-SHA-512, with two dummy users (analytics and
+# fraud-investigator, deliberately committed to the rig). SaslInspection runs ahead of
+# RecordManipulation and observes the client↔broker exchange (SASL passthrough inspection — the
+# broker remains the authenticator; the proxy never terminates it) and builds the
+# User(<sasl authorized id>) principal. RecordManipulation matches clientSubject against it:
+# User(analytics) gets the redacted view; any other authenticated subject (e.g.
+# fraud-investigator) gets pristine bytes. The produce path is untouched by this config —
+# direction matches OUT_OF_CLUSTER only. An anonymous client cannot traverse this path at all
+# (the broker demands SCRAM on :9093); consumed directly at :9092 it is pristine too.
 #
 # __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
 # Confluent-compatibility API by default — http://localhost:8080/apis/ccompat/v7 — or the
 # Confluent Schema Registry at http://localhost:8081 with --registry confluent).
 # Do not run this file directly; use up.sh.
 #
-# Ordering is deliberate: conformance first, then masking — anything that reads the value
-# must run before the step that destroys it (the reference's ordering rule:
-# conformance → domain validation → masking). A payload that does not conform to the
-# schema fails as a SchemaConformanceException and never reaches the mask.
+# Deframe fails a non-conformant payload at the head — a payload that does not conform to its
+# schema never reaches the mask. The conformance-then-destroy ordering lesson lives on in
+# demo/avro-domain-validate; this scenario composes the minimal chain, Deframe → AvroMask.
 #
 # The masks, chosen on framed Avro, positions the fixtures exercise:
 #   $.card.number → "0000000000000000"   the PAN stand-in (a string position; coerces directly)
 #   $..cvv        → "000"                every cvv at any depth (here: exactly /card/cvv)
 #   $.card.holder → "***"                the cardholder name
-# Untouched positions (id, amount, loyaltyTier, notes, meta) are never copied.
+# Untouched positions (id, amount, expiry, loyaltyTier, notes, meta) are never copied.
+#
+# On failures: this manipulation's onError policy is `respond`. On the fetch path that rewrites
+# each failed partition in place — records=null and INVALID_RECORD — sibling partitions deliver
+# normally. The consumer observes the partition error (see the README's failure parts); no
+# half-masked member crosses.
 ---
 clusterDefinitions:
   - name: demo-cluster
-    bootstrapServers: localhost:9092
+    bootstrapServers: localhost:9093
 virtualClusters:
   - name: demo
     target:
@@ -36,8 +50,13 @@ virtualClusters:
         portIdentifiesNode:
           bootstrapAddress: localhost:9199
     filters:
+      - sasl-inspection
       - manipulation
 filterDefinitions:
+  - name: sasl-inspection
+    type: SaslInspection
+    config:
+      enabledMechanisms: [ "SCRAM-SHA-512" ]   # PLAIN stays disabled — no cleartext-password mechanism
   - name: manipulation
     type: RecordManipulation
     config:
@@ -48,7 +67,12 @@ filterDefinitions:
           config:
             url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
       manipulations:
-        - when: { direction: INTO_CLUSTER }
+        - when:
+            direction: OUT_OF_CLUSTER
+            clientSubject:
+              containsPrincipal:
+                withType: io.kroxylicious.proxy.authentication.User
+                withName: analytics
           then:
             onError: { policy: respond }
             steps:
@@ -63,10 +87,7 @@ filterDefinitions:
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
-                          config:
-                            service: registry
-                        - plugin: AvroMask                 # 3. then destroy the values, never before
+                        - plugin: AvroMask         # 2. redact on the way out, never before
                           config:
                             service: registry
                             masks:

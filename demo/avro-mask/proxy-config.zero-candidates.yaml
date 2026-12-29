@@ -6,11 +6,17 @@
 
 # Deliberately broken demo config: masks[0] selects a field that does not exist in the schema
 # ($.card.pan — a typo of $.card.number). The proxy STARTS fine — every mistake here is a
-# schema-relative verdict startup cannot see. At the FIRST record under the schema id, the
-# configured entries are enumerated against the compiled schema; this one enumerates zero
-# candidate positions, so the artifact is poisoned permanently: the first record fails naming
-# masks[0], the schema id and "the artifact is poisoned" — and so does every record after it,
-# valid ones included. A different schema is a different artifact and is unaffected.
+# schema-relative verdict startup cannot see. At the FIRST fetched record under the schema id,
+# the configured entries are enumerated against the compiled schema; this one enumerates zero
+# candidate positions, so the artifact is poisoned permanently: that fetch fails naming
+# masks[0], the schema id and "the artifact is poisoned" — and so does every fetch after it,
+# valid records included. A different schema is a different artifact and is unaffected.
+#
+# On this fetch path the poison claims the WHOLE partition: the failed batch is rewritten to
+# records=null with INVALID_RECORD, so the consumer sees the partition error and no record
+# crosses — not the poisoned one, not its batch siblings. The produce path is untouched
+# (out of scope — direction matches OUT_OF_CLUSTER only), so the poisoned record lands in the
+# topic on the way in and fails on the way out, every time.
 #
 # Fix: correct the path and restart the proxy (demo/rig/up.sh with the main config).
 # Use with:
@@ -18,7 +24,7 @@
 ---
 clusterDefinitions:
   - name: demo-cluster
-    bootstrapServers: localhost:9092
+    bootstrapServers: localhost:9093
 virtualClusters:
   - name: demo
     target:
@@ -28,8 +34,13 @@ virtualClusters:
         portIdentifiesNode:
           bootstrapAddress: localhost:9199
     filters:
+      - sasl-inspection
       - manipulation
 filterDefinitions:
+  - name: sasl-inspection
+    type: SaslInspection
+    config:
+      enabledMechanisms: [ "SCRAM-SHA-512" ]
   - name: manipulation
     type: RecordManipulation
     config:
@@ -40,7 +51,12 @@ filterDefinitions:
           config:
             url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
       manipulations:
-        - when: { direction: INTO_CLUSTER }
+        - when:
+            direction: OUT_OF_CLUSTER
+            clientSubject:
+              containsPrincipal:
+                withType: io.kroxylicious.proxy.authentication.User
+                withName: analytics
           then:
             onError: { policy: respond }
             steps:
@@ -55,10 +71,7 @@ filterDefinitions:
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
-                          config:
-                            service: registry
-                        - plugin: AvroMask                 # 3. masks[0] can never match anything in this schema
+                        - plugin: AvroMask         # 2. masks[0] can never match anything in this schema
                           config:
                             service: registry
                             masks:

@@ -272,3 +272,21 @@ decode path must render the stand-in date); T6 requires T5.
   section; not a blocker.
 - **Positive-match caveat** — reviewers must not "fix" the demo into overclaiming deny-by-default
   redaction.
+  **[T4, checked offline: the four configs now front `localhost:9093` (the SASL listener), not 9092 —
+  verified against kafka 4.3.1 bytecode that SASL is unworkable on the PLAINTEXT listener the config used to
+  target: on a PLAINTEXT channel an SaslHandshake request reaches `KafkaApis.handleSaslHandshakeRequest`,
+  which always answers ILLEGAL_SASL_STATE (the network layer consumes SASL frames only on SASL channels),
+  and pre-authentication requests on a SASL channel never reach `KafkaApis` at all (channel not READY).
+  So SCRAM-through-proxy forced the gateway's target to :9093, which in turn means an anonymous
+  (PLAINTEXT, no SASL) client cannot traverse the proxy at all — the acceptance criterion's anonymous leg
+  is documented as the direct `:9092` path (pristine, by construction) rather than as a through-proxy
+  no-match; through the proxy there is no anonymous leg to run. Producer and consumer SCRAM clients are
+  exercised via `--sasl-mechanism SCRAM-SHA-512 --sasl-jaas-config` on `record send`/`record consume`.
+  Fetch-path `respond` rewrites the failed partition to `records=null` + INVALID_RECORD (code 87,
+  confirmed in kafka-clients 4.3.1 bytecode: `FetchCollector.handleInitializeErrors` falls through to
+  IllegalStateException for unlisted codes), so `consume` prints a `FAILED` line naming the offset; failure
+  ordering in the walkthrough keeps the non-conformant fixture last because it bricks the partition for
+  everyone. Offline verification only (no Podman in the authoring session): the four configs deserialize
+  against the project's own config records (direction, clientSubject, masks, Deframe/AvroMask chain); the
+  walkthrough's produce/consume flows and the log-line expectations are unverified — bring-up on both
+  registries is outstanding and may amend this note.]**
