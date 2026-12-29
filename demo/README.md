@@ -62,9 +62,11 @@ project's `kroxylicious.version` pin.
   restart. `--fresh` recreates the containers for a clean slate. `down.sh` stops the proxy and removes
   the containers. Switching registries needs `down.sh` or `--fresh` (the rig will not adopt a Confluent
   registry when you asked for Apicurio).
-- **Fixed localhost ports**: 9092 (broker), 8080 (Apicurio), 8081 (Confluent SR), 9199 (proxy). If one is
-  taken, stop the offender — there is no port remapping by design. `KAFKA_IMAGE`/`APICURIO_IMAGE`/
-  `CONFLUENT_IMAGE` can point at different images; those paths are not tested.
+- **Fixed localhost ports**: 9092 (broker, PLAINTEXT), 9093 (broker, SCRAM-SHA-512 SASL_PLAINTEXT with two
+  dummy users for subject-targeted scenarios), 9094 (broker, internal KRaft controller), 8080 (Apicurio),
+  8081 (Confluent SR), 9199 (proxy). If one is taken, stop the offender — there is no port remapping by
+  design. `KAFKA_IMAGE`/`APICURIO_IMAGE`/`CONFLUENT_IMAGE` can point at different images; those paths are
+  not tested.
 - **Fixtures are source-controlled text** (JSON), never binaries. Frames and Avro payloads are generated
   on demand by `demo/rig/record`; invalid documents differ from valid ones in exactly one specific way.
 - **Scenario-to-scenario references by path only** (e.g. `proxy-misconfiguration` reuses the flagship

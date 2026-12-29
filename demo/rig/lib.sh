@@ -16,9 +16,21 @@ APICURIO_IMAGE="${APICURIO_IMAGE:-docker.io/apicurio/apicurio-registry:latest}"
 CONFLUENT_IMAGE="${CONFLUENT_IMAGE:-docker.io/confluentinc/cp-schema-registry:latest}"
 
 KAFKA_PORT=9092
+KAFKA_SASL_PORT=9093
+# The apache/kafka image's built-in default binds the KRaft controller on :9093, so the rig moves it to
+# :9094 to make room for the SASL_PLAINTEXT listener the avro-mask scenario needs (see README).
+KAFKA_CONTROLLER_PORT=9094
 APICURIO_PORT=8080
 CONFLUENT_PORT=8081
 PROXY_PORT=9199
+
+# Dummy SCRAM-SHA-512 credentials for the SASL_PLAINTEXT listener, deliberately committed to the repo
+# (see the README's threat model). They exist so demos can show subject-targeted behaviour against a
+# throwaway localhost broker; they are not secrets and must not be reused anywhere.
+DEMO_ANALYTICS_USER=analytics
+DEMO_ANALYTICS_PASSWORD=analytics
+DEMO_FRAUD_INVESTIGATOR_USER=fraud-investigator
+DEMO_FRAUD_INVESTIGATOR_PASSWORD=fraud-investigator
 
 log()  { printf '\n=== %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
@@ -50,6 +62,15 @@ registry_url() {
 
 # kafka_ready
 kafka_ready() { podman exec "$DEMO_KAFKA" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:${KAFKA_PORT} --list; }
+
+# kafka_sasl_listener_configured
+# A broker container created before the SASL_PLAINTEXT listener was introduced has no :9093 — clients would
+# get connection-refused while up.sh reports success. Fail loudly instead, with the fix.
+kafka_sasl_listener_configured() {
+    local env
+    env=$(podman inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$DEMO_KAFKA") || return 1
+    grep -q 'KAFKA_LISTENERS=.*SASL_PLAINTEXT' <<< "$env"
+}
 
 # registry_ready <registry>
 registry_ready() { curl -sf "$(registry_url "$1")/subjects"; }

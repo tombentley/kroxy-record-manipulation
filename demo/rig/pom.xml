@@ -13,9 +13,10 @@
 
   <!-- Not a module of the parent reactor. Builds just enough classpath (proxy runtime + the manipulation
        plugin jars from the local repository, plus the Kafka client and Avro) to compile and run the demo
-       proxy launcher and the record tool on the host. Run `mvn install` in the repo root first so the
-       0.1.0-SNAPSHOT plugin jars are present; otherwise the proxy starts with
-       "Unknown plugin instance" and no scenario works. -->
+       proxy launcher and the record tool on the host. Also carries the kroxylicious-sasl-inspection
+       filter so scenarios can find the client's authenticated subject (SaslInspection). Run
+       `mvn install` in the repo root first so the 0.1.0-SNAPSHOT plugin jars are present; otherwise
+       the proxy starts with "Unknown plugin instance" and no scenario works. -->
   <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
   <artifactId>demo-rig</artifactId>
   <version>0.1.0-SNAPSHOT</version>
@@ -79,6 +80,15 @@
       <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
       <artifactId>manipulation-frame</artifactId>
       <version>0.1.0-SNAPSHOT</version>
+    </dependency>
+    <!-- SaslInspection — the filter the avro-mask scenario uses to make the client's authenticated
+         principal available to clientSubject matchers (OUT_OF_CLUSTER fetch-path redaction).
+         Discovered through the proxy runtime's plugin registry, so it must be on the proxy classpath:
+         without it the proxy dies at startup with "Unknown plugin instance for name 'SaslInspection'". -->
+    <dependency>
+      <groupId>io.kroxylicious</groupId>
+      <artifactId>kroxylicious-sasl-inspection</artifactId>
+      <version>0.25.1</version>
     </dependency>
     <!-- AvroMask and its dependencies (the AVRO path binding, the coercion engine). -->
     <dependency>

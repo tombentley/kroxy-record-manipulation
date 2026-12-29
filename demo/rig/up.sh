@@ -5,7 +5,9 @@
 # Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 #
 
-# Demo rig: stand up Kafka (+ schema registry, if the config wants one) + the demo proxy, on localhost.
+# Demo rig: stand up Kafka (PLAINTEXT on :9092, SCRAM-SHA-512 SASL_PLAINTEXT on :9093; the KRaft
+# controller moves to :9094) (+ schema registry, if the config wants one) + the demo proxy, on localhost.
+# Two dummy SCRAM users ('analytics', 'fraud-investigator') are bootstrapped into the broker on every run.
 #
 #   up.sh [--registry apicurio|confluent] [--config PATH] [--timeout SECONDS]
 #
@@ -76,7 +78,7 @@ while [ $# -gt 0 ]; do
         --timeout)       TIMEOUT="${2:?--timeout needs a value}";   shift 2 ;;
         --with-registry) WITH_REGISTRY=1;                           shift   ;;
         --fresh)         FRESH=1;                                   shift   ;;
-        -h|--help)       sed -n '2,26p' "$0"; exit 0 ;;   # header comment block above
+        -h|--help)       sed -n '2,27p' "$0"; exit 0 ;;   # header comment block above
         *) fail "unknown argument: $1 (try --help)" ;;
     esac
 done
@@ -106,12 +108,46 @@ if [ "$FRESH" = 1 ]; then
 fi
 if kafka_ready >/dev/null 2>&1; then
     log "Kafka already running; reusing (schemas/topics survive a proxy restart; --fresh for a clean slate)"
+    if ! kafka_sasl_listener_configured; then
+        fail "the running '$DEMO_KAFKA' container has no SASL_PLAINTEXT listener (it predates it).
+       The avro-mask scenario needs :${KAFKA_SASL_PORT}. Run demo/rig/down.sh (or pass --fresh) and bring the rig up again."
+    fi
 else
     log "starting Kafka ($KAFKA_IMAGE, host network)"
     podman rm -f "$DEMO_KAFKA" >/dev/null 2>&1 || true
-    podman run -d --name "$DEMO_KAFKA" --network host "$KAFKA_IMAGE" >/dev/null
+    # Explicit env config: overriding any of it means the image's built-in server.properties is not used,
+    # so every required setting is spelled out. The image's default controller listener is :9093, so the
+    # KRaft controller moves to :9094 to leave :9093 for SASL_PLAINTEXT. CLUSTER_ID is left to the image's
+    # built-in default. PLAINTEXT (localhost:9092) stays unauthenticated; SASL_PLAINTEXT (localhost:9093)
+    # speaks SCRAM-SHA-512 with the two dummy demo users bootstrapped below.
+    podman run -d --name "$DEMO_KAFKA" --network host \
+        -e KAFKA_NODE_ID=1 \
+        -e KAFKA_PROCESS_ROLES=broker,controller \
+        -e KAFKA_LISTENERS="PLAINTEXT://:${KAFKA_PORT},SASL_PLAINTEXT://:${KAFKA_SASL_PORT},CONTROLLER://:${KAFKA_CONTROLLER_PORT}" \
+        -e KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://localhost:${KAFKA_PORT},SASL_PLAINTEXT://localhost:${KAFKA_SASL_PORT}" \
+        -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP="CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,SASL_PLAINTEXT:SASL_PLAINTEXT" \
+        -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+        -e KAFKA_CONTROLLER_QUORUM_VOTERS="1@localhost:${KAFKA_CONTROLLER_PORT}" \
+        -e KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT \
+        -e KAFKA_SASL_ENABLED_MECHANISMS=SCRAM-SHA-512 \
+        -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+        -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 \
+        -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
+        -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 \
+        "$KAFKA_IMAGE" >/dev/null
     wait_for "Kafka" 60 kafka_ready
 fi
+# Idempotent SCRAM user bootstrap: re-applying the same config rewrites the same dynamic config in the
+# metadata log, so this is safe on every run (including against a reused container). Bootstrapped over the
+# unauthenticated PLAINTEXT listener. Dummy credentials, committed to the repo on purpose.
+for credential in "$DEMO_ANALYTICS_USER:$DEMO_ANALYTICS_PASSWORD" "$DEMO_FRAUD_INVESTIGATOR_USER:$DEMO_FRAUD_INVESTIGATOR_PASSWORD"; do
+    user="${credential%%:*}"
+    password="${credential#*:}"
+    podman exec "$DEMO_KAFKA" /opt/kafka/bin/kafka-configs.sh --bootstrap-server localhost:${KAFKA_PORT} \
+        --alter --entity-type users --entity-name "$user" --add-config "SCRAM-SHA-512=[password=$password]" >/dev/null \
+        || fail "SCRAM user bootstrap failed for '$user'"
+done
+note "SCRAM-SHA-512 users '$DEMO_ANALYTICS_USER' and '$DEMO_FRAUD_INVESTIGATOR_USER' bootstrapped (PLAINTEXT bootstrap, SASL port :${KAFKA_SASL_PORT})"
 podman exec "$DEMO_KAFKA" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:${KAFKA_PORT} \
     --create --if-not-exists --topic orders --partitions 1 --replication-factor 1
 note "topic 'orders' ready"

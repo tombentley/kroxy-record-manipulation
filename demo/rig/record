@@ -10,8 +10,12 @@
 #
 #   demo/rig/record send --bootstrap localhost:9199 --topic orders \
 #       [--key STRING | --key-file FILE] [--schema-id N] \
-#       (--value-file FILE | - for stdin | --value-string STRING | --tombstone | --empty)
+#       (--value-file FILE | - for stdin | --value-string STRING | --tombstone | --empty) \
+#       [--sasl-mechanism SCRAM-SHA-512 --sasl-jaas-config '...']
+#   demo/rig/record consume --bootstrap localhost:9199 --registry-url "$REGISTRY_URL" --topic orders \
+#       [--sasl-mechanism SCRAM-SHA-512 --sasl-jaas-config '...'] [--max-records N] [--timeout-ms M]
 #   demo/rig/record encode-avro --schema FILE.avsc --value-json FILE.json > out.bin
+#   demo/rig/record decode-avro (--schema FILE.avsc | --registry-url URL [--schema-id N]) --frame-file FILE
 set -euo pipefail
 RIG_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 WORK="$RIG_DIR/work"

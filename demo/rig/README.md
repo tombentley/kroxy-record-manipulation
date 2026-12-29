@@ -20,7 +20,8 @@ This directory owns no requirements; it provides what the scenarios demonstrate 
 |---|---|---|
 | — | A one-command local world (broker, registry, proxy) any scenario can target | `up.sh`, `down.sh` |
 | — | A registry choice: Apicurio (`--registry apicurio`, default) or Confluent (`--registry confluent`) | `up.sh` |
-| — | Faithful production of framed/tombstone/non-conformant records, and Avro encoding | `record` (SendRecord) |
+| — | A SASL_PLAINTEXT listener (`:9093`, SCRAM-SHA-512) with two dummy users (`analytics`, `fraud-investigator`), bootstrapped idempotently on every `up.sh` run | `up.sh`, `lib.sh` |
+| — | Faithful production of framed/tombstone/non-conformant records, Avro encoding, and framed-Avro consuming/decoding (including SASL clients) | `record` (SendRecord) |
 | — | One-call schema registration printing the id for shell capture | `register-schema.sh` |
 
 ## Threat model
@@ -31,16 +32,19 @@ bytes, and the scenario configurations handed to the proxy (some are deliberatel
 
 | Threat | Mitigation |
 |---|---|
-| Local ports (9092/8080/8081/9199) unauthenticated broker/registry/proxy reachable from the host network | **No mitigation** by design — everything binds localhost; do not expose these ports, do not reuse the topology; `down.sh` removes the containers |
+| Local ports (9092/9093/9094/8080/8081/9199) unauthenticated broker/registry/proxy reachable from the host network | **No mitigation** by design — everything binds localhost; do not expose these ports, do not reuse the topology; `down.sh` removes the containers. (9093 is the SASL_PLAINTEXT listener — authenticated, but with the dummy users below; 9094 is the internal KRaft controller, not a client listener) |
+| Demo SCRAM-SHA-512 credentials (`analytics` / `fraud-investigator`) committed to this repository | **No mitigation** by design — they exist so the avro-mask scenario can show subject-targeted redaction against a throwaway localhost broker. They are not secrets, are worthless anywhere else, and must never be reused; rotating them means editing `lib.sh` and recreating the broker |
 | Proxy accepting any local connection without authentication | **No mitigation** — the demo trusts every local connection; nothing is hardened because nothing is meant to be long-lived |
-| Anyone "reusing" the scripts/configs as a production template | Hand-wired topology, no credentials model; documented as untrusted template material here and in every scenario README |
+| Anyone "reusing" the scripts/configs as a production template | Hand-wired topology, throwaway dummy credentials (see above); documented as untrusted template material here and in every scenario README |
 | Apicurio default storage (in-memory H2) loses every schema when its process exits | Accepted for the demo — registration is part of every walkthrough; noted in the scenarios; use `kafkasql` storage if persistence is wanted |
 | Registry/proxy logging payload bytes | Bounded, escaped problem messages by construction (see the reference's failure-message rules); the demo still treats logs as sensitive |
 
 **Not a boundary:** `up.sh` reuses already-running containers by default; `--fresh` recreates them.
 Switching `--registry` while a registry is already running requires `down.sh` (or `--fresh`) — the rig
-will not adopt a Confluent registry when you asked for Apicurio.
-**Not a boundary:** the demo pins `kroxylicious-runtime` **0.25.1** in `pom.xml` to match the project's
+will not adopt a Confluent registry when you asked for Apicurio. Likewise, a broker container created
+before the SASL_PLAINTEXT listener existed is rejected loudly (`down.sh` or `--fresh` recreates it) —
+the rig will not silently reuse a broker that would refuse every SASL client.
+**Not a boundary:** the demo pins `kroxylicious-*` artifacts to **0.25.1** in `pom.xml` to match the project's
 `kroxylicious.version` pin — mixing versions is how you get `Unknown plugin instance` at startup.
 
 ## Architecture and decisions
@@ -50,8 +54,17 @@ will not adopt a Confluent registry when you asked for Apicurio.
   proxy with the scenario's config. `down.sh` stops the proxy and removes the containers. `record` wraps
   the SendRecord tool; `register-schema.sh` wraps the registry REST call.
 - **SendRecord is the only client-side Java.** The stock console producer cannot emit true tombstones, and
-  pre-crafted binary frames have no CLI path; the pre-canned Avro fixtures need a real encoder. Everything
-  else — producing unframed bytes, consuming, the registry REST API — is CLI (`podman exec`, `curl`, `jq`).
+  pre-crafted binary frames have no CLI path; the pre-canned Avro fixtures need a real encoder. Framed Avro
+  also has no CLI decode path the walkthroughs can use, so the same tool carries `consume` (from-earliest,
+  schema-by-id off the registry) and `decode-avro` (offline, for the fixtures). Everything else — producing
+  unframed bytes and the registry REST API — is CLI (`podman exec`, `curl`, `jq`).
+- **A SASL_PLAINTEXT listener on `:9093`, next to the PLAINTEXT one on `:9092`.** The apache/kafka image's
+  built-in default binds the KRaft controller on `:9093`, so the rig passes an explicit listener config and
+  moves the controller to `:9094` (internal; not a client listener). The SASL listener speaks SCRAM-SHA-512;
+  the two dummy users (`analytics`, `fraud-investigator` — password == username) are re-applied on every
+  `up.sh` run with `kafka-configs --alter --entity-type users` over the unauthenticated PLAINTEXT port
+  (idempotent; the broker stays the only stateful party). No JAAS files are needed anywhere. Clients opt in
+  with `--sasl-mechanism SCRAM-SHA-512 --sasl-jaas-config 'org.apache.kafka.common.security.scram.ScramLoginModule required username="..." password="...";'` on `record send`/`record consume`.
 - **The proxy logs WARN+ to stdout** via `log4j2.xml` in this directory (captured in `work/proxy.log`).
   Kroxylicious's own default logging is ERROR-only, which would hide the per-failure `Manipulation failed`
   lines the walkthroughs point at. The demo root logger is WARN, deliberately minimal — not a template for
@@ -62,9 +75,10 @@ will not adopt a Confluent registry when you asked for Apicurio.
   config per scenario; the registry is chosen at launch, not baked into files.
 - **The proxy launcher (`proxy/DemoProxy.java`) is minimal** — Kroxylicious publishes no runnable
   distribution at this version; the two files are the whole application.
-- **Localhost-only, host networking, fixed ports** (Kafka 9092, Apicurio 8080, Confluent SR 8081, proxy
-  9199) — a deliberate simplification for a single-developer rig, overridable via `KAFKA_IMAGE`/
-  `APICURIO_IMAGE`/`CONFLUENT_IMAGE` for what-if experiments.
+- **Localhost-only, host networking, fixed ports** (Kafka 9092 PLAINTEXT, 9093 SASL_PLAINTEXT, controller
+  9094, Apicurio 8080, Confluent SR 8081, proxy 9199) — a deliberate simplification for a
+  single-developer rig, overridable via `KAFKA_IMAGE`/`APICURIO_IMAGE`/`CONFLUENT_IMAGE` for what-if
+  experiments.
 - **Work files are disposable.** `work/` (classpath, compiled classes, resolved config, `proxy.log`,
   `registry.env`) is git-ignored; `rm -rf demo/rig/work` resets it.
 

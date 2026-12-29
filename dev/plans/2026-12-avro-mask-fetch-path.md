@@ -225,6 +225,28 @@ decode path must render the stand-in date); T6 requires T5.
   Apicurio ccompat's `GET /schemas/ids/{id}`; the exact client-visible exception for KIP-467 fetch
   recordErrors (expected: `InvalidRecordException` naming the position/offset — T1 must not depend on the
   specific type, just print `FAILED` and the message).
+  **[T2, checked offline: the image's built-in `server.properties` binds `CONTROLLER://:9093`, so a SASL
+  listener cannot take :9093 as planned without moving the controller — the rig passes an explicit listener
+  config instead (`KAFKA_LISTENERS=PLAINTEXT://:9092,SASL_PLAINTEXT://:9093,CONTROLLER://:9094`, plus
+  `KAFKA_ADVERTISED_LISTENERS`, `KAFKA_LISTENER_SECURITY_PROTOCOL_MAP`, `KAFKA_CONTROLLER_LISTENER_NAMES`,
+  `KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9094`, `KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT`,
+  `KAFKA_SASL_ENABLED_MECHANISMS=SCRAM-SHA-512` and the single-broker replication-factor overrides) and
+  leaves `CLUSTER_ID` to the image's built-in default. Overriding any `KAFKA_*` means the built-in config
+  is not used, so every required setting is supplied explicitly. A broker container created before this
+  change has no :9093 and is rejected loudly by `up.sh` (not silently reused) — `demo/rig/down.sh` or
+  `--fresh` recreates it. `kafka-configs --alter --entity-type users --add-config 'SCRAM-SHA-512=[password=...]'`
+  is the documented SCRAM bootstrap; re-applying rewrites the same dynamic config (idempotent).]**
+  **[T1, checked offline: kafka-clients 4.3.1 has no fetch-path reference to `InvalidRecordException` at
+  all. Partition-level fetch errors reach the fetch collector's `handleInitializeErrors`; named branches
+  cover NOT_LEADER_OR_FOLLOWER / REPLICA_NOT_AVAILABLE / KAFKA_STORAGE_ERROR / FENCED_LEADER_EPOCH /
+  OFFSET_NOT_AVAILABLE / UNKNOWN_TOPIC_* / INCONSISTENT_TOPIC_ID / OFFSET_OUT_OF_RANGE /
+  TOPIC_AUTHORIZATION_FAILED / UNKNOWN_LEADER_EPOCH / UNKNOWN_SERVER_ERROR / CORRUPT_MESSAGE, and any
+  other code (e.g. INVALID_RECORD) hits the fallback branch, which throws `IllegalStateException` naming
+  the offset (`Unexpected error code %d while fetching offset %d from %s`); CORRUPT_MESSAGE throws
+  `KafkaException` naming it too. `poll()` therefore throws a `RuntimeException` whose message carries the
+  offset — what `consume` prints. Bring-up confirms which class arrives; the tool does not depend on the
+  type. Apicurio documents full support for `GET /schemas/ids/{id}` on ccompat v7 (self-contained schemas
+  return as-is).]**
 - **SCRAM-through-the-proxy** is known-good upstream (kroxylicious system tests) but unverified here; if it
   fails at bring-up, the fallback is mTLS at the gateway + `DefaultTransportSubjectBuilderService`
   (built into the runtime; no new dependency; heavier PKI). That is a plan amendment in the executing PR,
