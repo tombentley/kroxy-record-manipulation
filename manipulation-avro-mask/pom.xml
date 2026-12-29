@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright Record Manipulation Contributors.
+
+    Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+        <artifactId>manipulation-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>manipulation-avro-mask</artifactId>
+
+    <name>Record Manipulation — Avro Masking</name>
+    <description>Payload-scope plugin masking selected positions of Confluent-framed Avro record members in flight.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-spi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-records</artifactId>
+        </dependency>
+        <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- The proxy already runs these; provided so the proxy's versions win -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-annotations</artifactId>
+        </dependency>
+        <!-- Not on the proxy classpath; co-install this jar together with org.apache.avro -->
+        <dependency>
+            <groupId>org.apache.avro</groupId>
+            <artifactId>avro</artifactId>
+        </dependency>
+
+        <!-- The path grammar and the Avro binding over generic data -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-path-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-avro-path</artifactId>
+        </dependency>
+        <!-- Wire framing, the registry client/cache -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-framing-confluent</artifactId>
+        </dependency>
+        <!-- SchemaEntry, compilers, tree types -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-schema-model</artifactId>
+        </dependency>
+        <!-- The strict Avro artifact (pre-flight walk, materialising read), the shells and the built-in compiler whose wiring rides the parse call -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-format-avro-generic</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Route slf4j to log4j2 in tests so warnings can be captured -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-slf4j2-impl</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

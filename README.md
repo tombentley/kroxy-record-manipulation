@@ -27,6 +27,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-validation-check` | The check engine for business-domain validation: the neutral `CheckValue` model, the `Check` SPI and the CEL backend that evaluates configured checks (internal library) |
 | `manipulation-json-validate` | `JsonDomainValidate`, the payload-scope JSON domain-validation step (CEL predicates over configured paths; unframed or Confluent-framed JSON) |
 | `manipulation-avro-validate` | `AvroDomainValidate`, the payload-scope Avro domain-validation step (CEL predicates over configured paths; Confluent-framed Avro, exhaustiveness-gated) |
+| `manipulation-avro-mask` | `AvroMask`, the payload-scope Avro masking step (YAML literals coerced to the position's schema; Confluent-framed Avro) |
 | `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact |
 | `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and its parser artifact (payload validation against a registry schema) |
 | `manipulation-schema-model` | The schema model a registry serves: typed schema ids, tree types, the compiler SPI and the compiled-schema container (library, not a plugin) |

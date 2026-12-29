@@ -56,6 +56,7 @@
         <module>manipulation-validation-check</module>
         <module>manipulation-json-validate</module>
         <module>manipulation-avro-validate</module>
+        <module>manipulation-avro-mask</module>
         <module>manipulation-format-json-jackson2</module>
         <module>manipulation-format-avro-generic</module>
         <module>manipulation-schema-model</module>
@@ -336,6 +337,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-avro-validate</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>manipulation-avro-mask</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

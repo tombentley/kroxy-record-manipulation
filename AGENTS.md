@@ -12,6 +12,7 @@ commit.** For this rule, "module" means any of:
   `manipulation-sdk`, `manipulation-budget`, `manipulation-filter`, `manipulation-plugins`,
   `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`, `manipulation-schema-model`,
   `manipulation-framing-confluent`,
+  `manipulation-avro-mask`,
   `manipulation-schema-registry`,
   `manipulation-path-core`,
   `manipulation-json-path`, `manipulation-avro-path`,
