@@ -6,12 +6,19 @@
 
 package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
 
+import java.net.ServerSocket;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 
+import org.apache.avro.Schema;
+import org.apache.avro.generic.GenericData;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,10 +28,13 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompilerConfig;
+import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
@@ -42,8 +52,8 @@ class SchemaRegistryValidateTest {
     @BeforeEach
     void setUp() {
         registry = MockRegistry.start();
-        client = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), TestSupport.compilers());
+        client = new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30), TestSupport.compilers());
         registry.register(1, TestSupport.AVRO_SCHEMA, "AVRO");
         registry.register(2, TestSupport.JSON_SCHEMA, "JSON");
         registry.register(3, "syntax = \"proto3\";", "PROTOBUF");
@@ -149,10 +159,10 @@ class SchemaRegistryValidateTest {
     @Test
     void nonConformingAvroMemberFailsWithSchemaConformanceExceptionNotRegistryContent() {
         PayloadTransform transform = configure(configService("registry", null));
-        Throwable failure = failure(transform, TestSupport.deframed(1, new byte[]{ 1, 2, 3 }));
+        Throwable failure = failure(transform, TestSupport.deframedAlienAvro(1, new byte[]{ 1, 2, 3 }));
 
         Assertions.assertThat(failure).isInstanceOf(SchemaConformanceException.class)
-                .isNotInstanceOf(io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException.class);
+                .isNotInstanceOf(RegistryContentException.class);
         Assertions.assertThat(failure.getMessage()).contains("decode");
         Assertions.assertThat(((SchemaConformanceException) failure).problems()).isNotEmpty()
                 .allSatisfy(problem -> {
@@ -160,6 +170,69 @@ class SchemaRegistryValidateTest {
                     Assertions.assertThat(problem.locator()).isNotNull();
                     Assertions.assertThat(problem.message()).isNotNull();
                 });
+    }
+
+    @Test
+    void aCarriedTreeWithADefectiveFieldFailsWithSchemaConformanceException() {
+        // one decode per member: the step checks the carried tree, not the bytes. The original buffer here
+        // decodes cleanly — the step fails on the tree's defect (a String where an int belongs), exactly
+        // what a step that corrupted the datum would produce
+        Schema schema = new Schema.Parser().parse(TestSupport.AVRO_SCHEMA);
+        GenericData.Record defective = new GenericData.Record(schema);
+        defective.put("name", "gadget");
+        defective.put("count", "not-an-int");
+        Payload member = PayloadContext.simple().writeFramed(new ConfluentAvroGenericCodec(1, schema), defective,
+                ByteBuffer.wrap(TestSupport.framed(1, TestSupport.avroWidget("gadget", 3))));
+        PayloadTransform transform = configure(configService("registry", null));
+
+        Throwable failure = failure(transform, member);
+
+        Assertions.assertThat(failure).isInstanceOf(SchemaConformanceException.class);
+        Assertions.assertThat(((SchemaConformanceException) failure).problems())
+                .allSatisfy(problem -> Assertions.assertThat(problem.code()).isEqualTo("type"));
+        Assertions.assertThat(failure.getMessage()).doesNotContain("not-an-int");
+    }
+
+    @Test
+    void aCarriedTreeWhoseEnumSymbolIsOutsideTheSchemaFailsWithSchemaConformanceException() {
+        String enumSchema = """
+                {"type":"record","name":"EnumBearer","fields":[{"name":"shade","type":{"type":"enum","name":"Shade","symbols":["RED","BLUE"]}}]}
+                """;
+        registry.register(60, enumSchema, "AVRO");
+        Schema schema = new Schema.Parser().parse(enumSchema);
+        Schema enumType = schema.getField("shade").schema();
+        GenericData.Record defective = new GenericData.Record(schema);
+        defective.put("shade", new GenericData.EnumSymbol(enumType, "GREEN"));
+        // the original bytes decode cleanly as RED; they are never consulted on the tree path
+        Payload member = PayloadContext.simple().writeFramed(new ConfluentAvroGenericCodec(60, schema), defective,
+                ByteBuffer.wrap(TestSupport.framed(60, new byte[]{ 0x00 })));
+        PayloadTransform transform = configure(configService("registry", null));
+
+        Throwable failure = failure(transform, member);
+
+        Assertions.assertThat(failure).isInstanceOf(SchemaConformanceException.class);
+        Assertions.assertThat(((SchemaConformanceException) failure).problems())
+                .allSatisfy(problem -> Assertions.assertThat(problem.code()).isEqualTo("enum"));
+    }
+
+    @Test
+    void theItemBudgetIsNotConsultedForATreeBackedMember() throws Exception {
+        // the tree is already materialised — no declared repetition counts exist to bound on this path;
+        // 2,000,000 encoded null items would exceed the default budget of 1,000,000 on the byte path
+        String itemsSchema = """
+                {"type":"record","name":"Bomb","fields":[{"name":"items","type":{"type":"array","items":"null"}}]}
+                """;
+        registry.register(61, itemsSchema, "AVRO");
+        Schema schema = new Schema.Parser().parse(itemsSchema);
+        GenericData.Record big = new GenericData.Record(schema);
+        big.put("items", Collections.nCopies(2_000_000, null));
+        Payload member = PayloadContext.simple().writeFramed(new ConfluentAvroGenericCodec(61, schema), big,
+                ByteBuffer.wrap(TestSupport.framed(61, new byte[]{ 0x00 })));
+        PayloadTransform transform = configure(configService("registry", null));
+
+        Result<Payload> result = outcome(transform, member);
+
+        Assertions.assertThat(result).isInstanceOf(Result.Value.class);
     }
 
     @Test
@@ -178,7 +251,7 @@ class SchemaRegistryValidateTest {
         byte[] withGarbage = Arrays.copyOf(valid, valid.length + 2);
         withGarbage[valid.length] = 0x01;
         withGarbage[valid.length + 1] = 0x02;
-        Throwable failure = failure(transform, TestSupport.deframed(1, withGarbage));
+        Throwable failure = failure(transform, TestSupport.deframedAlienAvro(1, withGarbage));
 
         Assertions.assertThat(failure).isInstanceOf(SchemaConformanceException.class);
         Assertions.assertThat(failure.getMessage()).contains("trailing");
@@ -189,7 +262,7 @@ class SchemaRegistryValidateTest {
         registry.register(50, TestSupport.AVRO_NULL_ITEMS_SCHEMA, "AVRO");
         PayloadTransform transform = configure(configService("registry", null));
 
-        Throwable failure = failure(transform, TestSupport.deframedAvroBomb(50, TestSupport.avroNullItems(2_000_000L)));
+        Throwable failure = failure(transform, TestSupport.deframedAlienAvro(50, TestSupport.avroNullItems(2_000_000L)));
 
         Assertions.assertThat(failure).isInstanceOf(SchemaConformanceException.class);
         Assertions.assertThat(failure.getMessage()).contains("decode");
@@ -200,7 +273,7 @@ class SchemaRegistryValidateTest {
         registry.register(51, TestSupport.AVRO_NULL_ITEMS_SCHEMA, "AVRO");
         PayloadTransform transform = configure(configService("registry", 1000));
 
-        Throwable failure = failure(transform, TestSupport.deframedAvroBomb(51, TestSupport.avroNullItems(2_000_000L)));
+        Throwable failure = failure(transform, TestSupport.deframedAlienAvro(51, TestSupport.avroNullItems(2_000_000L)));
 
         Assertions.assertThat(failure).isInstanceOf(SchemaConformanceException.class);
     }
@@ -210,7 +283,7 @@ class SchemaRegistryValidateTest {
         registry.register(52, TestSupport.AVRO_NULL_ITEMS_SCHEMA, "AVRO");
         PayloadTransform transform = configure(configService("registry", 0));
 
-        Result<Payload> result = outcome(transform, TestSupport.deframedAvroBomb(52, TestSupport.avroNullItems(2_000_000L)));
+        Result<Payload> result = outcome(transform, TestSupport.deframedAlienAvro(52, TestSupport.avroNullItems(2_000_000L)));
         Assertions.assertThat(result).isInstanceOf(Result.Value.class);
     }
 
@@ -219,12 +292,12 @@ class SchemaRegistryValidateTest {
         // the service binds a filter-wide preFlightWalk: false on the built-in Avro compiler (the step-4
         // wiring channel); the step translates it to formatLimits and the artifact's walk never engages
         registry.register(53, TestSupport.AVRO_NULL_ITEMS_SCHEMA, "AVRO");
-        try (SchemaRegistryClient wired = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30),
+        try (SchemaRegistryClient wired = new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30),
                 TestSupport.compilers(), Map.of("AvroSchemaCompiler", new AvroSchemaCompilerConfig(false)))) {
             PayloadTransform transform = configure(configService("registry", 1000), wired);
 
-            Result<Payload> result = outcome(transform, TestSupport.deframedAvroBomb(53, TestSupport.avroNullItems(2_000_000L)));
+            Result<Payload> result = outcome(transform, TestSupport.deframedAlienAvro(53, TestSupport.avroNullItems(2_000_000L)));
 
             Assertions.assertThat(result).isInstanceOf(Result.Value.class);
         }
@@ -236,15 +309,15 @@ class SchemaRegistryValidateTest {
         registry.register(54, TestSupport.AVRO_NULL_ITEMS_SCHEMA, "AVRO");
         PayloadTransform transform = configure(configService("registry", 1000));
 
-        Throwable failure = failure(transform, TestSupport.deframedAvroBomb(54, TestSupport.avroNullItems(2_000_000L)));
+        Throwable failure = failure(transform, TestSupport.deframedAlienAvro(54, TestSupport.avroNullItems(2_000_000L)));
 
         Assertions.assertThat(failure).isInstanceOf(SchemaConformanceException.class);
     }
 
     @Test
     void explicitAvroMaxDecodedItemsWithNoLoadedAvroCompilerFailsConfiguration() {
-        try (SchemaRegistryClient jsonOnly = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30),
+        try (SchemaRegistryClient jsonOnly = new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30),
                 SchemaCompilers.of(List.of(new JsonSchemaCompiler())))) {
             Assertions.assertThatThrownBy(() -> configure(configService("registry", 42), jsonOnly))
                     .isInstanceOf(PluginConfigurationException.class)
@@ -256,8 +329,8 @@ class SchemaRegistryValidateTest {
 
     @Test
     void explicitAvroMaxDecodedItemsWithNoLoadedCompilersFailsConfiguration() {
-        try (SchemaRegistryClient none = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30),
+        try (SchemaRegistryClient none = new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30),
                 SchemaCompilers.of(List.of()))) {
             Assertions.assertThatThrownBy(() -> configure(configService("registry", 42), none))
                     .isInstanceOf(PluginConfigurationException.class)
@@ -298,7 +371,7 @@ class SchemaRegistryValidateTest {
     void aMemberThatWasNotDeframedFailsPermanentlyNamingTheMissingStep() {
         PayloadTransform transform = configure(configService("registry", null));
         Throwable failure = failure(transform,
-                Payload.ofBytes(java.nio.ByteBuffer.wrap("plain string".getBytes())));
+                Payload.ofBytes(ByteBuffer.wrap("plain string".getBytes())));
 
         Assertions.assertThat(failure)
                 .isInstanceOf(PermanentTransformException.class)
@@ -337,12 +410,12 @@ class SchemaRegistryValidateTest {
     @Test
     void connectionRefusedFailsTemporarily() throws Exception {
         int closedPort;
-        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+        try (ServerSocket socket = new ServerSocket(0)) {
             closedPort = socket.getLocalPort();
         }
         try (SchemaRegistryClient unreachable = new SchemaRegistryClient(
-                java.net.URI.create("http://127.0.0.1:" + closedPort), null,
-                java.time.Duration.ofSeconds(1), 16, java.time.Duration.ofSeconds(30), TestSupport.compilers())) {
+                URI.create("http://127.0.0.1:" + closedPort), null,
+                Duration.ofSeconds(1), 16, Duration.ofSeconds(30), TestSupport.compilers())) {
             PayloadTransform transform = configure(configService("registry", null), unreachable);
             Throwable failure = failure(transform, TestSupport.deframed(1, TestSupport.avroWidget("gadget", 1)));
 
@@ -354,8 +427,8 @@ class SchemaRegistryValidateTest {
     void registryTimeoutFailsTemporarily() throws Exception {
         registry.registerHang(31, 10_000);
         try (SchemaRegistryClient impatient = new SchemaRegistryClient(
-                java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofMillis(300), 16, java.time.Duration.ofSeconds(30), TestSupport.compilers())) {
+                URI.create(registry.baseUrl()), null,
+                Duration.ofMillis(300), 16, Duration.ofSeconds(30), TestSupport.compilers())) {
             PayloadTransform transform = configure(configService("registry", null), impatient);
             Throwable failure = failure(transform, TestSupport.deframed(31, TestSupport.avroWidget("gadget", 1)));
 
@@ -412,8 +485,8 @@ class SchemaRegistryValidateTest {
         registry.registerRaw(42, 200, "garbage");
         registry.register(43, TestSupport.AVRO_SCHEMA, "AVRO");
         try (SchemaRegistryClient small = new SchemaRegistryClient(
-                java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 2, java.time.Duration.ofSeconds(30), TestSupport.compilers())) {
+                URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 2, Duration.ofSeconds(30), TestSupport.compilers())) {
             PayloadTransform transform = configure(configService("registry", null), small);
             // fill the cache with one positive entry and one poison entry; both count toward the bound
             assertValid(transform, 41, TestSupport.avroWidget("a", 1));
@@ -434,8 +507,8 @@ class SchemaRegistryValidateTest {
     @Test
     void negativeCacheTtlZeroDisablesNegativeCaching() {
         try (SchemaRegistryClient zeroTtl = new SchemaRegistryClient(
-                java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 16, java.time.Duration.ZERO, TestSupport.compilers())) {
+                URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 16, Duration.ZERO, TestSupport.compilers())) {
             PayloadTransform transform = configure(configService("registry", null), zeroTtl);
             Throwable first = failure(transform, TestSupport.deframed(77, TestSupport.avroWidget("gadget", 1)));
             Throwable second = failure(transform, TestSupport.deframed(77, TestSupport.avroWidget("gadget", 1)));
@@ -449,8 +522,8 @@ class SchemaRegistryValidateTest {
     @Test
     void expiredNegativeEntryIsRefetched() throws Exception {
         try (SchemaRegistryClient shortTtl = new SchemaRegistryClient(
-                java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 16, java.time.Duration.ofMillis(50), TestSupport.compilers())) {
+                URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 16, Duration.ofMillis(50), TestSupport.compilers())) {
             PayloadTransform transform = configure(configService("registry", null), shortTtl);
             failure(transform, TestSupport.deframed(78, TestSupport.avroWidget("gadget", 1)));
             Thread.sleep(150);
@@ -532,8 +605,8 @@ class SchemaRegistryValidateTest {
                 new AvroSchemaCompiler(),
                 new FixtureCompiler("AVRO", new TreeType.AvroSpecific(String.class)),
                 new JsonSchemaCompiler()));
-        try (SchemaRegistryClient ambiguous = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), twoForAvro)) {
+        try (SchemaRegistryClient ambiguous = new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30), twoForAvro)) {
             Assertions.assertThatThrownBy(() -> configure(configService("registry", null), ambiguous))
                     .isInstanceOf(PluginConfigurationException.class)
                     .hasMessageContaining("AVRO")
@@ -565,8 +638,8 @@ class SchemaRegistryValidateTest {
         SchemaCompilers shared = SchemaCompilers.of(List.of(
                 new FixtureCompiler("AVRO", new FixtureTreeType("Fixture-Token")),
                 new FixtureCompilerB("AVRO", new FixtureTreeType("FIXTURE-token"))));
-        try (SchemaRegistryClient sharedToken = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), shared)) {
+        try (SchemaRegistryClient sharedToken = new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30), shared)) {
             Assertions.assertThatThrownBy(() -> configure(configService("registry", null, "fixture-token"), sharedToken))
                     .isInstanceOf(PluginConfigurationException.class)
                     .hasMessageContaining("fixture-token")
@@ -615,16 +688,16 @@ class SchemaRegistryValidateTest {
                 .isInstanceOf(PluginConfigurationException.class);
     }
 
-    private SchemaRegistryClient fixtureClient(List<io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> compilers) {
-        return new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), SchemaCompilers.of(compilers));
+    private SchemaRegistryClient fixtureClient(List<SchemaCompiler> compilers) {
+        return new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30), SchemaCompilers.of(compilers));
     }
 
     /** A plugin-name → instance map for the rare tests that need plugins resolvable through the context. */
-    private record MapNameResolvers(java.util.Map<String, Object> byName) {
+    private record MapNameResolvers(Map<String, Object> byName) {
 
         static MapNameResolvers none() {
-            return new MapNameResolvers(java.util.Map.of());
+            return new MapNameResolvers(Map.of());
         }
 
         @SuppressWarnings("unchecked")

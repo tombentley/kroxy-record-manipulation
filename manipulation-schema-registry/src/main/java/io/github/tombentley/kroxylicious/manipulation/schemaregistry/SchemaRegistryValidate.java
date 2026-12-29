@@ -8,28 +8,36 @@ package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroFramedShells;
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompilerConfig;
+import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonFramedShells;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
@@ -40,6 +48,8 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+
+import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
  * Enforces that records carry Confluent Schema Registry-framed payloads that conform to the registered schema,
@@ -71,10 +81,15 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  *   <li>the member was deframed — it carries a schema identity ({@code Payload#schemaKey()});</li>
  *   <li>the schema id is registered in the configured registry;</li>
  *   <li>the payload conforms to that schema, per the flavor selected (see {@code treeType} below).
- *       For {@code AVRO} the payload is re-decoded from its unframed bytes with the schema with an
- *       allocation-free pre-flight walk — no datum graph is materialized, so a payload's declared repetition
- *       counts drive no allocations; a payload may declare at most {@code avroMaxDecodedItems} array/map
- *       elements in total (default {@code 1000000}, {@code 0} disables the bound). For {@code JSON} the carried
+ *       For {@code AVRO} the carried tree is validated against the compiled schema when the member is one of
+ *       ours — the tree decoded at the head of the pipeline is checked as it is, including after edits by
+ *       earlier steps (structural conformance: record fields by position, unions resolved exactly as the
+ *       writer resolves them, enum symbols within the schema's symbols, fixed bytes of exactly the schema's
+ *       size, {@code int} values within int32 and whole); a payload that is not one of ours (a foreign tag or
+ *       an unsupported framing) is re-decoded from its unframed bytes with an allocation-free pre-flight
+ *       walk — no datum graph is materialized, so a payload's declared repetition counts drive no
+ *       allocations; a payload may declare at most {@code avroMaxDecodedItems} array/map elements in total
+ *       (default {@code 1000000}, {@code 0} disables the bound). For {@code JSON} the carried
  *       tree is validated against the compiled schema — the artifact's own strict parse is not re-run; the tree
  *       parsed at the head of the pipeline is checked as it is, including after edits by earlier steps (the
  *       dialect declared by the schema's {@code $schema} keyword is honoured, defaulting to draft 2020-12; an
@@ -88,7 +103,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  *       prepend a {@code FailOnNull} gate in a {@code Chain} nested in the {@code ApplyTo}'s {@code via:}; the
  *       gate fails first, with its own attribution;</li>
  *   <li>an <strong>empty</strong> member ({@code Payload.Empty} — the member exists but carries no bytes) is
- *       not conformant — zero bytes fails with a {@linkplain io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException SchemaConformanceException};</li>
+ *       not conformant — zero bytes fails with a {@linkplain SchemaConformanceException SchemaConformanceException};</li>
  *   <li>a <strong>present</strong> member ({@code Payload.Present}) is checked as above.</li>
  * </ul>
  *
@@ -130,7 +145,10 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  *
  * <p>{@code avroMaxDecodedItems} becomes {@code formatLimits["avro.maxDeclaredItems"]} on the parse call. Set
  * explicitly with no loaded {@code AVRO} schema compiler declaring the key, configuration fails naming the loaded
- * compilers. The compiler wirings bound on the registry service ({@code compilerDefaults}, filter-wide) and on
+ * compilers. The bound — and the pre-flight walk toggle it belongs to — protects the byte path: the head of the
+ * pipeline ({@code Deframe}) decodes every member exactly once with it on, and this step falls back to it only
+ * for a payload that is not one of ours; a payload carrying the tree is validated from the tree, so no declared
+ * repetition counts exist to bound there. The compiler wirings bound on the registry service ({@code compilerDefaults}, filter-wide) and on
  * this step ({@code compilerDefaults}, a sibling of {@code service:}, same {@code {plugin, config}} shape,
  * bound the same way at parse time) are consumed by this step: the <em>effective</em> wiring for the built-in
  * Avro compiler is the step's entry when the step binds one, else the filter-wide entry, else the built-in
@@ -155,7 +173,8 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
      * Configuration for the plugin.
      * @param service the name of the {@code SchemaRegistryClientFactory} named service to check against (required)
      * @param avroMaxDecodedItems optional bound on the total number of array/map elements an {@code AVRO} payload may
-     *        declare (default {@code 1000000}; {@code 0} disables the bound). The walk itself allocates nothing; the
+     *        declare on the byte path (default {@code 1000000}; {@code 0} disables the bound). A member carrying its tree is validated from the tree — the bound does not apply there; the head of the
+     *        pipeline decodes it exactly once with this bound on. The walk itself allocates nothing; the
      *        bound is what stops a tiny payload declaring an unbounded number of zero-byte elements. Avro's own
      *        {@code org.apache.avro.limits.*} system properties, if set, apply in addition
      * @param treeType optional tree-type token pinning the flavor members are validated against (matched
@@ -173,10 +192,10 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
      *        before first use — {@code initialize(config)} then {@code create(token)}; see the class
      *        javadoc for the resolution rules
      */
-    public record Config(@JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String service,
-                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Integer avroMaxDecodedItems,
-                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String treeType,
-                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable List<SchemaRegistryClientFactory.CompilerDefault> compilerDefaults) {
+    public record Config(@JsonProperty @Nullable String service,
+                         @JsonProperty @Nullable Integer avroMaxDecodedItems,
+                         @JsonProperty @Nullable String treeType,
+                         @JsonProperty @Nullable List<SchemaRegistryClientFactory.CompilerDefault> compilerDefaults) {
 
         /** Normalises and validates the members at binding time. */
         public Config {
@@ -185,7 +204,7 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
                         "avroMaxDecodedItems must be at least 0 (0 disables the bound); was " + avroMaxDecodedItems);
             }
             if (treeType != null) {
-                treeType = treeType.trim().toLowerCase(java.util.Locale.ROOT);
+                treeType = treeType.trim().toLowerCase(Locale.ROOT);
                 if (treeType.isEmpty()) {
                     throw new PluginConfigurationException(
                             "treeType must not be blank; name a loaded flavor, e.g. treeType: avro-generic");
@@ -264,13 +283,13 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
      * effective-wiring lookup on the parse call.
      */
     private static Map<Class<?>, SchemaRegistryClientFactory.CompilerDefault> resolveStepWirings(
-                                                                                                 @edu.umd.cs.findbugs.annotations.Nullable List<SchemaRegistryClientFactory.CompilerDefault> stepDefaults,
+                                                                                                 @Nullable List<SchemaRegistryClientFactory.CompilerDefault> stepDefaults,
                                                                                                  List<SchemaCompiler> loaded) {
         if (stepDefaults == null) {
             return Map.of();
         }
-        Map<Class<?>, SchemaRegistryClientFactory.CompilerDefault> boundByClass = new java.util.LinkedHashMap<>();
-        Map<Class<?>, SchemaCompiler> matchedByClass = new java.util.LinkedHashMap<>();
+        Map<Class<?>, SchemaRegistryClientFactory.CompilerDefault> boundByClass = new LinkedHashMap<>();
+        Map<Class<?>, SchemaCompiler> matchedByClass = new LinkedHashMap<>();
         for (SchemaRegistryClientFactory.CompilerDefault entry : stepDefaults) {
             List<SchemaCompiler> matches = loaded.stream()
                     .filter(compiler -> matches(compiler.getClass(), entry.plugin()))
@@ -334,7 +353,7 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
                                 + describe(loaded));
             }
         }
-        Map<String, Long> limits = new java.util.LinkedHashMap<>();
+        Map<String, Long> limits = new LinkedHashMap<>();
         limits.put(AVRO_MAX_DECLARED_ITEMS_LIMIT, avroMaxItems);
         // the built-in Avro compiler's wiring rides the parse call; the step's own binding, when present,
         // replaces the filter-wide entry wholesale (unrestated fields take the built-in defaults) — the
@@ -372,9 +391,9 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
         }
         // no pin: every raw type must resolve to exactly one loaded compiler, or records of that type
         // would pick a flavor by classpath order — fail at startup naming the candidates
-        Map<String, List<SchemaCompiler>> byRawType = new java.util.LinkedHashMap<>();
+        Map<String, List<SchemaCompiler>> byRawType = new LinkedHashMap<>();
         for (SchemaCompiler compiler : loaded) {
-            byRawType.computeIfAbsent(compiler.rawSchemaType().toLowerCase(java.util.Locale.ROOT),
+            byRawType.computeIfAbsent(compiler.rawSchemaType().toLowerCase(Locale.ROOT),
                     key -> new ArrayList<>()).add(compiler);
         }
         for (List<SchemaCompiler> candidates : byRawType.values()) {
@@ -397,7 +416,7 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
                 .map(compiler -> compiler.treeType().name())
                 .distinct()
                 .sorted()
-                .collect(java.util.stream.Collectors.joining(", "));
+                .collect(Collectors.joining(", "));
     }
 
     private static String describe(List<SchemaCompiler> compilers) {
@@ -405,15 +424,15 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
             return "<none>";
         }
         return compilers.stream()
-                .map(io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers::describe)
-                .collect(java.util.stream.Collectors.joining("; "));
+                .map(SchemaCompilers::describe)
+                .collect(Collectors.joining("; "));
     }
 
     private static String describeWithTokens(List<SchemaCompiler> compilers) {
         return compilers.stream()
                 .map(compiler -> compiler.treeType().name() + " — "
-                        + io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers.describe(compiler))
-                .collect(java.util.stream.Collectors.joining("; "));
+                        + SchemaCompilers.describe(compiler))
+                .collect(Collectors.joining("; "));
     }
 
     private static final class ValidateTransform implements PayloadTransform {
@@ -421,11 +440,11 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
         private final SchemaRegistryClient client;
         private final ParseOptions parseOptions;
         /** The flavor pinned by {@code treeType}, or null to use the single loaded compiler per raw type. */
-        @edu.umd.cs.findbugs.annotations.Nullable
+        @Nullable
         private final TreeType selection;
 
         private ValidateTransform(SchemaRegistryClient client, ParseOptions parseOptions,
-                                  @edu.umd.cs.findbugs.annotations.Nullable TreeType selection) {
+                                  @Nullable TreeType selection) {
             this.client = client;
             this.parseOptions = parseOptions;
             this.selection = selection;
@@ -481,17 +500,29 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
                 if (parser instanceof JsonSchemaParser jsonArtifact) {
                     // validate the carried tree when the payload is one of ours (one parse per member);
                     // fall back to a full parse for a payload that is not
-                    PayloadCodec<com.fasterxml.jackson.databind.JsonNode> shell = shell(member);
+                    PayloadCodec<JsonNode> shell = jsonShell(member);
                     if (shell != null) {
-                        com.fasterxml.jackson.databind.JsonNode tree = context.read(member, shell);
+                        JsonNode tree = context.read(member, shell);
                         result = jsonArtifact.validate(tree, parseOptions);
                     }
                     else {
                         result = jsonArtifact.parse(unframed, parseOptions);
                     }
                 }
+                else if (parser instanceof AvroSchemaParser avroArtifact) {
+                    // validate the carried tree when the payload is one of ours (one decode per member);
+                    // fall back to a bounded re-decode for a payload that is not
+                    PayloadCodec<Object> shell = avroShell(member, avroArtifact);
+                    if (shell != null) {
+                        Object tree = context.read(member, shell);
+                        result = avroArtifact.validate(tree, parseOptions);
+                    }
+                    else {
+                        result = avroArtifact.parse(unframed, parseOptions);
+                    }
+                }
                 else {
-                    // AVRO (and any third-party artifact): re-decode from the unframed bytes — for the payload
+                    // any third-party artifact: re-decode from the unframed bytes — for the payload
                     // Deframe produces this is byte-identical to the member's payload bytes
                     result = parser.parse(unframed, parseOptions);
                 }
@@ -521,10 +552,10 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
          * reach the carried tree without re-parsing. Null when the payload is not ours (an unframed payload with
          * a foreign tag) or the framing is unsupported: the caller falls back to a full parse.
          */
-        @edu.umd.cs.findbugs.annotations.Nullable
-        private PayloadCodec<com.fasterxml.jackson.databind.JsonNode> shell(Payload member) {
-            @edu.umd.cs.findbugs.annotations.Nullable
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
+        @Nullable
+        private PayloadCodec<JsonNode> jsonShell(Payload member) {
+            @Nullable
+            Framing framing = member.framing();
             if (framing == null) {
                 return null;
             }
@@ -535,6 +566,28 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
             return JsonFramedShells.codecFor(framing, id);
         }
 
+        /**
+         * Builds the Avro shell whose tag matches the carried payload's, when the payload is one of ours — used
+         * to reach the carried datum without a second decode. Null when the framing descriptor is missing, the
+         * identity is not a registry content id, or the (family, encoding) pair has no shell in
+         * {@code manipulation-format-avro-generic}: the caller falls back to a bounded re-decode of the
+         * unframed bytes. The encoding token rides the framing descriptor, so a member re-framed to another
+         * encoding ({@code Reframe}) is matched by construction.
+         */
+        @Nullable
+        private PayloadCodec<Object> avroShell(Payload member, AvroSchemaParser artifact) {
+            @Nullable
+            Framing framing = member.framing();
+            if (framing == null) {
+                return null;
+            }
+            Object schemaKey = member.schemaKey();
+            if (!(schemaKey instanceof Long id)) {
+                return null;
+            }
+            return AvroFramedShells.codecFor(framing, id, artifact.schema(), framing.encoding());
+        }
+
         private TreeType selectFlavor(String rawType) {
             if (selection != null) {
                 return selection;
@@ -542,10 +595,10 @@ public final class SchemaRegistryValidate implements PayloadTransformService<Sch
             List<SchemaCompiler> loaded = client.compilers().forRawType(rawType);
             if (loaded.isEmpty()) {
                 String supported = client.compilers().all().stream()
-                        .map(compiler -> compiler.rawSchemaType().toUpperCase(java.util.Locale.ROOT))
+                        .map(compiler -> compiler.rawSchemaType().toUpperCase(Locale.ROOT))
                         .distinct()
                         .sorted()
-                        .collect(java.util.stream.Collectors.joining(", "));
+                        .collect(Collectors.joining(", "));
                 throw new PermanentTransformException(
                         "no loaded schema compiler for raw schema type '" + rawType + "'"
                                 + (supported.isEmpty() ? "; no schema compilers are loaded" : "; loaded raw types: " + supported));

@@ -7,12 +7,20 @@
 package io.github.tombentley.kroxylicious.manipulation.format.avro.generic;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import org.apache.avro.Schema;
+import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericDatumReader;
+import org.apache.avro.generic.GenericEnumSymbol;
+import org.apache.avro.generic.GenericFixed;
+import org.apache.avro.generic.IndexedRecord;
 import org.apache.avro.io.BinaryDecoder;
 import org.apache.avro.io.DecoderFactory;
 
@@ -25,9 +33,9 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * The compiled artifact for registry-served {@code AVRO} schemas: one object owning the strict pre-flight
- * walk and the materialising read — the {@link PayloadParser} a schema compiler produces, consumed by the
- * pipeline as the head of a payload-scope step. Validation <em>is</em> parsing; there is no separate
- * conformance class.
+ * walk, the materialising read and the tree-typed check — the {@link PayloadParser} a schema compiler
+ * produces, consumed by the pipeline as the head of a payload-scope step, and by the validation steps as the
+ * artifact that checks the carried datum. Validation <em>is</em> parsing; there is no separate conformance class.
  *
  * <p>What a caller must know:</p>
  * <ul>
@@ -62,9 +70,13 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  *   <li><b>A bare {@code null}-typed schema</b> parses zero bytes to a {@code null} datum, which
  *       {@code Result.Value} cannot carry; that degenerate case fails closed as the static {@code decode}
  *       problem rather than throwing across the parse boundary.</li>
- *   <li><b>Thread-safety.</b> The compiled schema is effectively immutable; {@code parse} carries no per-call
- *       state and may be called concurrently.</li>
+ *   <li><b>Thread-safety.</b> The compiled schema is effectively immutable; {@code parse} and {@code validate}
+ *       carry no per-call state and may be called concurrently.</li>
  * </ul>
+ *
+ * <p>For a pipeline that carries the datum already (one decode per member at its head), conformance
+ * <em>is</em> the carried tree, not the bytes — see {@link #validate(Object, ParseOptions)}: the tree is
+ * checked against the schema structurally, without re-reading or re-decoding.</p>
  *
  * <p>{@code codes} are tokens for logs and attribution — never metric labels — and the locator is opaque to
  * the engine. The artifact is wiring-neutral: one shared, compiled artifact honours whatever this call
@@ -142,6 +154,65 @@ public final class AvroSchemaParser implements PayloadParser<Object> {
         catch (IOException | RuntimeException | StackOverflowError e) {
             return decodeProblem();
         }
+    }
+
+    /**
+     * Validates an already-materialised datum against the compiled schema — the tree-typed counterpart of
+     * {@link #parse(ByteBuffer, ParseOptions)}, exposed so a caller carrying the tree (a payload pipeline that
+     * decoded it once at its head) does not pay a second decode. The returned datum is the argument, untouched;
+     * nothing is re-read from bytes — there are no bytes to read. The check is exactly as strict as the
+     * materialising read's admissibility rule: a datum this method accepts, the binary encoder for this schema
+     * can encode, modulo two deliberate tightenings — an out-of-int-32-range value for an {@code int} field and a
+     * fractional value for an {@code int} field are rejected here even though the writer truncates silently.
+     * Unions resolve exactly as the writer resolves them (Avro's own {@code GenericData#resolveUnion}); a datum
+     * matching no branch is a {@code union} problem. A record datum is accepted by field position regardless of
+     * which schema object carried it (the writer's rule); an {@code enum} datum must name a symbol of this
+     * schema's enum, a {@code fixed} datum must carry exactly {@code fixedSize} bytes.
+     *
+     * <p>What a caller must know:</p>
+     * <ul>
+     *   <li><b>Problems.</b> {@code code} is a token — {@code type} (the datum is not admissible to this schema
+     *       for the position it occupies, or nesting exceeds {@value #MAX_AVRO_DEPTH}), {@code enum} (an enum
+     *       symbol outside the schema's symbols), {@code union} (no branch of the union accepts the datum).
+     *       {@code locator} stays {@code /} and {@code message} is synthesized ({@code violates '<code>'}) —
+     *       never the delegate's or the caller's own text. At most {@code options.maxProblems()} problems are
+     *       reported, first in encounter order.</li>
+     *   <li><b>No format limits are consulted.</b> The datum is already materialised, so no bound on declared
+     *       repetition counts applies — nothing is allocated proportionally to untrusted declared sizes; the
+     *       tree itself is the bound. {@code avro.maxDeclaredItems} and {@code avro.preFlightWalk} bind the byte
+     *       path in {@link #parse(ByteBuffer, ParseOptions)} only.</li>
+     *   <li><b>A {@code null} datum is never conformant here</b> — the same degenerate case the bytes path
+     *       fails closed on (a bare {@code "null"}-typed schema), for the same reason: this method's success
+     *       channel cannot carry a null root.</li>
+     *   <li><b>Never throws for a bad payload, never {@code Clear}.</b> Any exception or
+     *       {@code StackOverflowError} escaping the walk maps to one static {@code type} problem; the datum
+     *       never reaches an exception.</li>
+     * </ul>
+     *
+     * @param datum the datum tree to check (may be null; a null datum yields a {@code type} problem — fail closed)
+     * @param options the parse options (never null; only {@code maxProblems} is consulted)
+     * @return the validation outcome; never {@code Result.Clear}
+     */
+    public Result<Object> validate(Object datum, ParseOptions options) {
+        Objects.requireNonNull(options, "options must not be null");
+        List<ValidationProblem> problems = new ArrayList<>();
+        if (datum == null) {
+            // Result.Value cannot carry a null root; the same degenerate case the bytes path fails closed on
+            problems.add(typeProblem());
+            return Result.problems(problems);
+        }
+        try {
+            walkDatum(schema, datum, problems, options.maxProblems(), 0);
+        }
+        catch (RuntimeException | StackOverflowError e) {
+            if (problems.isEmpty()) {
+                problems.add(typeProblem());
+            }
+        }
+        if (problems.isEmpty()) {
+            return Result.value(datum);
+        }
+        return Result.problems(problems);
     }
 
     private static Result<Object> decodeProblem() {
@@ -250,5 +321,158 @@ public final class AvroSchemaParser implements PayloadParser<Object> {
             throw new AvroConformance("string/bytes length too large");
         }
         decoder.skipFixed((int) length);
+    }
+
+    // --- Avro tree walk: structural conformance of an already-materialised datum against the compiled schema ---
+
+    private static ValidationProblem typeProblem() {
+        return new ValidationProblem("type", "/", "violates 'type'");
+    }
+
+    private static ValidationProblem enumProblem() {
+        return new ValidationProblem("enum", "/", "violates 'enum'");
+    }
+
+    private static ValidationProblem unionProblem() {
+        return new ValidationProblem("union", "/", "violates 'union'");
+    }
+
+    private static void walkDatum(Schema schema, Object datum, List<ValidationProblem> problems,
+                                  int maxProblems, int depth) {
+        if (problems.size() >= maxProblems) {
+            return;
+        }
+        if (depth > MAX_AVRO_DEPTH) {
+            problems.add(typeProblem());
+            return;
+        }
+        switch (schema.getType()) {
+            case NULL -> {
+                if (datum != null) {
+                    problems.add(typeProblem());
+                }
+            }
+            case BOOLEAN -> {
+                if (!(datum instanceof Boolean)) {
+                    problems.add(typeProblem());
+                }
+            }
+            case INT -> {
+                if (!(datum instanceof Number n) || !isInt32(n)) {
+                    problems.add(typeProblem());
+                }
+            }
+            case LONG, FLOAT, DOUBLE -> {
+                // the writer admissibility rule: any Number — the same conversion the writer performs
+                if (!(datum instanceof Number)) {
+                    problems.add(typeProblem());
+                }
+            }
+            case STRING -> {
+                if (!(datum instanceof CharSequence)) {
+                    problems.add(typeProblem());
+                }
+            }
+            case BYTES -> {
+                // the writer checkcasts to ByteBuffer; a byte[] datum dies inside the encoder, so it is not
+                // conformant here either
+                if (!(datum instanceof ByteBuffer)) {
+                    problems.add(typeProblem());
+                }
+            }
+            case FIXED -> {
+                if (!(datum instanceof GenericFixed fixed) || fixed.bytes().length != schema.getFixedSize()) {
+                    problems.add(typeProblem());
+                }
+            }
+            case ENUM -> {
+                // the writer isEnum-checks then ordinal-resolves the symbol's toString(); a symbol outside the
+                // schema's list has no ordinal to write
+                if (!(datum instanceof GenericEnumSymbol symbol)
+                        || !schema.getEnumSymbols().contains(symbol.toString())) {
+                    problems.add(enumProblem());
+                }
+            }
+            case UNION -> {
+                // the writer's own resolution, warts included (exact-class primitive table, then fullnames,
+                // then the per-type name fall-through) — a datum the writer cannot place is not conformant
+                final int branch;
+                try {
+                    branch = GenericData.get().resolveUnion(schema, datum);
+                }
+                catch (RuntimeException e) {
+                    problems.add(unionProblem());
+                    return;
+                }
+                walkDatum(schema.getTypes().get(branch), datum, problems, maxProblems, depth + 1);
+            }
+            case RECORD -> {
+                // the writer reads fields by position, from any IndexedRecord — which schema object carried it
+                // is not consulted, and neither is the datum's own schema
+                if (!(datum instanceof IndexedRecord record)) {
+                    problems.add(typeProblem());
+                    return;
+                }
+                List<Schema.Field> fields = schema.getFields();
+                for (int i = 0; i < fields.size(); i++) {
+                    if (problems.size() >= maxProblems) {
+                        return;
+                    }
+                    final Object value;
+                    try {
+                        value = record.get(i);
+                    }
+                    catch (RuntimeException e) {
+                        // a short record — the writer would die the same way
+                        problems.add(typeProblem());
+                        return;
+                    }
+                    walkDatum(fields.get(i).schema(), value, problems, maxProblems, depth + 1);
+                }
+            }
+            case ARRAY -> {
+                if (!(datum instanceof Collection<?> items)) {
+                    problems.add(typeProblem());
+                    return;
+                }
+                Schema element = schema.getElementType();
+                for (Object item : items) {
+                    if (problems.size() >= maxProblems) {
+                        return;
+                    }
+                    walkDatum(element, item, problems, maxProblems, depth + 1);
+                }
+            }
+            case MAP -> {
+                if (!(datum instanceof Map<?, ?> map)) {
+                    problems.add(typeProblem());
+                    return;
+                }
+                Schema valueType = schema.getValueType();
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    if (problems.size() >= maxProblems) {
+                        return;
+                    }
+                    if (entry.getKey() == null) {
+                        // the writer toString()s the key — a null key dies inside the encoder
+                        problems.add(typeProblem());
+                        return;
+                    }
+                    walkDatum(valueType, entry.getValue(), problems, maxProblems, depth + 1);
+                }
+            }
+        }
+    }
+
+    private static boolean isInt32(Number n) {
+        // the comparisons double as the NaN check; BigDecimal.valueOf uses the shortest exact decimal of the
+        // double, so stripTrailingZeros().scale() <= 0 identifies an integral value without a floating-point
+        // equality — an out-of-range BigInteger surfaces as ±Infinity and fails the comparisons, and a
+        // fractional double is rejected even though the writer would silently truncate
+        double d = n.doubleValue();
+        if (!(d >= Integer.MIN_VALUE && d <= Integer.MAX_VALUE)) {
+            return false;
+        }
+        return BigDecimal.valueOf(d).stripTrailingZeros().scale() <= 0;
     }
 }

@@ -54,7 +54,7 @@ registry, and the record bytes.
 | A header-framing member carries a wrong or absurd `idBytes` width, or an id wider than int32 | Width checked at binding time (4 or 8 only); an 8-byte id beyond int32 fails permanently naming the header — it cannot be resolvable by the int-id registry client, and pretending otherwise would be a silent mis-frame |
 | A malicious producer relies on the proxy to decode what a consumer would reject | The head decodes independently of downstream consumers; a payload that does not conform fails permanently before any step that would act on it; failure messages carry code + locator only |
 | Steps behind the head are wrong about what they are looking at (wrong schema id in a tag, wrong tree) | Tag identity is codec-class-`==` + `schemaKey` `equals`; a mismatch deopts to re-encode+parse — always correct, never corruption; a tree that does not fit the codec's `treeType` never enters this step's output (the tree produced here <em>is</em> the artifact's datum) |
-| An edited member re-encodes into bytes a conforming reader cannot decode (a step corrupts the tree) | Re-encoding goes through the same shells the framing descriptor was written for; Avro's binary encoder enforces schema at write time; downstream `SchemaRegistryValidate` re-parses Avro members from bytes (allocation-free walk + decode) as a fail-closed backstop for anything the encoder lets through |
+| An edited member re-encodes into bytes a conforming reader cannot decode (a step corrupts the tree) | Re-encoding goes through the same shells the framing descriptor was written for; downstream `SchemaRegistryValidate` validates the carried Avro tree structurally (tree-typed conformance, `AvroSchemaParser#validate`) as a fail-closed backstop for anything the encoder lets through — including the `int32` wrap and fractional-`int` truncation the writer permits silently |
 | Poisoned registry entry makes one hot id cost CPU per record | Whole-fetch content failures and compile failures are poison-cached per (id, flavor) for `negativeCacheTtl`; the in-flight future is itself the entry — a hot broken id costs one fetch per TTL |
 | An unconfigured `Deframe` ahead of a framed step, present in the config but missing from the pipeline | Downstream framed steps fail permanently on every member with a message naming the missing step (fail closed, loud); demos document the required wiring |
 | Header-framing member with a duplicated `__value_schema_id`-style header | First occurrence wins at the read (documented); the boundary rewrite rewrites <em>all</em> occurrences with the carried id, so the wire never carries a contradictory pair |
@@ -98,7 +98,9 @@ are trusted only to be an id the boundary can re-encode.
 - **Original-bytes retention.** A deframed payload may carry the member's original buffer (via
   `PayloadContext.writeFramed`): an unedited member's bytes are served verbatim — Avro byte-identical, JSON
   whitespace-exact. An edited member re-encodes once. `unframedBytes()` slices any re-encode at the framing
-  prefix, so conformance re-parse works identically before and after edits.
+  prefix, so a conformance re-decode (the fallback for a member that is not one of ours) works identically
+  before and after edits — and an edited member whose carried tree a step corrupted is caught by tree-typed
+  conformance at `SchemaRegistryValidate`.
 
 ## Using it
 

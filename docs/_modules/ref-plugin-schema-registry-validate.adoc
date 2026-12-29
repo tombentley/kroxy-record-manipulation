@@ -64,10 +64,17 @@ Per targeted member — the `ApplyTo`'s `recordMember`, one member per step:
   `Deframe` step (or an equivalent) ran ahead of this one in the pipeline. A member that
   was not deframed fails permanently with a message naming the missing step.
 * The schema id is registered.
-* The payload conforms to the schema. For `AVRO` the payload is re-decoded from its
-  unframed bytes against the schema with an allocation-free walker — no datum graph is
-  materialized, so a payload's declared repetition counts drive no allocations; a payload
-  may declare at most `avroMaxDecodedItems` array/map elements in total (`0` disables the
+* The payload conforms to the schema. For `AVRO` the carried tree is validated
+  against the schema when the member is one of ours — the tree decoded at the
+  head of the pipeline is checked as it is, including after edits by earlier
+  steps (structural conformance: record fields by position, unions resolved as
+  the writer resolves them, enum symbols within the schema's symbols, fixed
+  bytes of exactly the schema's size, `int` values within int32); a payload that
+  is not one of ours (a foreign tag or an unsupported framing) is re-decoded
+  from its unframed bytes against the schema with an allocation-free walker — no
+  datum graph is materialized, so a payload's declared repetition counts drive
+  no allocations; a payload may declare at most `avroMaxDecodedItems` array/map
+  elements in total (`0` disables the
   bound). For `JSON` the carried tree is validated against the schema — the strict parse is
   not re-run; the tree parsed at the head of the pipeline is checked as it is, including
   after edits by earlier steps (the dialect named by the schema's `$schema` keyword is
@@ -132,6 +139,9 @@ type whose compiled artifacts carry no flavor for the pinned token fails its mem
 permanently at record time. The pin is global — it does not fall back per raw type.
 
 `avroMaxDecodedItems` becomes `formatLimits["avro.maxDeclaredItems"]` on the parse call.
+It binds the byte path: the head of the pipeline decodes every member once with it, and it
+applies here only when the member is not one of ours and is re-decoded — a member carrying
+its tree is validated from the tree, where no declared repetition counts exist to bound.
 Set with no loaded `AVRO` schema compiler declaring the key, configuration fails naming
 the loaded compilers. Compiler wirings bound on the registry service (`compilerDefaults`,
 filter-wide) and on this step (a sibling of `service:`, same `{plugin, config}` shape,

@@ -65,9 +65,15 @@ on edit, re-encode and re-frame inline. Consequences, all observed or imminent:
 7. **Conformance on deframed payloads stops re-reading frames.** `SchemaRegistryValidate` requires a
    deframed member (`service` configured, no `schemaKey()` ⇒ permanent, naming the missing step). JSON
    conformance validates the carried tree without re-parsing it (NetworkNT against the artifact, the tree
-   as edited). Avro conformance re-decodes the member's unframed bytes (`unframedBytes()`, byte-identical
-   to the member's payload bytes) through the artifact — decode happens twice by design;
-   tree-typed Avro conformance is the documented follow-up if the cost shows up.
+   as edited). Avro conformance validates the carried tree against the compiled schema — the
+   tree-typed check (`AvroSchemaParser#validate(Object, ParseOptions)`: record fields by position, unions
+   resolved exactly as the writer resolves them, enum symbols within the schema's symbols, fixed bytes of
+   exactly the schema's size, `int` values within int32 — the structural counterpart of the materialising
+   read). A payload matching no shell the descriptor can name (a foreign tag or an unsupported framing)
+   falls back to re-decoding the member's unframed bytes through the artifact with the bounded pre-flight
+   walk — decode happens twice for those members only. Problem codes on the tree path are `type`/`enum`/`union`
+   (locators stay `/`); `avro.maxDeclaredItems` / `avro.preFlightWalk` bind the byte path only — the head
+   decodes every member once with them, and the fallback under this step re-decodes bounded.
 8. **`Reframe` is the explicit format/schema-change step** (`manipulation-frame`). Config: `service`
    (registry the target id lives in), `targetId?` (absent = keep the carried id), `encoding?` (Avro:
    `binary` | `json`; JSON Schema: `strict`, the default), `treeType?` (pin the target flavor). No
@@ -89,10 +95,9 @@ on edit, re-encode and re-frame inline. Consequences, all observed or imminent:
 
 ## Consequences
 
-- One parse per member across a framed pipeline (unit-tested with a counting codec); the `CodecTag`
-  machinery finally pays off. Avro decode happens at the head (bounded) and once more in
-  `SchemaRegistryValidate` (fail-closed re-verify of edited members) — flagged; tree-typed Avro
-  conformance is the follow-up if the cost shows up.
+- One decode per member across a framed pipeline. Avro decode happens once, at the head (bounded);
+  `SchemaRegistryValidate` checks the carried tree; a member matching no shell falls back to one bounded
+  re-decode. The `CodecTag` machinery pays off.
 - `ConfluentFraming` disappears from every plugin except the head, the codecs and the tests.
 - Every framed config gains `Deframe` in the same change (no release to stay compatible with); ITs, ITs'
   harness, demos and docs move with it.
@@ -131,9 +136,10 @@ on edit, re-encode and re-frame inline. Consequences, all observed or imminent:
 - Plan D6's sketch of header framing said "varint/int32" — as built the id is a fixed-width signed
   big-endian integer (`int32` default, `int64` for `idBytes: 8`); a varint length-prefix on every header
   broke the fixed-width Apicurio-native envelope for no gain.
-- Plan D8's "Avro conformance validates `payload.bytes()`" — as built it validates
-  `Payload#unframedBytes()` (the member's bytes minus the framing prefix), which is byte-identical to the
-  member's payload bytes; JSON conformance validates the carried tree directly and never re-parses.
+- Plan D8's "Avro conformance validates `payload.bytes()`" — as built, members one of ours are checked by
+  the tree-typed conformance check; members matching no shell re-decode from `Payload#unframedBytes()` (the
+  member's bytes minus the framing prefix), byte-identical to the member's payload bytes; JSON conformance
+  validates the carried tree directly and never re-parses.
 - Plan's acceptance criterion "all demos re-walked clean against Apicurio" — demos were updated in the same
   change but not executed (no container runtime available in this environment; ITs exercise the same paths
   in-VM). Demos' README claims are worded to match what was verified here.
