@@ -48,7 +48,7 @@ No other module in this repository is covered by this policy. The filter itself,
 plugins, the budget module, the format modules, `manipulation-framing-confluent`,
 `manipulation-frame`, `manipulation-schema-model`, `manipulation-schema-registry`,
 `manipulation-path-core`, `manipulation-json-path`,
-`manipulation-avro-path` and the integration-test machinery are internal to the project: they may change in any release, including in ways
+`manipulation-avro-path`, `manipulation-avro-mask` and the integration-test machinery are internal to the project: they may change in any release, including in ways
 that break plugins built against them. (`manipulation-path-core` is the shared path-selection library the
 masking, encryption and validation features consume; `manipulation-json-path` is its JSON binding and
 `manipulation-avro-path` its Avro binding; they change nothing about the covered surface — no type, no

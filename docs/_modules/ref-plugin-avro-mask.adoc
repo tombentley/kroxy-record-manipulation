@@ -1,0 +1,217 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#avro-mask]
+= AvroMask
+
+[role="_abstract"]
+The built-in payload-scope `AvroMask` step rewrites the values at selected positions of
+deframed Avro payloads in flight — masking a PAN, blanking a CVV — leaving the rest of the
+record untouched. It is nested in an `ApplyTo` step targeting the record's key and/or value —
+one `ApplyTo` per member — behind a `Deframe` step in the same pipeline. Replacements are
+coerced to the position's schema, so the masked record is schema-valid by construction. A
+member whose paths select nothing is returned reference-identical.
+
+It is the destructive companion to <<avro-domain-validate>>: the validation steps measure the
+values, `AvroMask` replaces them. Compose conformance → domain validation → masking (see
+<<ordering-avro-mask>>) — a check that reads a value must run before the step that destroys it. The JSON
+sibling is <<json-remove-properties>>.
+
+[source,yaml]
+----
+services:
+  - name: registry
+    type: SchemaRegistryClientFactory
+    config:
+      url: https://kafka-schema-registry.example.com
+manipulations:
+  - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+    then:
+      steps:
+        - plugin: ApplyTo
+          config:
+            recordMember: recordValue   # one ApplyTo per member — add a second for recordKey
+            via:
+              plugin: Chain
+              config:
+                steps:
+                  - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
+                    config: { service: registry, framing: confluent }
+                  - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                    config: { service: registry }
+                  - plugin: AvroMask
+                    config:
+                      service: registry              # required; name of the named service above
+                      avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
+                      treeType: avro-generic         # optional; pin the flavor (see below)
+                      masks:
+                        - path: $.card.number        # Tier-0 selector: $, .name, ['name'], [n], *, ..name, ..*
+                          with: "0000-0000-0000-0000"   # the YAML literal, coerced to the position's schema
+                        - path: $..cvv
+                          with: "000"                   # every cvv, at any depth
+                        - path: $.card.pan_token
+                          withBase64: "AAECAwQFBgcICQ=="   # bytes/fixed positions; mutually exclusive with 'with'
+                        - path: $.meta
+                          with: { owner: "***" }        # a whole subtree, recursively coerced
+----
+
+== The `masks` entries
+
+Each entry is `{path, with | withBase64}` — exactly one replacement per entry (both or neither
+fails startup):
+
+* `path` — a Tier-0 selector (`$`, `.name`, `['name']`, `[n]`, `*`, `..name`, `..*`). No
+  expression language, no type predicates. Unions contribute no segment; out-of-bounds indices
+  and absent map keys match nothing (they are not errors). A nullable field holding an explicit
+  null *is* a position and is masked. An entry whose path can never match
+  anything *in the schema* poisons the artifact (see below).
+* `with` — the replacement as a YAML literal, bound exactly like a JSON value and coerced per
+  position schema:
++
+[cols="2,3",options="header"]
+|===
+| Position type | Coerced from `with`
+
+| `int` / `long` (and `date`, `time-millis`, `timestamp-*`) | a JSON integer, in range — wider integers fail
+| `float` / `double` | any JSON number — never narrowing to `int`/`long`; a finite source
+  that narrows to a non-finite `float` fails
+| `boolean` | a JSON boolean — nothing else
+| `string` | a JSON string (kept as a `Utf8`)
+| `enum` | a JSON string; the symbol must exist in the enum
+| `decimal` (bytes or fixed) | a JSON string such as `"12.30"`; `scale()` must fit the
+  position's decimal scale, the unscaled value must fit its precision (refused, never rounded)
+| `bytes` / `fixed` | not from `with` — use `withBase64`
+| `null` | a JSON `null`; coerces only into a nullable position
+| `record` | a JSON object, recursively per field — extra keys are an error, missing
+  fields are an error (no defaults are invented)
+| `array` | a JSON array, recursively per element
+| `map` | a JSON object, recursively per value; keys are carried as `Utf8`
+| `union` | the value is tried against the branches in declaration order; the first
+  branch the value *fully* coerces to wins — no branch coercing is a failure
+|===
+* `withBase64` — the replacement as a base64-encoded byte string, for `bytes` and `fixed`
+  positions (length checked against the `fixed` size, verbatim — a decimal position is raw
+  bytes to this path; use `with: "12.30"` for decimals). Decoded at startup; invalid base64 is
+  a startup failure naming the entry.
+
+`with: null` (an explicit YAML null) is a present literal — it coerces only into nullable
+positions. Masks apply in configured order; overlapping selections are last-write-wins. The
+replacement literal is walked at most 1024 container levels deep; deeper literals fail
+permanently.
+
+== What happens to the member
+
+The member arrives deframed — it carries its schema identity (`Payload#schemaKey()`), so a
+`Deframe` step (or an equivalent) ran ahead of this one; a member that was not deframed fails
+permanently naming the missing step. The datum is the tree the head decoded, reached through
+the member's own codec tag (no re-parse); the registry is consulted for schema *resolution* only.
+
+* Each configured entry: walk (the entry's path) → coerce → splice in place. Masks apply in
+  configured order; overlapping selections are last-write-wins.
+* Untouched sibling slots are never copied; matched slots are mutated in place on the owned
+  tree; a match on `$` substitutes the whole datum (re-encoded from the replacement).
+* *No match anywhere ⇒ the member is returned reference-identical* — zero encode cost, and
+  any byte-splicing the enclosing framework performs for untouched members is preserved.
+* A member with at least one matched position is re-encoded with the same schema id it arrived
+  with — the framing id is unchanged — and handed back to the enclosing `ApplyTo` via the
+  carried shell codec, which re-frames at the boundary. `AvroMask` never parses, produces or
+  re-applies framing itself.
+* A member that fails coercion is never forwarded, and never forwarded half-masked: the failure
+  aborts the member.
+
+== Zero-candidate selectors and artifact poisoning
+
+A selector that enumerates zero candidate positions against the compiled schema — a typo'd path,
+a field the producer renamed — can never match any record under that schema. At the first
+record under a `(schemaId, flavor)` pair, every configured entry is enumerated against the
+compiled schema; a zero answer *poisons the artifact*: the first record fails permanently naming
+the entry and the schema id, and so does every later record under the same artifact (a different
+artifact is unaffected). Record-level absence of an optional position — a map key no datum
+carries, an out-of-bounds index — is normal and passes. The poison verdict is cached per
+`(schemaId, flavor)`, bounded (256 pairs).
+
+The record path performs no validation of the tree beyond the head's conformance pass; a payload
+that is not ours (no tag match — an unframed payload with a foreign tag, or an unsupported
+framing) falls back to the strict artifact's parse, exactly like the validation steps. Such a
+member that *does* match a mask cannot be written back — the failure is permanent and names the
+situation, never a silently corrupted frame. If nothing matched, it passes reference-identical.
+
+== Presence of the member
+
+* **absent** (tombstone, keyless record): passes through reference-identical, without
+  inspection. To fail them, prepend a `FailOnNull` gate in a `Chain`.
+* **zero-byte**: not Avro — fails permanently with a `SchemaConformanceException`.
+* **present**: masked as above.
+
+== Failure output
+
+Failure messages name the configured path, the RFC 6901 locator of the matched position and the
+expected type there — never payload values and never replacement fragments. A coercion failure
+is permanent and carries all three; e.g. `mask '$.card.number' at '/card/number': the configured
+replacement cannot be coerced to string`.
+
+[cols="2,3",options="header"]
+|===
+| Cause | Category
+
+| Member not deframed (no `Deframe` step ahead) | Permanent
+| Schema id not registered (HTTP 404) | Permanent
+| The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
+| A configured selector can never match anything in the schema (zero candidates) | Permanent — the artifact is poisoned; every record under it fails identically
+| Non-conformance to the registered schema | Permanent (`SchemaConformanceException`)
+| A replacement that cannot coerce to the position type | Permanent
+| An empty (zero-byte) member | Permanent (`SchemaConformanceException`)
+| A matched member that carries no re-appliable framing | Permanent
+| The registry being unreachable, a timeout, or a 5xx | Temporary
+|===
+
+Permanent failures surface as `INVALID_RECORD` under produce `respond`; temporary failures
+surface as retriable `UNKNOWN_SERVER_ERROR`.
+
+[#ordering-avro-mask]
+== Ordering with conformance and domain validation
+
+Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: **conformance
+(`SchemaRegistryValidate`) → domain validation (`AvroDomainValidate`) → masking (this step)**.
+Domain checks belong on conforming data — they run on values that exist and type; a mask turns
+a PAN into a stand-in and every later step sees the stand-in, so anything that reads the value
+must run first. Example configuration showing the full order:
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: Deframe                      # 1. framing stripped once, at the head
+            config: { service: registry, framing: confluent }
+          - plugin: SchemaRegistryValidate        # 2. the payload conforms to its schema
+            config: { service: registry }
+          - plugin: AvroDomainValidate            # 3. the values satisfy the business rules
+            config: { service: registry, validations: [ … ] }
+          - plugin: AvroMask                      # 4. then destroy the values, never before
+            config: { service: registry, masks: [ … ] }
+----
+
+== Limitations and notes
+
+* Ordering is the Proxy User's to compose — the steps cannot enforce it (see <<ordering-avro-mask>>).
+* Record fields are positions even when the datum carries a reader default (the reader
+  materialises every declared field); a map key absent from the datum and an out-of-bounds
+  array index are no positions.
+* Enum positions replace by symbol string — the symbol must exist in the enum's symbol list.
+* `withBase64` positions are raw bytes verbatim — no logical type is interpreted; use `with`
+  with a decimal string for decimal positions.
+* Duplicate map keys along a locator path are an accepted, documented ambiguity (last-wins,
+  inherited from the reader); a locator is unambiguous only where map keys are unique along
+  the path.
+* `PROTOBUF`-typed registry ids fail permanently — this step masks AVRO payloads only.
+* Failure messages never carry payload content; the locator names the position only.

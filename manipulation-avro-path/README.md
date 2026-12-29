@@ -31,15 +31,15 @@ the Avro generic datum value by reference (a record, list, map, `Utf8`, `ByteBuf
 the null value — Avro has no null wrapper node), `position()` is the slot's `Schema` (for a union-typed
 slot, the union itself, never the resolved branch — masking coercion disjoins by branch from it),
 `locator()` is RFC 6901. Javadoc is the contract; this README is the map. No Proxy User-facing identifier of
-its own: it is consumed by the Avro masking plugin (follows in this plan) and, later, by
+its own: it is consumed by the Avro masking plugin (`manipulation-avro-mask`) and, later, by
 `manipulation-format-avro-generic` for its locator follow-up.
 
 ## Requirements
 
-This module owns **no requirement IDs**. It is the Avro path binding the masking plan is specified against:
-`dev/plans/2026-12-avro-masking.md` (task 1) cites it for the walk, the locator shape, the `Match` delivery
-semantics and the schema-enumeration mode; the shared selector/locator/depth-cap contract lives in
-`manipulation-path-core`, which owns those rules once for every format. The zero-candidate **poisoning
+This module owns **no requirement IDs**. It is the Avro path binding the masking plugin consumes: it owns the
+walk, the locator shape, the `Match` delivery semantics and the schema-enumeration mode; the shared
+selector/locator/depth-cap contract lives in `manipulation-path-core`, which owns those rules once for
+every format. The zero-candidate **poisoning
 policy** (what a `hasCandidates == false` answer means — permanent artifact failure naming entry and schema
 id) is the consuming plugin's, never this module's; do not mint IDs for walk or enumeration behaviour here —
 the owning plans cite the module instead.
@@ -111,7 +111,7 @@ at the same boundary where the registry artifact is compiled.
 - `manipulation-path-core` — the grammar, the compiler, the locator and the depth cap, specified and tested once
 - `manipulation-json-path` — the sibling JSON binding whose semantics this binding mirrors
 - `manipulation-format-avro-generic` — the `AVRO` schema compiler whose parser artifact the masking plugin composes with this walk; its future path-tracking locator reuse adopts this binding
-- `manipulation-schema-registry` — the registry plumbing the masking plugin mirrors (task 2 of the plan)
+- `manipulation-schema-registry` — the registry plumbing the masking plugin mirrors
+- `manipulation-avro-mask` — the plugin that consumes this walk and the enumeration mode
 - `docs/plugin-developer-guide.adoc#path-selection` — the selector's role in plugin configuration
 - `dev/adrs/0024-path-selection-static-subset-rfc-6901-locators.md`, `dev/adrs/0025-path-core-internal-library-with-bindings.md` — the durable decisions
-- `dev/plans/2026-12-avro-masking.md` — the plan task this module lands

@@ -34,7 +34,7 @@ The refusals, in one place:
   Confluent-style, or 8 bytes, Apicurio-native-style — in a record header, the member's
   bytes exactly the payload) are supported via the built-in `Deframe` step, which strips
   the framing once and lets the schema identity ride the payload. Every framed step behind
-  it (`SchemaRegistryValidate`, the domain validators) fails members permanently, naming
+  it (`SchemaRegistryValidate`, the domain validators, `AvroMask`) fails members permanently, naming
   the missing step, when the member was not deframed first. See <<deframe>>.
 * *`PROTOBUF` schema types are unsupported* and fail the step permanently, by design.
 * *Topic-id resolution failure leaves the topic untouched.* If the proxy cannot resolve

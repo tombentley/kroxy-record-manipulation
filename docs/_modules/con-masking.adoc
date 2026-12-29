@@ -1,0 +1,58 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#masking]
+= Masking: replace the value, keep the shape
+
+[role="_abstract"]
+`AvroMask` is the step for when the answer to a validation failure is not "reject the record"
+but "change the value" — hide a PAN, blank a CVV, substitute a stand-in. This module is how
+to think about it: what it guarantees, and the one message-policy rule every failure message
+it emits obeys.
+
+== Write a mask, not a check
+
+Validation never edits the member — success is reference-identical, failure never forwards.
+If the intent is *change* this value, a masking step is the tool; a check configured to
+"fail until upstream fixes it" is not. (The reverse is equally true: if the intent is
+*verify*, a mask is not the tool — masking has no notion of failing on content.)
+
+== What masking guarantees
+
+* *Schema-valid by construction.* Replacements are coerced to the schema of the exact
+  position they land in — unions try declaration-order branches and the first branch the
+  value fully coerces to wins, enums must name an existing symbol, decimals must fit the
+  position's scale and precision, `fixed` sizes are exact. The same schema re-encodes the
+  member.
+* *Shape-preserving.* Only selected positions change; untouched siblings are never copied.
+  A mask that selects nothing returns the member reference-identical.
+* *All or nothing.* A member whose masking fails is never forwarded — and never forwarded
+  half-masked; the failure aborts the member, `onError` policy governs.
+* *Configuration-dead selectors fail loudly.* A path that can enumerate zero candidate
+  positions against the registered schema poisons the artifact at first use — the first
+  record fails permanently naming the entry and the schema id; every later record under the
+  same artifact fails identically. A typo'd path never flows PII through a mask that does
+  nothing.
+
+== Message policy: the replacement never speaks
+
+A masking failure message names the *configured path*, the *RFC 6901 locator* of the matched
+position, and the *expected type* at that position — never the payload value, never the
+configured replacement text, never bytes. This is the same option-A class of policy as
+validation (see <<domain-validation>>): the configuration is the only text that may be
+echoed into a message, and locators are bounded and control-character-escaped by the sink.
+Author YAML literals expecting no reward or punishment from the message channel: it will not
+carry them. (A message-returning expression was rejected for the same reason it was rejected
+for checks — it cannot be held by anything weaker than convention.)
+
+== Ordering is still yours to compose
+
+Conformance → domain validation → masking. A check that reads a value belongs before the
+step that destroys it — a mask turns a PAN into a fixed stand-in and every downstream step
+sees the stand-in. The worked ordering example lives in the Proxy User reference and in
+<<domain-validation>>.

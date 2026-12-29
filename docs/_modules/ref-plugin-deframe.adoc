@@ -103,7 +103,7 @@ re-encoded) payload. `SchemaRegistryValidate` and the domain validators consume 
 
 Deframe composes like any other payload-scope step: order is the composition mechanism. The canonical pipeline is
 `Deframe → SchemaRegistryValidate → …` inside an `ApplyTo`'s `via:`. A masking-only pipeline is equally valid
-(`Deframe → AvroMask`) — conformance is not forced on a pipeline that does not want it, but the bytes are still
+(`Deframe → AvroMask` — see <<avro-mask>>) — conformance is not forced on a pipeline that does not want it, but the bytes are still
 bounded at the head (the pre-flight walk is always on).
 
 .Additional resources

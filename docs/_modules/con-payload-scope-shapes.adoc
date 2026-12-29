@@ -39,4 +39,4 @@ the stand-in. The two failure classes stay distinct by construction — a payloa
 schema raises `SchemaConformanceException`; a member that breaks an operator-authored rule
 raises `ValidationException` — attribution travels on the exception type, never on message
 text. Full worked ordering examples live in the Proxy User reference (`AvroDomainValidate`,
-`JsonDomainValidate`).
+`JsonDomainValidate`, `AvroMask`).

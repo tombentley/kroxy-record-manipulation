@@ -19,7 +19,7 @@ returned reference-identical; on failure the member fails permanently and never 
 It complements <<schema-registry-validate>>: the registry step says a payload *conforms to its
 schema*; `AvroDomainValidate` says the values in it satisfy *your rules*. Run both — conformance
 first, domain validation second, masking/encryption last (see <<ordering>>). The JSON sibling
-is <<json-domain-validate>>.
+is <<json-domain-validate>>; the masking step is <<avro-mask>>.
 
 [source,yaml]
 ----
@@ -187,7 +187,7 @@ two into one label.
 
 Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: **conformance
 (`SchemaRegistryValidate`) → domain validation (this step) → masking/encryption
-(`AvroMask`, `FieldEncrypt`, …)**. Domain checks belong on conforming data — they run on
+(<<avro-mask>>, `FieldEncrypt`, …)**. Domain checks belong on conforming data — they run on
 values that exist and type; checks that read a value must run before the step that destroys
 it (a mask would turn a PAN into `****************`). Example configuration showing the full
 order:
@@ -207,7 +207,8 @@ order:
             config: { service: registry }
           - plugin: AvroDomainValidate            # 3. the values satisfy the business rules
             config: { service: registry, validations: [ … ] }
-          # 3. then any masking/encryption step    # the values may be destroyed only after the checks ran
+          - plugin: AvroMask                     # 4. then the values may be destroyed only after the checks ran
+            config: { service: registry, masks: [ … ] }
 ----
 
 == Limitations and notes
