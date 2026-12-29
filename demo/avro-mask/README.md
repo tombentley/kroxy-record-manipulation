@@ -48,7 +48,8 @@ This demo owns no requirements; it demonstrates the Avro masking path, composed 
 
 This is a demo rig, not a deployment — it **is** the threat surface. **Trusted:** the Proxy User running it,
 the proxy runtime, and every plugin on its classpath. **Untrusted:** the broker, the schema registry, the
-record bytes — the fixtures are hand-checked, and they carry the documented test PANs (`4111…`, `5500…`) only.
+record bytes — the fixtures are hand-checked, and they carry the documented test PANs (`4111…`, `5500…`) and
+dummy expiry dates only.
 
 | Threat | Mitigation |
 |---|---|
@@ -56,7 +57,7 @@ record bytes — the fixtures are hand-checked, and they carry the documented te
 | Anyone "reusing" the YAML as a production template | Hand-wired single-cluster topology; the failure semantics (`respond` → `INVALID_RECORD`) are documented here and in the module README — not a deployment shape |
 | Masking mistaken for encryption | Masking replaces values with a stand-in anyone can predict — it is **redaction, not confidentiality**; the masked bytes are still fully readable to anyone with broker access |
 | This config's mask list mistaken for a complete redaction policy | The demo masks exactly three positions — a PAN in `notes` or `meta` is **not** masked; a real policy enumerates every copy of the secret. The demo shows mechanism, not policy |
-| Fixtures carrying PAN-like values | The 4111/5500 test PANs are the documented dummy values; never put real PANs in fixtures |
+| Fixtures carrying PAN-like values or card data | The 4111/5500 test PANs and the expiry dates are the documented dummy values; never put real PANs or card data in fixtures |
 | A compromised client replaying unmasked data direct to the broker | **No mitigation** — out of scope by design: produce-side only (INTO_CLUSTER); the 9092 bypass is demonstrated in Part 3 |
 
 **Not a boundary:** validation and masking happen on the produce path (INTO_CLUSTER); nothing here stops a
@@ -81,9 +82,11 @@ producer pointed at 9092 directly. **Not a boundary:** this pins `kroxylicious-r
   an optional position (a map key no datum carries, an explicit null) is normal and passes; poison fires only
   when *no* record under the schema could ever match. The sibling for the validation flavour of this failure
   is `demo/avro-domain-validate-exhaustiveness`.
-- **The rig's demo encoder can't emit logical types, `fixed` or `bytes`** — `withBase64` positions and decimal
-  checks are exercised by the module's unit tests, not re-demoed; the fixtures stick to plain primitives, an
-  enum, a nested record and a map.
+- **The fixtures carry exactly one logical type, `date`** — `card.expiry`, an ISO-8601 `yyyy-MM-dd` string in
+  the JSON fixtures, an epoch day on the wire. The rig's encoder/decoder handle it end to end (along with the
+  other int/long/string-backed logical types); the bytes/fixed-backed ones (`decimal`, `withBase64` positions,
+  `fixed`) are still out — those stories are exercised by the module's unit tests, not re-demoed. The fixtures
+  otherwise stick to plain primitives, an enum, a nested record and a map.
 - **`kafka-console-consumer` cannot decode Confluent-framed Avro** — the walkthrough shows the raw mojibake on
   purpose; the legible runs (`0000000000000000`, `***`, the still-visible `leave at the door` note) are the
   evidence.
@@ -105,8 +108,8 @@ source demo/rig/work/registry.env   # exports $REGISTRY_URL
 
 | File | What it carries |
 |---|---|
-| `records/payment-valid.json` | Visa test PAN `4111111111111111`, CVV `123`, holder `Ada Lovelace`, `notes` set |
-| `records/payment-null-notes.json` | Mastercard test PAN `5500005555555559`, CVV `321`, holder `Grace Hopper`, `notes: null` — an explicit null is just data |
+| `records/payment-valid.json` | Visa test PAN `4111111111111111`, CVV `123`, holder `Ada Lovelace`, `amount` `12050` (= 120.50 in minor units), card `expiry` `2029-12-31` (a `logicalType: date`, the last day of the expiry month), `notes` set |
+| `records/payment-null-notes.json` | Mastercard test PAN `5500005555555559`, CVV `321`, holder `Grace Hopper`, `amount` `4200` (= 42.00), card `expiry` `2030-08-31`, `notes: null` — an explicit null is just data |
 
 ```shell
 AVRO_ID=$(demo/rig/register-schema.sh payments-avro-value AVRO demo/avro-mask/schemas/payment.avsc)
@@ -229,7 +232,7 @@ demo/rig/record send --bootstrap localhost:9199 --topic orders --key pay-coerce 
 ```
 
 `REJECTED InvalidRecordException: …`; the log names `masks[3]`, locator `/amount`, and
-`cannot be coerced to double` — the configured path, the locator and the expected type, never a value.
+`cannot be coerced to long` — the configured path, the locator and the expected type, never a value.
 Entries 0–2 (PAN, cvv, holder) matched and the tree was mutated in memory — and the member still never
 reached the broker: any failure aborts the member, so no record leaves half-masked. (Bring the main config
 back up with `up.sh --config demo/avro-mask/proxy-config.yaml` when you're done.)
@@ -245,7 +248,9 @@ position/value mismatch (coercion). `demo/proxy-misconfiguration` covers the sta
   but fails every record with a coercion error at the position; the bytes/fixed stories are covered by
   `manipulation-avro-mask`'s unit tests.)
 - Replace a whole subtree: swap the two card-field masks for
-  `- { path: $.card, with: { number: "0000000000000000", cvv: "000", holder: "***" } }` — recursively coerced.
+  `- { path: $.card, with: { number: "0000000000000000", cvv: "000", holder: "***", expiry: 21914 } }` —
+  recursively coerced (`21914` is the epoch day for 2029-12-31 — an int on the wire, even with the
+  `logicalType: date`).
 - Replace a nullable position with Avro null: add `- { path: $.notes, with: null }` — the explicit null
   coerces into the null branch of the union.
 - Mask an enum: add `- { path: $.loyaltyTier, with: BRONZE }` — the symbol must exist in the enum.

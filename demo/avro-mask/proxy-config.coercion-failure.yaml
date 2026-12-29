@@ -4,9 +4,9 @@
 # Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 #
 
-# Deliberately broken demo config: masks[3] replaces the double-typed $.amount with the
+# Deliberately broken demo config: masks[3] replaces the long-typed $.amount with the
 # string "not a number". Coercion is against the position's schema and is lossless-or-fails —
-# a JSON string can never become an Avro double. The failure lands at EVERY record, at the
+# a JSON string can never become an Avro long. The failure lands at EVERY record, at the
 # position, naming the configured path, the RFC 6901 locator and the expected type — never a
 # value. Entries 0-2 mask fine, the tree is mutated in memory — and the member is still never
 # forwarded: any failure aborts the member, so the broker never sees a half-masked record.
@@ -56,7 +56,7 @@ filterDefinitions:
                         - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
                           config:
                             service: registry
-                        - plugin: AvroMask                 # 3. masks[3] can never coerce to the double position
+                        - plugin: AvroMask                 # 3. masks[3] can never coerce to the long position
                           config:
                             service: registry
                             masks:
@@ -66,5 +66,5 @@ filterDefinitions:
                                 with: "000"
                               - path: $.card.holder
                                 with: "***"
-                              - path: $.amount            # <-- a string literal into a double position
+                              - path: $.amount            # <-- a string literal into a long position
                                 with: "not a number"

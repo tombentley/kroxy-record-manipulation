@@ -6,17 +6,27 @@
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.BooleanNode;
+import com.fasterxml.jackson.databind.node.DoubleNode;
+import com.fasterxml.jackson.databind.node.FloatNode;
+import com.fasterxml.jackson.databind.node.IntNode;
+import com.fasterxml.jackson.databind.node.LongNode;
+import com.fasterxml.jackson.databind.node.NullNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 
 import org.apache.avro.Schema;
 import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericDatumReader;
 import org.apache.avro.generic.GenericDatumWriter;
+import org.apache.avro.generic.GenericFixed;
 import org.apache.avro.generic.GenericRecord;
+import org.apache.avro.generic.IndexedRecord;
 import org.apache.avro.io.BinaryEncoder;
 import org.apache.avro.io.Decoder;
 import org.apache.avro.io.DecoderFactory;
 import org.apache.avro.io.EncoderFactory;
-import org.apache.avro.io.JsonEncoder;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -41,13 +51,24 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Base64;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -70,7 +91,11 @@ import java.util.concurrent.ExecutionException;
  * <pre>
  *   SendRecord encode-avro --schema FILE.avsc --value-json FILE.json &gt; out.bin
  *       Encode a JSON document to Avro binary against a schema. Bytes go to stdout. Fails with a precise
- *       error (naming the JSON path) if the document does not coerce to the schema.
+ *       error (naming the JSON path) if the document does not coerce to the schema. Positions carrying a
+ *       supported logical type — {@code date}, {@code time-millis}/{@code time-micros},
+ *       {@code timestamp-millis}/{@code micros}/{@code nanos}, {@code local-timestamp-millis}/{@code micros}/{@code nanos},
+ *       {@code uuid} — take their ISO-8601 form ({@code yyyy-MM-dd} for dates); the bytes/fixed-backed
+ *       {@code decimal} and {@code duration} and any unknown logical type are refused.
  *
  *   SendRecord decode-avro (--schema FILE.avsc | --registry-url URL [--schema-id N]) --frame-file F
  *       Decode a Confluent-framed (or bare Avro) payload back to pretty-printed JSON on stdout.
@@ -84,8 +109,9 @@ import java.util.concurrent.ExecutionException;
  *                      [--sasl-mechanism SCRAM-SHA-512 --sasl-jaas-config '...']
  *                      [--max-records N] [--timeout-ms M]
  *       Subscribe from the earliest offset (fresh throwaway group; nothing is committed) and print each
- *       record: a header line (partition, offset, key[, headers]) then pretty-printed JSON, the same
- *       Confluent framing strip and schema-by-id fetch as decode-avro. A member that cannot be decoded
+ *       record: a header line (partition, offset, key[, headers]) then pretty-printed JSON (logical types
+ *       print as ISO-8601, bytes and fixed as Base64), the same Confluent framing strip and schema-by-id
+ *       fetch as decode-avro. A member that cannot be decoded
  *       prints a labelled hex/ASCII fallback instead of JSON and does not stop the run. A partition-level
  *       failure (e.g. a record the broker failed during fetch, surfacing as a fetch error) prints a
  *       FAILED line naming the offset and stops the run. A tombstone prints a tombstone line. Exit code is
@@ -108,6 +134,8 @@ import java.util.concurrent.ExecutionException;
 public class SendRecord {
 
     private static final PrintStream ERR = System.err;
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
@@ -150,8 +178,283 @@ public class SendRecord {
         System.out.writeBytes(out.toByteArray());
     }
 
+    /**
+     * The logical types the demo tool speaks end to end, keyed by logical-type name. All are backed by
+     * {@code int}/{@code long}/{@code string} — the bytes/fixed-backed ones ({@code decimal},
+     * {@code duration}) are deliberately absent: they stay exercised in the module's unit tests, not re-demoed.
+     * An unknown logical type is refused on encode and falls through to the raw wire rendering on decode.
+     */
+    private interface LogicalTypeCoder {
+        Object fromJson(Schema schema, JsonNode node, String path);
+        JsonNode toJson(Schema schema, Object value, String path);
+    }
+
+    /** Nanoseconds per wire unit, fixed output fraction digits, and the unit name for error messages. */
+    private enum SubUnit {
+        MILLIS(1_000_000L, 3, "millisecond"),
+        MICROS(1_000L, 6, "microsecond"),
+        NANOS(1L, 9, "nanosecond");
+
+        final long nanosPerUnit;
+        final int fractionDigits;
+        final String singular;
+
+        SubUnit(long nanosPerUnit, int fractionDigits, String singular) {
+            this.nanosPerUnit = nanosPerUnit;
+            this.fractionDigits = fractionDigits;
+            this.singular = singular;
+        }
+    }
+
+    /** HH:mm:ss with fraction in groups of 3 only when non-zero — matches ISO_LOCAL_TIME and round-trips. */
+    private static final DateTimeFormatter TIME_OUT = new DateTimeFormatterBuilder()
+            .appendPattern("HH:mm:ss")
+            .appendFraction(ChronoField.NANO_OF_SECOND, 0, 9, true)
+            .toFormatter();
+
+    private static DateTimeFormatter fractionFormatter(SubUnit unit, boolean utc) {
+        DateTimeFormatterBuilder builder = new DateTimeFormatterBuilder()
+                .appendPattern("yyyy-MM-dd'T'HH:mm:ss")
+                .appendFraction(ChronoField.NANO_OF_SECOND, unit.fractionDigits, unit.fractionDigits, true);
+        if (utc) {
+            builder.appendLiteral('Z');
+        }
+        return utc ? builder.toFormatter().withZone(ZoneOffset.UTC) : builder.toFormatter();
+    }
+
+    private static long epochMicros(Instant inst) {
+        return Math.addExact(Math.multiplyExact(inst.getEpochSecond(), 1_000_000L), inst.getNano() / 1_000L);
+    }
+
+    private static long epochNanos(Instant inst) {
+        return Math.addExact(Math.multiplyExact(inst.getEpochSecond(), 1_000_000_000L), inst.getNano());
+    }
+
+    private static long epochWire(Instant inst, SubUnit unit, String path) {
+        try {
+            return switch (unit) {
+                case MILLIS -> Math.addExact(Math.multiplyExact(inst.getEpochSecond(), 1_000L), inst.getNano() / 1_000_000L);
+                case MICROS -> epochMicros(inst);
+                case NANOS -> epochNanos(inst);
+            };
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException(path + ": timestamp is out of int64 range");
+        }
+    }
+
+    private static long localEpochWire(LocalDateTime ldt, SubUnit unit, String path) {
+        try {
+            long second = ldt.toEpochSecond(ZoneOffset.UTC);
+            return switch (unit) {
+                case MILLIS -> Math.addExact(Math.multiplyExact(second, 1_000L), ldt.getNano() / 1_000_000L);
+                case MICROS -> Math.addExact(Math.multiplyExact(second, 1_000_000L), ldt.getNano() / 1_000L);
+                case NANOS -> Math.addExact(Math.multiplyExact(second, 1_000_000_000L), ldt.getNano());
+            };
+        } catch (DateTimeException | ArithmeticException e) {
+            throw new IllegalArgumentException(path + ": local timestamp is out of int64 range");
+        }
+    }
+
+    /** Reject sub-unit precision the wire unit cannot hold (ISO strings carry up to nanos; the int/long wires don't). */
+    private static void requirePrecision(int nano, SubUnit unit, String path) {
+        require(unit == SubUnit.NANOS || nano % unit.nanosPerUnit == 0, path,
+                "expected at most " + unit.singular + " precision for this logicalType");
+    }
+
+    private static Instant fromEpochMicros(long micros) {
+        return Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L), Math.floorMod(micros, 1_000_000L) * 1_000L);
+    }
+
+    private static Instant fromEpochNanos(long nanos) {
+        return Instant.ofEpochSecond(Math.floorDiv(nanos, 1_000_000_000L), Math.floorMod(nanos, 1_000_000_000L));
+    }
+
+    private static Instant fromWire(long raw, SubUnit unit) {
+        return switch (unit) {
+            case MILLIS -> Instant.ofEpochMilli(raw);
+            case MICROS -> fromEpochMicros(raw);
+            case NANOS -> fromEpochNanos(raw);
+        };
+    }
+
+    private static Instant parseInstant(JsonNode node, String path, String what) {
+        require(node.isTextual(), path, "expected an ISO-8601 timestamp (e.g. 2018-01-08T12:34:56.789Z) for a logicalType: "
+                + what + " position");
+        try {
+            return Instant.parse(node.asText());
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException(path + ": '" + node.asText() + "' is not an ISO-8601 timestamp");
+        }
+    }
+
+    private static LogicalTypeCoder timeCoder(SubUnit unit, String logicalName) {
+        return new LogicalTypeCoder() {
+            @Override
+            public Object fromJson(Schema schema, JsonNode node, String path) {
+                require(node.isTextual(), path, "expected an ISO-8601 time (HH:mm:ss[.SSS|.SSSSSS]) for a logicalType: "
+                        + logicalName + " position");
+                LocalTime time;
+                try {
+                    time = LocalTime.parse(node.asText(), DateTimeFormatter.ISO_LOCAL_TIME);
+                } catch (DateTimeParseException e) {
+                    throw new IllegalArgumentException(path + ": '" + node.asText() + "' is not an ISO-8601 time");
+                }
+                requirePrecision(time.getNano(), unit, path);
+                long nanosOfDay = time.toNanoOfDay();
+                return unit == SubUnit.MILLIS ? (int) (nanosOfDay / 1_000_000L) : nanosOfDay / 1_000L;
+            }
+
+            @Override
+            public JsonNode toJson(Schema schema, Object value, String path) {
+                if (value instanceof Number n) {
+                    long raw = n.longValue();
+                    long limit = unit == SubUnit.MILLIS ? 86_400_000L : 86_400_000_000L;
+                    require(raw >= 0 && raw < limit, path, "time value is out of range for a day");
+                    return TextNode.valueOf(TIME_OUT.format(LocalTime.ofNanoOfDay(raw * unit.nanosPerUnit)));
+                }
+                return TextNode.valueOf(value.toString());
+            }
+        };
+    }
+
+    private static LogicalTypeCoder timestampCoder(SubUnit unit, String logicalName) {
+        return new LogicalTypeCoder() {
+            private final DateTimeFormatter out = fractionFormatter(unit, true);
+
+            @Override
+            public Object fromJson(Schema schema, JsonNode node, String path) {
+                Instant inst = parseInstant(node, path, logicalName);
+                requirePrecision(inst.getNano(), unit, path);
+                return epochWire(inst, unit, path);
+            }
+
+            @Override
+            public JsonNode toJson(Schema schema, Object value, String path) {
+                if (value instanceof Number n) {
+                    return TextNode.valueOf(out.format(fromWire(n.longValue(), unit)));
+                }
+                return TextNode.valueOf(value.toString());
+            }
+        };
+    }
+
+    private static LogicalTypeCoder localTimestampCoder(SubUnit unit, String logicalName) {
+        return new LogicalTypeCoder() {
+            private final DateTimeFormatter out = fractionFormatter(unit, false);
+
+            @Override
+            public Object fromJson(Schema schema, JsonNode node, String path) {
+                require(node.isTextual(), path, "expected an ISO-8601 local timestamp (e.g. 2018-01-08T12:34:56.789) for a logicalType: "
+                        + logicalName + " position");
+                LocalDateTime ldt;
+                try {
+                    ldt = LocalDateTime.parse(node.asText(), DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+                } catch (DateTimeParseException e) {
+                    throw new IllegalArgumentException(path + ": '" + node.asText() + "' is not an ISO-8601 local timestamp");
+                }
+                requirePrecision(ldt.getNano(), unit, path);
+                return localEpochWire(ldt, unit, path);
+            }
+
+            @Override
+            public JsonNode toJson(Schema schema, Object value, String path) {
+                if (value instanceof Number n) {
+                    Instant inst = fromWire(n.longValue(), unit);
+                    return TextNode.valueOf(out.format(LocalDateTime.ofInstant(inst, ZoneOffset.UTC)));
+                }
+                return TextNode.valueOf(value.toString());
+            }
+        };
+    }
+
+    private static final Map<String, LogicalTypeCoder> LOGICAL_TYPES = Map.ofEntries(
+            Map.entry("date", new LogicalTypeCoder() {
+                @Override
+                public Object fromJson(Schema schema, JsonNode node, String path) {
+                    require(node.isTextual(), path, "expected an ISO-8601 date (yyyy-MM-dd) for a logicalType: date position");
+                    try {
+                        long epochDay = LocalDate.parse(node.asText(), DateTimeFormatter.ISO_LOCAL_DATE).toEpochDay();
+                        require(epochDay >= Integer.MIN_VALUE && epochDay <= Integer.MAX_VALUE, path, "date is out of int32 range");
+                        return (int) epochDay;
+                    } catch (DateTimeParseException e) {
+                        throw new IllegalArgumentException(path + ": '" + node.asText() + "' is not an ISO-8601 date (yyyy-MM-dd)");
+                    }
+                }
+
+                @Override
+                public JsonNode toJson(Schema schema, Object value, String path) {
+                    if (value instanceof Number n) {
+                        try {
+                            return TextNode.valueOf(LocalDate.ofEpochDay(n.longValue()).toString());
+                        } catch (DateTimeException e) {
+                            throw new IllegalArgumentException(path + ": date value is out of range");
+                        }
+                    }
+                    // Defensive: a registered logical-type conversion produces a LocalDate datum.
+                    return TextNode.valueOf(value.toString());
+                }
+            }),
+            Map.entry("time-millis", timeCoder(SubUnit.MILLIS, "time-millis")),
+            Map.entry("time-micros", timeCoder(SubUnit.MICROS, "time-micros")),
+            Map.entry("timestamp-millis", timestampCoder(SubUnit.MILLIS, "timestamp-millis")),
+            Map.entry("timestamp-micros", timestampCoder(SubUnit.MICROS, "timestamp-micros")),
+            Map.entry("timestamp-nanos", timestampCoder(SubUnit.NANOS, "timestamp-nanos")),
+            Map.entry("local-timestamp-millis", localTimestampCoder(SubUnit.MILLIS, "local-timestamp-millis")),
+            Map.entry("local-timestamp-micros", localTimestampCoder(SubUnit.MICROS, "local-timestamp-micros")),
+            Map.entry("local-timestamp-nanos", localTimestampCoder(SubUnit.NANOS, "local-timestamp-nanos")),
+            Map.entry("uuid", new LogicalTypeCoder() {
+                @Override
+                public Object fromJson(Schema schema, JsonNode node, String path) {
+                    require(node.isTextual(), path, "expected a UUID string for a logicalType: uuid position");
+                    try {
+                        java.util.UUID.fromString(node.asText());
+                        return node.asText();
+                    } catch (IllegalArgumentException e) {
+                        throw new IllegalArgumentException(path + ": '" + node.asText() + "' is not a UUID");
+                    }
+                }
+
+                @Override
+                public JsonNode toJson(Schema schema, Object value, String path) {
+                    return TextNode.valueOf(value.toString());
+                }
+            })
+    );
+
+    private static final String SUPPORTED_LOGICAL_TYPES = String.join(", ", new java.util.TreeSet<>(LOGICAL_TYPES.keySet()));
+
+    /** The logical-type name on a schema, including ones avro doesn't know (it only builds LogicalType for known names). */
+    private static String logicalTypeName(Schema schema) {
+        if (schema.getLogicalType() != null) {
+            return schema.getLogicalType().getName();
+        }
+        Object prop = schema.getProp("logicalType");
+        return prop == null ? null : String.valueOf(prop);
+    }
+
+    /**
+     * Apply the logical-type dispatch table, or refuse. Positions carrying a logical type the table doesn't
+     * know (e.g. {@code decimal}, {@code duration}) fail with a path-carrying error — a strict converter must
+     * not silently write raw numbers for a typed position.
+     */
+    private static Object convertLogical(Schema schema, JsonNode node, String path) {
+        String name = logicalTypeName(schema);
+        LogicalTypeCoder coder = LOGICAL_TYPES.get(name);
+        if (coder == null) {
+            throw new IllegalArgumentException(path + ": logicalType " + name + " is not supported by the demo encoder (supported: "
+                    + SUPPORTED_LOGICAL_TYPES + ")");
+        }
+        return switch (schema.getType()) {
+            case INT, LONG, STRING -> coder.fromJson(schema, node, path);
+            default -> throw new IllegalArgumentException(path + ": logicalType " + name + " cannot sit on an " + schema.getType() + " position");
+        };
+    }
+
     /** Minimal, strict JSON → Avro converter for the flat documents the demos ship. Path-carrying errors. */
     private static Object convert(Schema schema, JsonNode node, String path) {
+        if (logicalTypeName(schema) != null) {
+            return convertLogical(schema, node, path);
+        }
         switch (schema.getType()) {
             case RECORD:
                 if (!node.isObject()) {
@@ -326,7 +629,10 @@ public class SendRecord {
     }
 
     /**
-     * Decode a framed/bare Avro payload against a schema and pretty-print it via {@link JsonEncoder}.
+     * Decode a framed/bare Avro payload against a schema and pretty-print it as JSON. Logical-typed positions
+     * print via the dispatch table's ISO rendering (dates, timestamps, times…); bytes/fixed print as Base64;
+     * unknown logical types fall through to the raw wire rendering. avro's own JsonEncoder can't do any of
+     * this (it writes raw epoch days and has no logical-type awareness in 1.12.x), so the walk is hand-rolled.
      * On any failure throws {@link IllegalArgumentException} with the reason — callers decide whether
      * that is fatal (decode-avro) or a per-member fallback (consume).
      */
@@ -334,16 +640,151 @@ public class SendRecord {
         try {
             Decoder decoder = DecoderFactory.get().binaryDecoder(payload, null);
             GenericRecord datum = new GenericDatumReader<GenericRecord>(schema).read(null, decoder);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            JsonEncoder encoder = EncoderFactory.get().jsonEncoder(schema, out, true);
-            new GenericDatumWriter<GenericRecord>(schema).write(datum, encoder);
-            encoder.flush();
-            return out.toString(StandardCharsets.UTF_8);
+            return MAPPER.writerWithDefaultPrettyPrinter()
+                    .writeValueAsString(toJsonNode(schema, datum, "$"));
         } catch (Exception e) {
             String msg = firstLine(e.getMessage());
             throw new IllegalArgumentException("value does not decode as " + schema.getFullName()
                     + ": " + (msg.isBlank() ? e.getClass().getSimpleName() : msg));
         }
+    }
+
+    /** Walk (schema, datum) into a Jackson tree; the schema drives the shape, the logical-type table the typed leaves. */
+    private static JsonNode toJsonNode(Schema schema, Object value, String path) {
+        String logicalName = logicalTypeName(schema);
+        if (logicalName != null) {
+            LogicalTypeCoder coder = LOGICAL_TYPES.get(logicalName);
+            if (coder != null) {
+                return coder.toJson(schema, value, path);
+            }
+            // Unknown or bytes/fixed-backed logical type: fall through to the raw wire rendering (bytes/fixed → Base64).
+        }
+        switch (schema.getType()) {
+            case RECORD:
+                if (!(value instanceof IndexedRecord record)) {
+                    throw new IllegalArgumentException(path + ": expected a record for " + schema.getFullName() + ", got " + className(value));
+                }
+                ObjectNode object = MAPPER.createObjectNode();
+                for (Schema.Field field : schema.getFields()) {
+                    object.set(field.name(), toJsonNode(field.schema(), record.get(field.pos()), path + "." + field.name()));
+                }
+                return object;
+            case UNION:
+                if (value == null) {
+                    return NullNode.getInstance();
+                }
+                return toJsonNode(unionBranch(schema, value, path), value, path);
+            case ARRAY:
+                if (!(value instanceof List<?> items)) {
+                    throw new IllegalArgumentException(path + ": expected an array, got " + className(value));
+                }
+                ArrayNode array = MAPPER.createArrayNode();
+                for (int i = 0; i < items.size(); i++) {
+                    array.add(toJsonNode(schema.getElementType(), items.get(i), path + "[" + i + "]"));
+                }
+                return array;
+            case MAP:
+                if (!(value instanceof Map<?, ?> entries)) {
+                    throw new IllegalArgumentException(path + ": expected a map, got " + className(value));
+                }
+                ObjectNode map = MAPPER.createObjectNode();
+                for (Map.Entry<?, ?> e : entries.entrySet()) {
+                    map.set(String.valueOf(e.getKey()), toJsonNode(schema.getValueType(), e.getValue(), path + "." + e.getKey()));
+                }
+                return map;
+            case ENUM:
+                if (value == null) {
+                    throw new IllegalArgumentException(path + ": expected an enum symbol, got null");
+                }
+                return TextNode.valueOf(value.toString());
+            case STRING:
+                if (value == null) {
+                    throw new IllegalArgumentException(path + ": expected a string, got null");
+                }
+                return TextNode.valueOf(value.toString());
+            case INT:
+                if (value == null) {
+                    throw new IllegalArgumentException(path + ": expected an int, got null");
+                }
+                return IntNode.valueOf(((Number) value).intValue());
+            case LONG:
+                if (value == null) {
+                    throw new IllegalArgumentException(path + ": expected a long, got null");
+                }
+                return LongNode.valueOf(((Number) value).longValue());
+            case FLOAT:
+                if (value == null) {
+                    throw new IllegalArgumentException(path + ": expected a float, got null");
+                }
+                return finiteOrText(((Number) value).floatValue());
+            case DOUBLE:
+                if (value == null) {
+                    throw new IllegalArgumentException(path + ": expected a double, got null");
+                }
+                return finiteOrText(((Number) value).doubleValue());
+            case BOOLEAN:
+                if (!(value instanceof Boolean b)) {
+                    throw new IllegalArgumentException(path + ": expected a boolean, got " + className(value));
+                }
+                return BooleanNode.valueOf(b);
+            case NULL:
+                return NullNode.getInstance();
+            case BYTES:
+                if (!(value instanceof ByteBuffer buffer)) {
+                    throw new IllegalArgumentException(path + ": expected bytes, got " + className(value));
+                }
+                byte[] bytes = new byte[buffer.remaining()];
+                buffer.get(bytes);
+                return TextNode.valueOf(Base64.getEncoder().encodeToString(bytes));
+            case FIXED:
+                if (!(value instanceof GenericFixed fixed)) {
+                    throw new IllegalArgumentException(path + ": expected a fixed, got " + className(value));
+                }
+                return TextNode.valueOf(Base64.getEncoder().encodeToString(fixed.bytes()));
+            default:
+                throw new IllegalArgumentException(path + ": Avro type " + schema.getType() + " is not supported by the demo decoder");
+        }
+    }
+
+    private static JsonNode finiteOrText(double value) {
+        return Double.isFinite(value) ? DoubleNode.valueOf(value) : TextNode.valueOf(Double.toString(value));
+    }
+
+    private static JsonNode finiteOrText(float value) {
+        return Float.isFinite(value) ? FloatNode.valueOf(value) : TextNode.valueOf(Float.toString(value));
+    }
+
+    /** The branch of a union that produced this datum (schemas declare the candidates; the wire carries the value). */
+    private static Schema unionBranch(Schema schema, Object value, String path) {
+        for (Schema branch : schema.getTypes()) {
+            if (branchMatches(branch, value)) {
+                return branch;
+            }
+        }
+        throw new IllegalArgumentException(path + ": value of type " + className(value) + " matches no branch of the union");
+    }
+
+    private static boolean branchMatches(Schema branch, Object value) {
+        switch (branch.getType()) {
+            case NULL: return value == null;
+            case INT: return value instanceof Integer;
+            case LONG: return value instanceof Long;
+            case FLOAT: return value instanceof Float;
+            case DOUBLE: return value instanceof Double;
+            case STRING: return value instanceof CharSequence;
+            case BOOLEAN: return value instanceof Boolean;
+            case ENUM: return value instanceof org.apache.avro.generic.GenericEnumSymbol;
+            case RECORD: return value instanceof IndexedRecord;
+            case ARRAY: return value instanceof List;
+            case MAP: return value instanceof Map;
+            case BYTES: return value instanceof ByteBuffer;
+            case FIXED: return value instanceof GenericFixed;
+            default: return false;
+        }
+    }
+
+    private static String className(Object value) {
+        return value == null ? "null" : value.getClass().getSimpleName();
     }
 
     private static void decodeAvro(Map<String, List<String>> opts) {

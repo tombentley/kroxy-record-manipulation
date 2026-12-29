@@ -256,6 +256,16 @@ decode path must render the stand-in date); T6 requires T5.
   depends on `GenericData.addLogicalTypeConversion(new TimeConversions.DateConversion())` (verified
   present in avro 1.12.2) plus `JsonEncoder` honouring conversions; if the printed form breaks, print the
   raw epochDay and record the deviation — the schema change does not depend on pretty dates.
+  **[T3, checked offline: avro 1.12.2's `JsonEncoder` ignores logical types entirely — with
+  `TimeConversions.DateConversion` registered on the shared `GenericData` the datum is a `LocalDate` but
+  the printed form is still the raw epoch day, and the fast-reader path is order-sensitive (a read before
+  registration permanently yields raw ints). The decoder therefore renders the pretty-print itself — a
+  `(schema, datum) → JsonNode` walk driven by a logical-type dispatch table: ISO-8601 output for every
+  int/long/string-backed logical type (`date`, `time-*`, `timestamp-*`, `local-timestamp-*`, `uuid`) and
+  Base64 for `bytes`/`fixed`; unknown or bytes/fixed-backed logical types (`decimal`, `duration`) fall
+  through to the raw wire rendering on decode and are refused with a path-carrying error on encode; no
+  conversion registration, so output is order-insensitive. ISO rendering verified by offline encode→decode
+  round-trips of the whole supported family; fixtures remain `date`-only as planned.]**
 - **`SaslInspection` on the rig classpath** — anything missed there is `Unknown plugin instance` at startup,
   which `up.sh` already turns into a pointed error.
 - **Fetch-path cost** (re-decode per poll per consumer) is noted in the README's deliberate-limitations
