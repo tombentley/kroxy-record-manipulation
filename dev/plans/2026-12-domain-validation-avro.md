@@ -9,6 +9,10 @@ to that plan; read it first. Depends on
 `manipulation-path-core` (ADRs 0024/0025/0026) and on `2026-12-avro-masking.md`'s `manipulation-avro-path` binding (lands with or
 before this plan; if masking is descoped, the binding lands standalone — this plan does not duplicate it).
 
+**2026-12-29 update:** tasks 1 and 2 landed (`manipulation-avro-path`, `manipulation-avro-validate`;
+`AvroDomainValidateIT` — now also asserting the `maxMatches: 0` absence assertion, per the umbrella acceptance
+criteria). The docs entry landed with the umbrella's closing change.
+
 **Goal.** An `AvroDomainValidate` payload-scope plugin (nested in `ApplyTo`) that runs configured
 `{path, checks}` entries against Confluent-framed Avro records, with position values converted
 losslessly into the neutral `CheckValue` model. Example: `$.card.number` on a `["null","string"]` position —

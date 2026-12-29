@@ -12,6 +12,15 @@ Depends on `manipulation-path-core` and ADRs 0024/0025/0026 (the selection
 core and the ADRs filed from it) and, per format, on the path binding landed by the masking work
 (`manipulation-avro-path` / `manipulation-protobuf-path`) or by the JSON plan (`manipulation-json-path`).
 
+**2026-12-29 update:** the Avro and JSON legs are implemented (`manipulation-avro-validate`,
+`manipulation-json-validate`; `AvroDomainValidateIT` and `JsonDomainValidateIT` both carry the umbrella's
+produce-side assertions including `minMatches`/`maxMatches`/`maxMatches: 0`). Task 5's docs/ADR items landed:
+the proxy-user-reference `JsonDomainValidate` entry, the developer-guide section
+(`con-domain-validation.adoc`), the option-A failure-message note, and ADR 0028 (message policy,
+`ValidationException` vs `SchemaConformanceException`, multiplicity, CEL admission). The plan deletion still
+awaits the protobuf leg. The `{plugin, outcome}` metric contract for the family is recorded in ADR 0028 as an
+open question; no per-plugin meters are implemented.
+
 **Goal.** A Proxy User declares, for a payload member, a list of *validations* — `{path, code?, minMatches,
 maxMatches?, checks: [{kind, check, message}]}` entries — and the pipeline evaluates each sub-check against the
 position(s) the path selects. Every sub-check is a boolean predicate written in **CEL**; if it does not hold, the

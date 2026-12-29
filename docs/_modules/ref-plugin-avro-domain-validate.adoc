@@ -18,7 +18,8 @@ returned reference-identical; on failure the member fails permanently and never 
 
 It complements <<schema-registry-validate>>: the registry step says a payload *conforms to its
 schema*; `AvroDomainValidate` says the values in it satisfy *your rules*. Run both — conformance
-first, domain validation second, masking/encryption last (see <<ordering>>).
+first, domain validation second, masking/encryption last (see <<ordering>>). The JSON sibling
+is <<json-domain-validate>>.
 
 [source,yaml]
 ----

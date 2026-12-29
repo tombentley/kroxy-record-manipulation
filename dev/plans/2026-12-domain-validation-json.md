@@ -2,14 +2,22 @@
 
 **Status:** proposed 2026-12-21. Scheduled, for uniformity with the Avro/Protobuf plans (owner ruling,
 2026-12-21) — not demand-gated. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
-0026). **Amended 2026-12-24** (framing moves to the head — `Deframe` strips framing once and the payload
-carries the schema identity; `dev/plans/2026-12-framing-pipeline.md`, ADR 0027): framed mode below no longer
+0026). **Amended 2026-12-24** (framing moves to the head — `Deframe` strips framing once and the payload carries
+the schema identity; `dev/plans/2026-12-framing-pipeline.md`, ADR 0027): framed mode below no longer
 reads the frame itself — it resolves `Payload.schemaKey()` and tag-reuses the artifact codec.
 Companion to `2026-12-domain-validation.md` (read it first: message policy,
 module architecture, min/max multiplicity, `ValidationException`, failure semantics — all carry over). Depends on
 `manipulation-path-core` (ADRs 0024/0025/0026) and lands a new binding: `manipulation-json-path`. JSON is the uniformity case: same
 entry shape, same check engine, same failure type — with no position typing and two parse modes (framed vs
 unframed).
+
+**2026-12-29 update:** tasks 2 and 3 landed (`JsonDomainValidate` in `manipulation-json-validate`;
+`manipulation-json-validate` and `manipulation-json-path` in the reactor). `JsonDomainValidateIT` covers both
+modes produce-side (unframed strict JSON and framed behind `Deframe`), the hostile-interpolation failure
+assertion, unrelated members, the fail-closed cases (framed member without `Deframe`; framed bytes in unframed
+mode) and the multiplicity contract (`minMatches` 1/0, `maxMatches` 1/0). The docs sweep landed with the
+umbrella's closing change (proxy-user-reference `JsonDomainValidate` entry; developer-guide domain-validation
+section; ADR 0028).
 
 **Goal.** A `JsonDomainValidate` payload-scope plugin (nested in `ApplyTo`) running the same
 `{path, checks}` entries against JSON members. Example:

@@ -52,6 +52,7 @@ include::_modules/ref-plugin-json-remove-properties.adoc[leveloffset=+2]
 include::_modules/ref-plugin-json-apply-patch.adoc[leveloffset=+2]
 include::_modules/ref-plugin-schema-registry-validate.adoc[leveloffset=+2]
 include::_modules/ref-plugin-avro-domain-validate.adoc[leveloffset=+2]
+include::_modules/ref-plugin-json-domain-validate.adoc[leveloffset=+2]
 
 include::_modules/ref-error-handling.adoc[leveloffset=+1]
 include::_modules/con-resource-control.adoc[leveloffset=+1]

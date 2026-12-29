@@ -38,4 +38,5 @@ destroys it — a mask turns a PAN into a fixed-length stand-in, and every downs
 the stand-in. The two failure classes stay distinct by construction — a payload that fails its
 schema raises `SchemaConformanceException`; a member that breaks an operator-authored rule
 raises `ValidationException` — attribution travels on the exception type, never on message
-text. A full worked ordering example lives in the Proxy User reference (`AvroDomainValidate`).
+text. Full worked ordering examples live in the Proxy User reference (`AvroDomainValidate`,
+`JsonDomainValidate`).
