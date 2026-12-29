@@ -1,7 +1,7 @@
 # Plan — The payload pipeline: SchemaResolution → Read → operations → Write; one fetch, one parse, identity carried end-to-end
 
-**Status:** proposed — settled in owner review 2026-12-29 (rulings D1–D16 below); PR 1a (SPI additions) implemented
-2026-12-29; nothing else implemented yet. Supersedes the
+**Status:** proposed — settled in owner review 2026-12-29 (rulings D1–D16 below); PR 1a (SPI additions), PR 1b (consumer
+migration) and PR 1c (old case removed) implemented 2026-12-29; nothing else implemented yet. Supersedes the
 `Deframe` / `SchemaRegistryValidate` two-plugin core laid down by ADR 0027 (it amends 0027; it does not undo the
 "framing stripped once at the head" and "identity rides the payload" decisions). Amendments to unlanded plans listed
 below, applied in the same change.

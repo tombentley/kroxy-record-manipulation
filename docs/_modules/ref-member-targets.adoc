@@ -37,7 +37,7 @@ pipeline in all three, every occurrence for a duplicated header:
 * **zero-byte** — the member exists but carries no bytes. The step sees it as a
   `Payload.Empty`;
 * **present** — the member carries at least one byte. The step sees it as a
-  `Payload.Present`.
+  `Payload.Bytes`, a `Payload.SchemaTagged` or a `Payload.Tree`.
 
 What the pipeline does with the member is decided by the nested step, not by a key on the
 `ApplyTo` configuration — there is no `onAbsentMember` key. A step that does not opt in to

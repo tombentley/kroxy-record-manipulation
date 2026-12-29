@@ -66,9 +66,9 @@ class PayloadBytesTest {
     }
 
     @Test
-    void framedAndUnframedBytesAreTheBytes() {
+    void bytesAndUnframedBytesAreTheBytes() {
         Payload payload = new Payload.Bytes(ByteBuffer.wrap(HELLO));
-        assertThat(Copying.copy(payload.framedBytes())).isEqualTo(HELLO);
+        assertThat(Copying.copy(payload.bytes())).isEqualTo(HELLO);
         assertThat(Copying.copy(payload.unframedBytes())).isEqualTo(HELLO);
     }
 

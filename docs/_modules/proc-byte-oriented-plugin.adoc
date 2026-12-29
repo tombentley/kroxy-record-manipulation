@@ -37,7 +37,7 @@ public final class Shout implements PayloadTransformService<Shout.Config> {
     @Override
     public PayloadTransform configure(Config config, PayloadInitializationContext context) {
         return (member, ctx) -> {
-            if (!(member instanceof Payload.Present)) {
+            if (member instanceof Payload.Null || member instanceof Payload.Empty) {
                 // presence passthrough: leave absent and zero-byte members alone
                 return CompletableFuture.completedFuture(Result.value(member));
             }

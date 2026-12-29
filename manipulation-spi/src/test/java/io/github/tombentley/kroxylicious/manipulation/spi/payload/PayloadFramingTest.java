@@ -28,7 +28,7 @@ class Copying {
 /**
  * Tests for the framing surface: {@link Payload#schemaId()} (and its deprecated predecessor
  * {@link Payload#schemaKey()}), {@link Payload#framing()},
- * {@link Payload#framedBytes()}, {@link Payload#unframedBytes()} and
+ * {@link Payload#unframedBytes()} and
  * {@link PayloadContext#writeFramed(PayloadCodec, Object, ByteBuffer)}.
  */
 class PayloadFramingTest {
@@ -67,10 +67,10 @@ class PayloadFramingTest {
     }
 
     @Test
-    void framedBytesDefaultsToBytes() {
-        assertThatThrownBy(Payload.Null.INSTANCE::framedBytes).isInstanceOf(IllegalStateException.class);
-        assertThat(Payload.Empty.INSTANCE.framedBytes().remaining()).isZero();
-        assertThat(Copying.copy(Payload.ofBytes(ByteBuffer.wrap(new byte[]{ 9 })).framedBytes())).containsExactly(9);
+    void bytesIsTheMemberAsItArrived() {
+        assertThatThrownBy(Payload.Null.INSTANCE::bytes).isInstanceOf(IllegalStateException.class);
+        assertThat(Payload.Empty.INSTANCE.bytes().remaining()).isZero();
+        assertThat(Copying.copy(Payload.ofBytes(ByteBuffer.wrap(new byte[]{ 9 })).bytes())).containsExactly(9);
     }
 
     @Test
@@ -98,7 +98,6 @@ class PayloadFramingTest {
         byte[] member = member(42L, "olleh");
         Payload payload = context.writeFramed(shell, "hello", ByteBuffer.wrap(member));
         assertThat(Copying.copy(payload.bytes())).containsExactly(member);
-        assertThat(Copying.copy(payload.framedBytes())).containsExactly(member);
         assertThat(shell.writes).isZero(); // no encode happened
     }
 

@@ -12,7 +12,7 @@
 [role="_abstract"]
 The built-in presence gates are payload-scope steps that act on the presence case of the
 targeted member — absent (`Payload.Null`), zero-byte (`Payload.Empty`) or non-empty
-(`Payload.Present`) — and nothing else. They carry no value of their own: they pass most
+(`Payload.Bytes`, `Payload.SchemaTagged` or `Payload.Tree`) — and nothing else. They carry no value of their own: they pass most
 members through reference-identical, and they exist so a pipeline can say what should
 happen to the member that is not there, compositionally — by ordering them before the
 steps that must not see it. There is no conditional configuration grammar; gates are the
@@ -39,7 +39,8 @@ prepended:
   configured — the gates do not create the case, they react to it. A member that is absent
   and passes through every step unchanged is byte- and header-identical on the wire; this
   is the default, not a failure mode.
-* The gates never fire on a `Payload.Present` member; a non-empty member always passes
+* The gates never fire on a non-empty member (`Payload.Bytes`, `Payload.SchemaTagged`,
+  `Payload.Tree`); a member carrying at least one byte always passes
   through reference-identical. A zero-byte member (`Payload.Empty`) passes by default and
   is matched only when the gate's `match` list names `empty`.
 * Both `FailOnNull` and `RemoveMemberOnNull` accept a `match` list naming which presence
@@ -73,7 +74,7 @@ decides must not survive.
 
 == SynthesizeIfNull
 
-Replaces a `Payload.Null` member with a `Payload.Present` carrying the configured bytes;
+Replaces a `Payload.Null` member with a `Payload.Bytes` carrying the configured bytes;
 downstream steps in the same pipeline see ordinary bytes, not a hole. Useful for test data
 generation and for backfilling a member that is only sometimes present.
 
@@ -90,7 +91,7 @@ generation and for backfilling a member that is only sometimes present.
   `base64` decodes the standard alphabet (padding required; surrounding whitespace
   ignored); `hex` decodes pairs of hex digits, case-insensitive. An unknown encoding,
   malformed input, or a zero-byte decode fails startup.
-* A member that exists — `Present` and `Empty` alike — passes through
+* A member that exists — a non-empty member and `Payload.Empty` alike — passes through
   reference-identical; the gate never fires on it.
 
 == Composing gates

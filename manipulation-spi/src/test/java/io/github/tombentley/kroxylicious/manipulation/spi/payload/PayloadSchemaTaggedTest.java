@@ -93,7 +93,7 @@ class PayloadSchemaTaggedTest {
         // a frame carrying no payload is a syntactically valid member — the reader steps reject it, not the case
         Payload emptyPayload = t.payload(ByteBuffer.allocate(0), ByteBuffer.wrap(new byte[]{ 0, 0, 0, 42, 0 }));
         assertThat(emptyPayload.unframedBytes().remaining()).isZero();
-        assertThat(emptyPayload.framedBytes().remaining()).isEqualTo(5);
+        assertThat(emptyPayload.bytes().remaining()).isEqualTo(5);
     }
 
     @Test
@@ -117,11 +117,11 @@ class PayloadSchemaTaggedTest {
         Payload payload = member().inBand();
         ByteBuffer unframed = payload.unframedBytes();
         ByteBuffer asBytes = payload.bytes();
-        ByteBuffer memberBytes = payload.framedBytes();
+        ByteBuffer memberBytes = ((Payload.SchemaTagged) payload).memberBytes();
 
         assertThat(Copying.copy(unframed)).isEqualTo(PAYLOAD);
 
-        // bytes()/framedBytes() hand the member as it arrived, framing included
+        // bytes() hands the member as it arrived, framing included
         assertThat(asBytes.remaining()).isEqualTo(MEMBER.length);
         assertThat(memberBytes.remaining()).isEqualTo(MEMBER.length);
         assertThat(asBytes).isNotSameAs(memberBytes);
@@ -139,9 +139,9 @@ class PayloadSchemaTaggedTest {
         ByteBuffer first = payload.unframedBytes();
         first.position(first.limit());
         assertThat(payload.unframedBytes().position()).isZero();
-        ByteBuffer memberFirst = payload.framedBytes();
+        ByteBuffer memberFirst = ((Payload.SchemaTagged) payload).memberBytes();
         memberFirst.position(memberFirst.limit());
-        assertThat(payload.framedBytes().position()).isZero();
+        assertThat(((Payload.SchemaTagged) payload).memberBytes().position()).isZero();
     }
 
     @Test

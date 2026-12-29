@@ -25,7 +25,7 @@ categorisation, validity windows, the zero-marshalling rule).
 | Package | Contents |
 |---|---|
 | `...spi.record` | `RecordTransformService` → `RecordTransform`; `StepInput`, `StepOutcome` (sealed: `StepEdit`), `StepFailure` (the fold-manufactured failure report, not an outcome), `RecordInitializationContext` |
-| `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload` (`schemaId()`, `rawSchemaType()`, `resolvedSchema()`, `framing()`, `framedBytes()`, `unframedBytes()`) with cases `Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree` / `Present` (transitional), `PayloadContext` (`writeFramed`), `PayloadCodec`, `CodecTag`, `PayloadInitializationContext`; `SchemaId`, `ContentId`, `GlobalId32`, `FileSchemaId` (the typed identity a payload carries end-to-end); `PayloadParser`, `ValidationProblem`, `ParseOptions` (the parse-and-check vocabulary); `Framing`, `FramedCodec` (the out-of-band framing descriptors a deframing step's codecs carry) |
+| `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload` (`schemaId()`, `rawSchemaType()`, `resolvedSchema()`, `framing()`, `unframedBytes()`) with cases `Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`, `PayloadContext` (`writeFramed`), `PayloadCodec`, `CodecTag`, `PayloadInitializationContext`; `SchemaId`, `ContentId`, `GlobalId32`, `FileSchemaId` (the typed identity a payload carries end-to-end); `PayloadParser`, `ValidationProblem`, `ParseOptions` (the parse-and-check vocabulary); `Framing`, `FramedCodec` (the out-of-band framing descriptors a deframing step's codecs carry) |
 | `...spi.error` | `TransformException` (sealed) and its `PermanentTransformException` / `TemporaryTransformException` cases — the categorisation channel; `SchemaConformanceException` — the permanent, payload-fault outcome of the parse-and-check channel; `ValidationException` — its sibling for business-domain rule violations (payload conforms to its schema, violates a configured rule) |
 | `...spi.service` | `ServiceFactory` — the named-service contract; `ServiceInitializationContext` — what `create` receives (the runtime's plugin registry: `pluginInstance` / `pluginImplementationNames`) |
 
@@ -40,7 +40,7 @@ kit third-party codec developers run to prove their codec.
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
 | FR-SPI-01 | Record scope: `RecordTransformService` → `RecordTransform` returning `CompletionStage<StepOutcome>`, sealed over `StepEdit`; failures travel exceptionally and are reported to later steps via `recover`. | `spi.record`; `StepOutcomeTest` |
-| FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a presence-aware `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`; `Present` retained transitionally), completing with a `Result` (`Value` / `Problems` / `Clear`), with `PayloadCodec` and `CodecTag`. Parse-and-check vocabulary: `PayloadParser` (never throws for non-conformance; ≤ `options.maxProblems()` problems sorted by (locator, code); never `Result.Clear`), `ValidationProblem` (nulls rejected; control chars escaped as `\uXXXX`; truncated to 64 / 256 / 512), `ParseOptions` (`maxProblems` clamped to 1..10, negatives rejected; `formatLimits` defensive-copied, unmodifiable, `0` disables), `SchemaConformanceException` (capped, defensive-copy problem list; joined message). | `spi.payload`; `PayloadTransformServiceTest`, `ValidationProblemTest`, `ParseOptionsTest`, `ResultTest`, `SchemaConformanceExceptionTest` |
+| FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a presence-aware `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`), completing with a `Result` (`Value` / `Problems` / `Clear`), with `PayloadCodec` and `CodecTag`. Parse-and-check vocabulary: `PayloadParser` (never throws for non-conformance; ≤ `options.maxProblems()` problems sorted by (locator, code); never `Result.Clear`), `ValidationProblem` (nulls rejected; control chars escaped as `\uXXXX`; truncated to 64 / 256 / 512), `ParseOptions` (`maxProblems` clamped to 1..10, negatives rejected; `formatLimits` defensive-copied, unmodifiable, `0` disables), `SchemaConformanceException` (capped, defensive-copy problem list; joined message). | `spi.payload`; `PayloadTransformServiceTest`, `ValidationProblemTest`, `ParseOptionsTest`, `ResultTest`, `SchemaConformanceExceptionTest` |
 | FR-SPI-03 | `Payload` reuses a carried tree iff codec class `==`, `schemaKey` equal, tree type matches; else encode once and re-parse; writes encode lazily, at most once. | `Payload#as`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | FR-SPI-04 | `PayloadContext` exposes topic, partition (boxed), subject and accumulated headers in a managed pipeline; null/empty out-of-band (`PayloadContext.simple()`). | `PayloadContext`; `nestedStepSeesHeadersAsFoldedAsOfItsPositionInThePipeline` |
 | FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`; `SchemaConformanceException` is a permanent, payload-fault outcome of the parse-and-check channel (never a registry fault); `ValidationException` is its sibling for business-domain rule violations — same capped, defensive-copied `ValidationProblem` list, distinguished by type, never by message text. | `spi.error` |
@@ -48,7 +48,7 @@ kit third-party codec developers run to prove their codec.
 | FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-sdk` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` |
 | NFR-COMPAT-01 | Additive-only evolution within a major from the freezing release; japicmp gate breaks the build otherwise, 0.x included.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
 | NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. **Disabled in CI until the freezing release is tagged and published.**[^gate] | `.github/workflows/ci.yml` |
-| NFR-COMPAT-03 | Sealed `StepOutcome` (`StepEdit` only), `TransformException`, `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree` / `Present`) and `Result` (`Value` / `Problems` / `Clear`) fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
+| NFR-COMPAT-03 | Sealed `StepOutcome` (`StepEdit` only), `TransformException`, `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`) and `Result` (`Value` / `Problems` / `Clear`) fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
 | NFR-DEP-02 | `kroxylicious-api` / `kroxylicious-identity-api` `provided`; `manipulation-records` keeps the internal-model coupling and re-exposes `kroxylicious-api` at normal scope. | `pom.xml`; `dev/upgrading-kroxylicious.md#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `spi.payload.package-info` ("Shading") |
 
@@ -97,8 +97,8 @@ startup, never a record path.
   contract (`StepOutcome` over `StepEdit` alone; `StepFailure` is a report, not an outcome — failures signal
   exceptionally). Subclassing a case is additive; a third case is a major.
 - **Sealed payload cases, validity in `Result`.** `Payload` is sealed over `Null` (absent member), `Empty`
-  (zero bytes), `Bytes` (bytes only), `SchemaTagged` (identity resolved, pre-parse), `Tree` (parsed, codec-tagged;
-  `Present` retained transitionally over the same two shapes), complete by construction;
+  (zero bytes), `Bytes` (bytes only), `SchemaTagged` (identity resolved, pre-parse), `Tree` (parsed, codec-tagged),
+  complete by construction;
   `PayloadTransform#apply` completes with a `Result` (`Value` / `Problems` / `Clear`). Presence is structure, never a case of `Result`; validity and
   disposition never enter the `Payload` hierarchy. `Result.Clear` is the only non-failure non-success outcome —
   not attributed, no metric label, short-circuiting `Chain` — mapped kind-aware by `ApplyTo`.
@@ -120,7 +120,7 @@ startup, never a record path.
   (header-carried) framing — a `Framing` descriptor via `framing()`, derived from the framing-aware
   codec that produced the tree (so it survives edits). `unframedBytes()` hands a format parser the
   bytes it wants (the member minus its prefix; the member itself for header and unframed framing);
-  `framedBytes()` hands the wire form. An unedited deframed payload serves its original buffer verbatim.
+  `bytes()` hands the wire form. An unedited deframed payload serves its original buffer verbatim.
   Steps behind the head never look at the framing; the boundary re-emits it through the carried codec.
   The deprecated `schemaKey()` reports the carrying codec's tag verbatim (typed ids where the codec tags them).
 - **Class-typed `CodecTag`.** `(Class<? extends PayloadCodec<?>>, @Nullable Object schemaKey)` — identity without

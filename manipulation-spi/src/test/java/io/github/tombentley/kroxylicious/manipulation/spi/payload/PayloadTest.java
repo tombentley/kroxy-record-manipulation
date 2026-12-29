@@ -49,12 +49,6 @@ class PayloadTest {
     }
 
     @Test
-    void presentRejectsAZeroRemainingBuffer() {
-        assertThatThrownBy(() -> new Payload.Present(ByteBuffer.allocate(0)))
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
     void nullAndEmptyAreSingletons() {
         assertThat(Payload.Null.INSTANCE).isSameAs(Payload.Null.INSTANCE);
         assertThat(Payload.Empty.INSTANCE).isSameAs(Payload.Empty.INSTANCE);

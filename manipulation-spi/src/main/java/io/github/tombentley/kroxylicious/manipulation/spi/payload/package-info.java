@@ -21,9 +21,7 @@
  * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.SchemaTagged} (member bytes carrying a
  * resolved schema identity, pre-parse — the resolve-to-read boundary),
  * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Tree} (a parsed tree, codec-tagged —
- * the read-to-write currency) or
- * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Present} (the pre-split case, retained
- * while callers migrate to the three above).
+ * the read-to-write currency).
  * Cases are disjoint by construction. Validity is deliberately not a case: it stays in
  * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Result}, which a stage completes with.</p>
  *
@@ -96,8 +94,7 @@
  *       descriptor via {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#framing()}; in-band
  *       framing reports {@code null} there, because it re-emits through the payload's bytes. {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#unframedBytes()}
  *       hands the bytes a format parser should see (the member minus its prefix, or the member itself for
- *       out-of-band and unframed payloads); {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#framedBytes()}
- *       hands the member as it appears on the wire. An unedited payload carrying its original buffer serves it
+ *       out-of-band and unframed payloads); {@code bytes()} hands the member as it appears on the wire. An unedited payload carrying its original buffer serves it
  *       from {@code bytes()} verbatim; an edited one re-encodes once through its carried codec. Steps behind the head never
  *       look at the framing — they read the tree, or the unframed bytes, and let the boundary re-frame. {@code SchemaTagged}
  *       is the pre-parse form of the same carried identity; {@code Tree} the parsed one.</li>

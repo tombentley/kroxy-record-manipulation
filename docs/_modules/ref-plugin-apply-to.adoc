@@ -33,7 +33,8 @@ payload-scope steps on the member, nest a `Chain` (see <<chain>>).
 * Every targeted member transits the pipeline in all cases — including an absent one. The
   member's presence case is visible to the nested step: an absent member (a tombstone, a
   keyless record, a null-valued header occurrence) is a `Payload.Null`, a zero-byte member
-  is a `Payload.Empty`, otherwise a `Payload.Present`. What happens to the absent member is
+  is a `Payload.Empty`, otherwise a `Payload.Bytes`, a `Payload.SchemaTagged` or a
+  `Payload.Tree`. What happens to the absent member is
   the nested step's business, not this step's: a step that does not opt in to presence
   handling passes the case through unchanged, so the record goes on byte- and
   header-identical; to fail, clear or synthesize an absent member, compose a gate —
@@ -43,7 +44,8 @@ payload-scope steps on the member, nest a `Chain` (see <<chain>>).
   any other occurrence and reaches the nested step as a `Payload.Null`; kept as-is when
   passed through, dropped when the step votes the occurrence ends absent.
 * The outcome is mapped kind-aware at the write-back, per targeted member (per occurrence,
-  for headers): `Value(Present)` sets the member's bytes, `Value(Empty)` sets a zero-byte
+  for headers): `Value` of a non-empty member (`Bytes`, `SchemaTagged` or `Tree`) sets the
+  member's bytes, `Value(Empty)` sets a zero-byte
   member, `Value(Null)` leaves the member absent (drops the occurrence), and `Clear`
   ensures the targeted member is absent — `clearKey()` / `clearValue()` for the key and
   value (a no-op when already absent), and for `headersWithKey(<name>)` every occurrence

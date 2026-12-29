@@ -28,9 +28,6 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  *   the resolved schema itself, riding the payload. The bytes are the currency of the {@code Read} steps.</li>
  *   <li>{@link Tree} — a parsed tree, tagged with the codec that produced it, re-encodable at most once, on first
  *   {@link #bytes()} call. The currency of the operating steps.</li>
- *   <li>{@link Present} — the pre-split case: non-empty content, either bytes or a tree. Retained while built-in
- *   steps and plugins migrate to the {@link Bytes}/{@link SchemaTagged}/{@link Tree} cases; new code should not
- *   produce it.</li>
  * </ul>
  *
  * <p>The split mirrors the data flow: resolve (id → schema), read (bytes → tree), operate (tree → tree), write
@@ -59,7 +56,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * the head sees the member: the member's bytes are the raw payload (plus, for in-band framing, the framing
  * prefix, which the framing-aware carried codec re-emits unchanged at the boundary). Steps that want
  * the unframed bytes specifically (the schema-conformance artifact parse) use {@link #unframedBytes()}; steps
- * that want the member as it appears on the wire use {@link #framedBytes()} or {@link #bytes()} — for an
+ * that want the member as it appears on the wire use {@link #bytes()} — for an
  * unedited deframed member the original buffer comes straight back.</p>
  *
  * <p>The identity a resolving step attaches — the id, the raw schema type, and the resolved schema — is carried
@@ -69,7 +66,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * steps carry their own representation of it. Nothing here enforces that a payload's identity is present: an
  * absent identity (all three accessors null) is a well-formed payload — a member no resolving step has seen.</p>
  */
-public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Bytes, Payload.SchemaTagged, Payload.Tree, Payload.Present {
+public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Bytes, Payload.SchemaTagged, Payload.Tree {
 
     /**
      * The absent case — a tombstone, a keyless record, a null-valued header occurrence. Carries no data.
@@ -109,7 +106,7 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
 
     /**
      * The zero-byte case — a member that exists but carries no bytes. Distinct from {@link Null} (a tombstone is
-     * not a zero-byte member) and from {@link Present} (which carries at least one byte). Singleton:
+     * not a zero-byte member) and from the byte-carrying cases (which carry at least one byte). Singleton:
      * {@link Empty#INSTANCE}. {@link #bytes()} hands out a fresh zero-remaining read-only buffer; {@link #as(PayloadCodec)}
      * parses that zero-remaining buffer with the codec, which is then free to accept or reject it.
      */
@@ -284,11 +281,6 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
 
         @Override
         public ByteBuffer bytes() {
-            return memberBytes();
-        }
-
-        @Override
-        public ByteBuffer framedBytes() {
             return memberBytes();
         }
 
@@ -519,204 +511,6 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
     }
 
     /**
-     * The usual case — a member with non-empty content. Either bytes (read-only views sharing memory with their
-     * source, never copied) or, inside a managed pipeline, a parsed tree tagged with the codec that produced it
-     * (encoded at most once, on first {@link #bytes()} call). A zero-remaining buffer is rejected: cases are
-     * disjoint by construction. Trees handed out by this class's read path are not shared between threads.
-     *
-     * <p>Transitional: new code should produce the {@link Bytes}, {@link SchemaTagged} and {@link Tree} cases
-     * instead of this one. It remains until built-in steps and plugins have migrated; the bytes-backed and
-     * tree-backed shapes move to {@code Bytes} and {@code Tree} respectively.</p>
-     */
-    final class Present implements Payload {
-
-        private sealed interface Backing permits BytesBacking, TreeBacking {
-        }
-
-        /** Read-only, position 0, limit == size; shares content, never copied. */
-        private record BytesBacking(ByteBuffer content) implements Backing {}
-
-        /** Tree-carried: encoded memoized on first {@link #bytes()} call; an optional original member buffer is served instead. */
-        private static final class TreeBacking implements Backing {
-            private final PayloadCodec<Object> writer;
-            private final CodecTag tag;
-            private final Object tree;
-            /** Full member bytes as deframed (framing included), or null; served verbatim by {@link #bytes()} and sliced by {@link #unframedBytes()}. Never mutated. */
-            @Nullable
-            private final ByteBuffer original;
-            @Nullable
-            private ByteBuffer encoded; // null until first bytes() call when there is no original; position 0, limit == size, read-only
-
-            private TreeBacking(PayloadCodec<Object> writer, CodecTag tag, Object tree) {
-                this(writer, tag, tree, null);
-            }
-
-            private TreeBacking(PayloadCodec<Object> writer, CodecTag tag, Object tree,
-                                @Nullable ByteBuffer original) {
-                this.writer = writer;
-                this.tag = tag;
-                this.tree = tree;
-                this.original = original;
-            }
-        }
-
-        private final Backing backing;
-
-        Present(Backing backing) {
-            this.backing = backing;
-        }
-
-        /**
-         * Creates a tree-carried payload. Package-private: tree payloads are created by
-         * {@link PayloadContext#write(PayloadCodec, Object)}, which is the surface a plugin uses.
-         */
-        @SuppressWarnings("unchecked")
-        static <T> Present tree(PayloadCodec<T> codec, T tree) {
-            Objects.requireNonNull(codec, "codec must not be null");
-            Objects.requireNonNull(tree, "tree must not be null");
-            // The tag is snapshotted now; a codec returning a different tag per call would otherwise tag the
-            // payload with whatever it felt like at encode time.
-            CodecTag tag = Objects.requireNonNull(codec.tag(), "codec tag must not be null");
-            PayloadCodec<Object> raw = (PayloadCodec<Object>) codec;
-            return new Present(new TreeBacking(raw, tag, tree));
-        }
-
-        /**
-         * Creates a tree-carried payload that also carries the member's original bytes. Package-private: tree
-         * payloads with a retained original are created by
-         * {@link PayloadContext#writeFramed(PayloadCodec, Object, ByteBuffer)}, which is the surface a
-         * deframing step uses. The buffer's remaining content is the full member, framing included; the bytes
-         * are not copied and must not be modified afterwards.
-         */
-        @SuppressWarnings("unchecked")
-        static <T> Present tree(PayloadCodec<T> codec, T tree, ByteBuffer originalMember) {
-            Objects.requireNonNull(codec, "codec must not be null");
-            Objects.requireNonNull(tree, "tree must not be null");
-            Objects.requireNonNull(originalMember, "originalMember must not be null");
-            CodecTag tag = Objects.requireNonNull(codec.tag(), "codec tag must not be null");
-            PayloadCodec<Object> raw = (PayloadCodec<Object>) codec;
-            return new Present(new TreeBacking(raw, tag, tree, originalMember.slice().asReadOnlyBuffer()));
-        }
-
-        /**
-         * Creates a bytes-backed payload. The buffer's remaining content — from its current position — is the
-         * payload; the bytes are not copied and must not be modified afterwards. At least one byte is required;
-         * a zero-remaining buffer is rejected (that case is {@link Empty}).
-         * @param bytes the payload bytes (never null)
-         * @throws IllegalArgumentException if {@code bytes} has no remaining content
-         */
-        Present(ByteBuffer bytes) {
-            Objects.requireNonNull(bytes, "bytes must not be null");
-            ByteBuffer content = bytes.slice().asReadOnlyBuffer();
-            if (content.remaining() == 0) {
-                throw new IllegalArgumentException("a Present payload carries at least one byte; a zero-remaining buffer is an Empty payload");
-            }
-            this.backing = new BytesBacking(content);
-        }
-
-        @SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // plugins can and do return null; fail with a legible message, not an NPE deep in this method
-        @Override
-        public ByteBuffer bytes() {
-            if (backing instanceof BytesBacking bytesBacking) {
-                return bytesBacking.content().duplicate();
-            }
-            TreeBacking treeBacking = (TreeBacking) backing;
-            if (treeBacking.original != null) {
-                // the member as it arrived, framing included — no re-encode is ever paid for an unedited member
-                return treeBacking.original.duplicate();
-            }
-            ByteBuffer memo = treeBacking.encoded;
-            if (memo == null) {
-                ByteBuffer out = treeBacking.writer.write(treeBacking.tree);
-                if (out == null) {
-                    throw new IllegalStateException(
-                            "codec " + treeBacking.tag.codec().getName() + " returned null from write()");
-                }
-                // slice() normalizes position to 0 and limit to size regardless of what the codec left behind.
-                memo = out.slice().asReadOnlyBuffer();
-                treeBacking.encoded = memo;
-            }
-            return memo.duplicate();
-        }
-
-        @Override
-        public <T> T as(PayloadCodec<T> codec) {
-            Objects.requireNonNull(codec, "codec must not be null");
-            if (backing instanceof TreeBacking treeBacking) {
-                CodecTag target = Objects.requireNonNull(codec.tag(), "codec tag must not be null");
-                if (treeBacking.tag.codec() == target.codec()
-                        && Objects.equals(treeBacking.tag.schemaKey(), target.schemaKey())
-                        && codec.treeType().isInstance(treeBacking.tree)) {
-                    return codec.treeType().cast(treeBacking.tree);
-                }
-            }
-            // Not tag-compatible (or bytes-backed): one honest encode of the carried tree (if any), then one parse.
-            return codec.read(bytes());
-        }
-
-        @Override
-        public ByteBuffer unframedBytes() {
-            if (!(backing instanceof TreeBacking treeBacking)) {
-                // bytes-backed (or Empty): the payload was never framed — the unframed bytes are the bytes
-                return bytes();
-            }
-            int prefix = treeBacking.writer instanceof FramedCodec framed
-                    ? framed.framing().prefixLength()
-                    : 0;
-            if (prefix == 0) {
-                return bytes();
-            }
-            // Framed by an in-band framing: the member is prefix + payload; slice the prefix away. Works on the
-            // retained original buffer (pre-edit) and on the memoized shell re-encode (post-edit) alike.
-            ByteBuffer full = bytes();
-            ByteBuffer slice = full.duplicate();
-            slice.position(prefix);
-            return slice.slice().asReadOnlyBuffer();
-        }
-
-        @Override
-        public @Nullable SchemaId schemaId() {
-            if (backing instanceof TreeBacking treeBacking) {
-                // transitional: the typed identity surfaces only once the carried tag attests it; anything else
-                // (an untyped legacy key) is reported as no identity rather than guessed at
-                return treeBacking.tag.schemaKey() instanceof SchemaId id ? id : null;
-            }
-            return null;
-        }
-
-        /**
-         * The codec tag's key, verbatim.
-         * @deprecated This predates typed identities. Use {@link #schemaId()}; the key is reported as a
-         *             {@link SchemaId} once the carrying codec attests one.
-         */
-        @Deprecated
-        @Override
-        public @Nullable Object schemaKey() {
-            if (backing instanceof TreeBacking treeBacking) {
-                return treeBacking.tag.schemaKey();
-            }
-            return null;
-        }
-
-        @Override
-        public @Nullable Framing framing() {
-            if (backing instanceof TreeBacking treeBacking && treeBacking.writer instanceof FramedCodec framed) {
-                return framed.framing();
-            }
-            return null;
-        }
-
-        @Override
-        public String toString() {
-            // Debugging aid; prints no content, only sizes/codec indicator.
-            if (backing instanceof BytesBacking bytesBacking) {
-                return "Payload.Present[bytes, size=" + bytesBacking.content().remaining() + "]";
-            }
-            return "Payload.Present[tree, codec=" + ((TreeBacking) backing).tag.codec().getSimpleName() + "]";
-        }
-    }
-
-    /**
      * The payload's bytes. For a payload carrying a tree that a deframing step produced (via
      * {@link PayloadContext#writeFramed(PayloadCodec, Object, ByteBuffer)}), these are the member bytes as the
      * member arrived — framing included — served without re-encoding. Otherwise: the encode happens at most
@@ -758,19 +552,6 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
      * @throws RuntimeException if the payload cannot be parsed by this codec; the exception type is unspecified
      */
     <T> T as(PayloadCodec<T> codec);
-
-    /**
-     * The member bytes as they appear on the wire — the framing included. For a payload an absent or zero-byte
-     * member this behaves exactly as {@link #bytes()}: for every payload kind in this SPI, this default is
-     * {@link #bytes()}. It is named separately so framing-aware code can say which it means; it is not a
-     * different buffer kind and never will be.
-     *
-     * @return the member bytes, framing included; never {@code null}; empty for {@link Empty}
-     * @throws IllegalStateException if this payload is a {@link Null}
-     */
-    default ByteBuffer framedBytes() {
-        return bytes();
-    }
 
     /**
      * The member's bytes without any framing — the bytes a format parser for the underlying encoding should
@@ -834,9 +615,8 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
      * The schema identity the framing attested, or {@code null} when there is none.
      *
      * @deprecated Use {@link #schemaId()}, which types the identity as a {@link SchemaId}. This default
-     *             delegates to {@code schemaId()}; the transitional {@link Present} case and {@link Tree}
-     *             override this method to report their codec tag's key verbatim while built-in steps and
-     *             plugins migrate.
+     *             delegates to {@code schemaId()}; the {@link Tree} case overrides this method to report the
+     *             carrying codec's tag verbatim while callers migrate off the codec tag.
      * @return the schema identity, or null when the member carries none
      */
     @Deprecated

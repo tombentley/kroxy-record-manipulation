@@ -75,7 +75,7 @@ in a release.
   the two cases `PermanentTransformException` and `TemporaryTransformException`: the root's
   permitted set is fixed for the SPI major, subclassing a case is additive (MINOR), and
   adding a third case is MAJOR-only. `Payload` is sealed over exactly `Null`, `Empty`,
-  `Bytes`, `SchemaTagged`, `Tree` and `Present`, and `Result<T>` over exactly `Value`, `Problems` and `Clear`: no permitted case is
+  `Bytes`, `SchemaTagged` and `Tree`, and `Result<T>` over exactly `Value`, `Problems` and `Clear`: no permitted case is
   added within an SPI major, so exhaustive `switch` expressions over them remain valid.
   The permitted cases are final (`Value`/`Problems` are records); their components do not
   change shape within a major.
@@ -151,7 +151,7 @@ All of the following are additive, and require only a MINOR bump:
 Caveats, by construction:
 
 * *Sealed hierarchies are exempt from the above.* `StepOutcome` and its implementations, the
-  `TransformException` root and its two cases, `Payload` and its three cases, and `Result` and
+  `TransformException` root and its two cases, `Payload` and its five cases, and `Result` and
   its three cases, are fixed for the lifetime of an SPI major
   version; no permitted implementation is added, no `permits` clause is widened, within a
   major. Subclassing a non-sealed case (`PermanentTransformException` or
@@ -388,6 +388,30 @@ The *framing pipeline* change (deframing at the head; the payload carries the sc
   payload carries, and a modified tree must still be handed back through `context.write` — to consumers of the
   contract this is a clarification, not a change.
 
+The *payload pipeline split* change (the case split finalised; the pre-split case removed):
+
+* `spi.payload.Payload` is sealed over `Null`, `Empty`, `Bytes`, `SchemaTagged` and `Tree`. The transitional
+  `Present` case — bytes XOR a codec-tagged tree in one case — is removed; its bytes-backed shape lives on as
+  `Bytes`, its tree-backed shape as `Tree`, its identity surface as `schemaId()` / `rawSchemaType()` /
+  `resolvedSchema()`. Exhaustive `switch` expressions over `Payload` must name the five cases.
+* The `framedBytes()` default method (and the `SchemaTagged` override) is removed. It always equalled
+  `bytes()` for every case — `bytes()` is the member as it appears on the wire on every payload kind — so the
+  named alias was pure redundancy, not a different buffer kind. `unframedBytes()` stays: it has real semantics
+  (the framing prefix sliced away).
+* `Payload.ofBytes(ByteBuffer)` normalises zero remaining ⇒ `Empty`, otherwise ⇒ a bytes-backed `Bytes`. The
+  transitional route to `Present` is gone; call sites that did not care about presence keep their meaning.
+* The typed identity surface is final: `schemaId()` (a `SchemaId` — `ContentId`, `GlobalId32`, `FileSchemaId` or a
+  third-party implementation), `rawSchemaType()` (an open, case-insensitive token), `resolvedSchema()` (opaque;
+  the built-ins carry a schema entry whose own `schemaId()` equals the payload's — the pair is carried and
+  replaced as one unit). The deprecated `schemaKey()` remains, delegating to `schemaId()` by default; `Tree`
+  overrides it to report the carrying codec's tag verbatim. Its removal, when it happens, is a major-release
+  matter.
+* The out-of-band framing surface (`Framing`, the `framing()` accessor, `PayloadContext.writeFramed`) is
+  unchanged — header-carried identities remain supported.
+* The historical wording of the *payload member presence* and *framing pipeline* entries above (`Present`,
+  `framedBytes()`) is superseded by this entry; they are kept as written because they record what those changes
+  were.
+
 None of the sets is in force as a compatibility promise yet — the freezing release has not
 been designated (<<freezing-release>>). All are upstream of the freeze and inside the
 silence of it: when the freezing release is designated, the covered surface is simply
@@ -406,7 +430,7 @@ What you may rely on:
   compiling and linking. The sealed `TransformException` hierarchy staying closed the same
   way: `PermanentTransformException` and `TemporaryTransformException` are the only cases,
   and you may subclass either for your own structure. `Payload` and `Result` staying closed
-  the same way: `Null`, `Empty`, `Present`; and `Value`, `Problems`, `Clear`.
+  the same way: `Null`, `Empty`, `Bytes`, `SchemaTagged`, `Tree`; and `Value`, `Problems`, `Clear`.
 * `CodecTag` keeping its shape: a `Class` attribute for codec identity (compared by `==`)
   and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
 * The named-service contract — `io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
