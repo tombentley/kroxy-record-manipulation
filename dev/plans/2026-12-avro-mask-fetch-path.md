@@ -236,6 +236,20 @@ decode path must render the stand-in date); T6 requires T5.
   change has no :9093 and is rejected loudly by `up.sh` (not silently reused) — `demo/rig/down.sh` or
   `--fresh` recreates it. `kafka-configs --alter --entity-type users --add-config 'SCRAM-SHA-512=[password=...]'`
   is the documented SCRAM bootstrap; re-applying rewrites the same dynamic config (idempotent).]**
+  **[T2, bring-up 2026-12-29 (podman available): one env var was still missing — the image's
+  `/etc/kafka/docker/configure` runs under `set -o nounset` and requires `KAFKA_OPTS` as soon as an
+  advertised listener is SASL; unset, the container dies with the cryptic `configure: line 18: !1:
+  unbound variable`. It must name a JAAS file carrying a `KafkaServer` entry, or the SASL listener cannot
+  start. `up.sh` now generates a dummy `work/kafka_server_jaas.conf` (mounted read-only at
+  `/etc/kafka/secrets/`) and passes `KAFKA_OPTS` — the entry is a formality for SCRAM: the server
+  authenticates clients against broker metadata (the bootstrapped users), the inter-broker listener is
+  PLAINTEXT, and nothing ever reads the dummy credentials. Verified: broker starts, SCRAM round-trips on
+  :9093 for both users. Bring-up also ran inside an osbx sandbox, whose pasta netns cannot reach
+  host-bound ports (localhost in the sandbox is not the host's localhost), so `--network host` containers
+  are unreachable from where the proxy and record tool run; the rig gained `RIG_NETWORK_MODE`
+  (default `host`) — sandbox runs export `RIG_NETWORK_MODE=container:<the-sandbox-container>` and the
+  rig's containers then share the sandbox's netns. A broker already running under a different mode is
+  rejected loudly, like the pre-SASL broker before it.]**
   **[T1, checked offline: kafka-clients 4.3.1 has no fetch-path reference to `InvalidRecordException` at
   all. Partition-level fetch errors reach the fetch collector's `handleInitializeErrors`; named branches
   cover NOT_LEADER_OR_FOLLOWER / REPLICA_NOT_AVAILABLE / KAFKA_STORAGE_ERROR / FENCED_LEADER_EPOCH /
@@ -290,3 +304,19 @@ decode path must render the stand-in date); T6 requires T5.
   against the project's own config records (direction, clientSubject, masks, Deframe/AvroMask chain); the
   walkthrough's produce/consume flows and the log-line expectations are unverified — bring-up on both
   registries is outstanding and may amend this note.]**
+  **[T4, bring-up 2026-12-29 (podman available, both registries): the whole walkthrough passes under
+  Apicurio ccompat and Confluent alike — the three views (analytics masked, fraud-investigator pristine,
+  direct :9092 pristine), `pay-direct` masked on fetch, the tombstone, `decode-avro` by file and by
+  registry id, and Parts 4a–4d with the predicted signatures (4a `masks[0].withBase64 is not valid base64`
+  at startup; 4b `masks[0] (path '$.card.pan') … the artifact is poisoned`; 4c
+  `mask '$.amount' at '/amount': the configured replacement cannot be coerced to long`; 4d
+  `SchemaConformanceException: decode at /: payload failed to decode`, mask never run). SCRAM-through-the-proxy
+  works — no mTLS fallback needed. Apicurio ccompat's `GET /schemas/ids/{id}` works as predicted. The KIP-467
+  fetch error arrives exactly as the offline check said: `IllegalStateException: Unexpected error code 87
+  while fetching at offset N`. Two README lines were corrected after observation, both in Part 4: (a) 4c's
+  log line names the mask path `$.amount` and the locator `/amount`, never the config index — only the 4b
+  poison error names `masks[N]` — so the README now attributes the index to the config file, not the log;
+  (b) "bricks the partition for every later consume" was an overclaim: only the matched subject's fetch
+  fails (the chain never runs for unmatched subjects — `fraud-investigator` kept reading while `analytics`
+  was bricked), so Part 4 now states the per-subject blast radius. Part 5's off-script claims were spot-checked
+  too (subtree replacement incl. `expiry: 0`, null into the notes union, enum symbol, no-op map key).]**
