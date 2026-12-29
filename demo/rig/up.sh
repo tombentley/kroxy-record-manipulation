@@ -112,15 +112,33 @@ if kafka_ready >/dev/null 2>&1; then
         fail "the running '$DEMO_KAFKA' container has no SASL_PLAINTEXT listener (it predates it).
        The avro-mask scenario needs :${KAFKA_SASL_PORT}. Run demo/rig/down.sh (or pass --fresh) and bring the rig up again."
     fi
+    if ! kafka_network_mode_matches; then
+        fail "the running '$DEMO_KAFKA' container was started with network mode '$(podman inspect -f '{{.HostConfig.NetworkMode}}' "$DEMO_KAFKA")',
+       but RIG_NETWORK_MODE is '$RIG_NETWORK_MODE' — its ports are bound in another network namespace.
+       Run demo/rig/down.sh (or pass --fresh) and bring the rig up again."
+    fi
 else
-    log "starting Kafka ($KAFKA_IMAGE, host network)"
+    log "starting Kafka ($KAFKA_IMAGE, network mode '$RIG_NETWORK_MODE')"
     podman rm -f "$DEMO_KAFKA" >/dev/null 2>&1 || true
     # Explicit env config: overriding any of it means the image's built-in server.properties is not used,
     # so every required setting is spelled out. The image's default controller listener is :9093, so the
     # KRaft controller moves to :9094 to leave :9093 for SASL_PLAINTEXT. CLUSTER_ID is left to the image's
     # built-in default. PLAINTEXT (localhost:9092) stays unauthenticated; SASL_PLAINTEXT (localhost:9093)
     # speaks SCRAM-SHA-512 with the two dummy demo users bootstrapped below.
-    podman run -d --name "$DEMO_KAFKA" --network host \
+    #
+    # The image's /etc/kafka/docker/configure runs under `set -o nounset` and demands KAFKA_OPTS as soon
+    # as an advertised listener is SASL (missing, it dies with the cryptic '!1: unbound variable'); it
+    # must point at a JAAS file with a KafkaServer entry, or the SASL listener cannot start. The entry is
+    # a formality for SCRAM: the server authenticates clients against broker metadata (the users
+    # bootstrapped below), and the inter-broker listener is PLAINTEXT, so the dummy username/password
+    # below are used by no one. Clients need no JAAS — they pass sasl.jaas.config inline (see lib.sh).
+    printf '%s\n' \
+        'KafkaServer {' \
+        '    org.apache.kafka.common.security.scram.ScramLoginModule required' \
+        '    username="kafka-inter-broker"' \
+        '    password="never-used-inter-broker-is-plaintext";' \
+        '};' > "$WORK/kafka_server_jaas.conf"
+    podman run -d --name "$DEMO_KAFKA" --network "$RIG_NETWORK_MODE" \
         -e KAFKA_NODE_ID=1 \
         -e KAFKA_PROCESS_ROLES=broker,controller \
         -e KAFKA_LISTENERS="PLAINTEXT://:${KAFKA_PORT},SASL_PLAINTEXT://:${KAFKA_SASL_PORT},CONTROLLER://:${KAFKA_CONTROLLER_PORT}" \
@@ -130,10 +148,12 @@ else
         -e KAFKA_CONTROLLER_QUORUM_VOTERS="1@localhost:${KAFKA_CONTROLLER_PORT}" \
         -e KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT \
         -e KAFKA_SASL_ENABLED_MECHANISMS=SCRAM-SHA-512 \
+        -e KAFKA_OPTS="-Djava.security.auth.login.config=/etc/kafka/secrets/kafka_server_jaas.conf" \
         -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
         -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 \
         -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
         -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 \
+        -v "$WORK/kafka_server_jaas.conf:/etc/kafka/secrets/kafka_server_jaas.conf:ro" \
         "$KAFKA_IMAGE" >/dev/null
     wait_for "Kafka" 60 kafka_ready
 fi
@@ -178,14 +198,14 @@ if [ "$NEEDS_REGISTRY" = 1 ]; then
             # Default storage is embedded H2 in memory — no external database, no extra Kafka topics.
             # Schemas vanish when the container is removed (or the registry process exits); use
             # kafkasql storage if you want them to survive.
-            podman run -d --name "$DEMO_REGISTRY" --network host "$APICURIO_IMAGE" >/dev/null
+            podman run -d --name "$DEMO_REGISTRY" --network "$RIG_NETWORK_MODE" "$APICURIO_IMAGE" >/dev/null
         else
             # The Confluent registry stores its data on the Kafka cluster (_schemas topic).
             podman exec "$DEMO_KAFKA" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:${KAFKA_PORT} \
                 --create --if-not-exists --topic _schemas --partitions 1 --replication-factor 1
             podman exec "$DEMO_KAFKA" /opt/kafka/bin/kafka-configs.sh --bootstrap-server localhost:${KAFKA_PORT} \
                 --alter --entity-type topics --entity-name _schemas --add-config cleanup.policy=compact
-            podman run -d --name "$DEMO_REGISTRY" --network host \
+            podman run -d --name "$DEMO_REGISTRY" --network "$RIG_NETWORK_MODE" \
                 -e SCHEMA_REGISTRY_HOST_NAME=localhost \
                 -e SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS=PLAINTEXT://localhost:${KAFKA_PORT} \
                 "$CONFLUENT_IMAGE" >/dev/null

@@ -63,7 +63,11 @@ the rig will not silently reuse a broker that would refuse every SASL client.
   moves the controller to `:9094` (internal; not a client listener). The SASL listener speaks SCRAM-SHA-512;
   the two dummy users (`analytics`, `fraud-investigator` — password == username) are re-applied on every
   `up.sh` run with `kafka-configs --alter --entity-type users` over the unauthenticated PLAINTEXT port
-  (idempotent; the broker stays the only stateful party). No JAAS files are needed anywhere. Clients opt in
+  (idempotent; the broker stays the only stateful party). The broker itself gets a generated
+  `work/kafka_server_jaas.conf` (dummy entry, mounted read-only): the apache/kafka image's configure
+  script refuses to start an SASL listener without `KAFKA_OPTS` naming a JAAS file, and the entry is a
+  formality — SCRAM servers authenticate against broker metadata, and the inter-broker listener is
+  PLAINTEXT, so nothing ever reads those credentials. Clients still need no JAAS files; they opt in
   with `--sasl-mechanism SCRAM-SHA-512 --sasl-jaas-config 'org.apache.kafka.common.security.scram.ScramLoginModule required username="..." password="...";'` on `record send`/`record consume`.
 - **The proxy logs WARN+ to stdout** via `log4j2.xml` in this directory (captured in `work/proxy.log`).
   Kroxylicious's own default logging is ERROR-only, which would hide the per-failure `Manipulation failed`
@@ -75,12 +79,16 @@ the rig will not silently reuse a broker that would refuse every SASL client.
   config per scenario; the registry is chosen at launch, not baked into files.
 - **The proxy launcher (`proxy/DemoProxy.java`) is minimal** — Kroxylicious publishes no runnable
   distribution at this version; the two files are the whole application.
-- **Localhost-only, host networking, fixed ports** (Kafka 9092 PLAINTEXT, 9093 SASL_PLAINTEXT, controller
-  9094, Apicurio 8080, Confluent SR 8081, proxy 9199) — a deliberate simplification for a
-  single-developer rig, overridable via `KAFKA_IMAGE`/`APICURIO_IMAGE`/`CONFLUENT_IMAGE` for what-if
-  experiments.
+- **Localhost-only, fixed ports** (Kafka 9092 PLAINTEXT, 9093 SASL_PLAINTEXT, controller 9094, Apicurio
+  8080, Confluent SR 8081, proxy 9199) — a deliberate simplification for a single-developer rig. Containers
+  run with `--network host` by default; images and the network mode are overridable via
+  `KAFKA_IMAGE`/`APICURIO_IMAGE`/`CONFLUENT_IMAGE` and `RIG_NETWORK_MODE` for what-if experiments. In an
+  osbx sandbox (whose pasta network namespace cannot reach host-bound ports) export
+  `RIG_NETWORK_MODE=container:<the-sandbox-container>` first: the rig's containers then share the sandbox's
+  own netns and localhost works everywhere again. A broker already running under a different network mode
+  is rejected loudly (`down.sh` or `--fresh` recreates it).
 - **Work files are disposable.** `work/` (classpath, compiled classes, resolved config, `proxy.log`,
-  `registry.env`) is git-ignored; `rm -rf demo/rig/work` resets it.
+  `registry.env`, the generated broker JAAS) is git-ignored; `rm -rf demo/rig/work` resets it.
 
 ## Using it
 

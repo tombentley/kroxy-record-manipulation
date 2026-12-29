@@ -15,6 +15,14 @@ KAFKA_IMAGE="${KAFKA_IMAGE:-docker.io/apache/kafka:latest}"
 APICURIO_IMAGE="${APICURIO_IMAGE:-docker.io/apicurio/apicurio-registry:latest}"
 CONFLUENT_IMAGE="${CONFLUENT_IMAGE:-docker.io/confluentinc/cp-schema-registry:latest}"
 
+# Network mode for the rig's containers (Kafka and the registry alike). The default, 'host', matches the
+# documented topology: everything binds localhost on the host. Override it when the place you run the rig
+# from has a network namespace of its own and cannot reach host-bound ports — notably an osbx sandbox
+# (pasta networking: the sandbox claims the host's interfaces, so host-netns listeners are unreachable):
+# RIG_NETWORK_MODE='container:<running-container>' runs the rig's containers inside <running-container>'s
+# netns instead, and localhost works again for the proxy, the record tool and the probes alike.
+RIG_NETWORK_MODE="${RIG_NETWORK_MODE:-host}"
+
 KAFKA_PORT=9092
 KAFKA_SASL_PORT=9093
 # The apache/kafka image's built-in default binds the KRaft controller on :9093, so the rig moves it to
@@ -70,6 +78,25 @@ kafka_sasl_listener_configured() {
     local env
     env=$(podman inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$DEMO_KAFKA") || return 1
     grep -q 'KAFKA_LISTENERS=.*SASL_PLAINTEXT' <<< "$env"
+}
+
+# kafka_network_mode_matches
+# A running broker created under a different RIG_NETWORK_MODE (e.g. 'host' vs 'container:...') binds its
+# ports in a different network namespace — reusing it would look healthy to up.sh while no client could
+# connect. Fail loudly instead, with the fix.
+kafka_network_mode_matches() {
+    local mode resolved id
+    mode=$(podman inspect -f '{{.HostConfig.NetworkMode}}' "$DEMO_KAFKA") || return 1
+    resolved="$RIG_NETWORK_MODE"
+    # podman normalizes 'container:<name>' to 'container:<id>' at create time; do the same before comparing
+    case "$resolved" in
+        container:*)
+            if id=$(podman inspect -f '{{.Id}}' "${resolved#container:}" 2>/dev/null); then
+                resolved="container:$id"
+            fi
+            ;;
+    esac
+    [ "$mode" = "$resolved" ]
 }
 
 # registry_ready <registry>
