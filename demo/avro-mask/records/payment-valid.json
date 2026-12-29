@@ -1,0 +1,8 @@
+{
+  "id": "P-1001",
+  "amount": 120.5,
+  "card": { "number": "4111111111111111", "cvv": "123", "holder": "Ada Lovelace" },
+  "loyaltyTier": "GOLD",
+  "notes": "leave at the door",
+  "meta": { "region": "LHR", "campaign": "spring-2026" }
+}

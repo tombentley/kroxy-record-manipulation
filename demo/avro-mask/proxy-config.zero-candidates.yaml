@@ -1,0 +1,70 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config: masks[0] selects a field that does not exist in the schema
+# ($.card.pan — a typo of $.card.number). The proxy STARTS fine — every mistake here is a
+# schema-relative verdict startup cannot see. At the FIRST record under the schema id, the
+# configured entries are enumerated against the compiled schema; this one enumerates zero
+# candidate positions, so the artifact is poisoned permanently: the first record fails naming
+# masks[0], the schema id and "the artifact is poisoned" — and so does every record after it,
+# valid ones included. A different schema is a different artifact and is unaffected.
+#
+# Fix: correct the path and restart the proxy (demo/rig/up.sh with the main config).
+# Use with:
+#   demo/rig/up.sh --registry apicurio --config demo/avro-mask/proxy-config.zero-candidates.yaml
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                          config:
+                            service: registry
+                        - plugin: AvroMask                 # 3. masks[0] can never match anything in this schema
+                          config:
+                            service: registry
+                            masks:
+                              - path: $.card.pan          # <-- no such field in schemas/payment.avsc (it is 'number')
+                                with: "0000000000000000"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"

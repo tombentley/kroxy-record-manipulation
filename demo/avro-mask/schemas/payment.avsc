@@ -1,0 +1,22 @@
+{
+  "type": "record",
+  "name": "Payment",
+  "namespace": "io.github.tombentley.kroxylicious.manipulation.demo",
+  "doc": "A demo payment for the AvroMask walkthrough. Exercises a nested card record (PAN, CVV, holder), an enum, a nullable string and a string map - the positions the walkthrough selects.",
+  "fields": [
+    { "name": "id", "type": "string", "doc": "Payment identifier, e.g. P-1001" },
+    { "name": "amount", "type": "double", "doc": "Payment total" },
+    { "name": "card", "type": {
+        "type": "record",
+        "name": "Card",
+        "fields": [
+          { "name": "number", "type": "string", "doc": "PAN digits; fixtures carry the documented test PANs only" },
+          { "name": "cvv", "type": "string", "doc": "Card verification value" },
+          { "name": "holder", "type": "string", "doc": "Name on the card" }
+        ]
+      }, "doc": "The card the walkthrough redacts" },
+    { "name": "loyaltyTier", "type": { "type": "enum", "name": "LoyaltyTier", "symbols": ["BRONZE", "SILVER", "GOLD"] }, "doc": "Loyalty tier" },
+    { "name": "notes", "type": ["null", "string"], "default": null, "doc": "Free-text note; may be absent (null branch)" },
+    { "name": "meta", "type": { "type": "map", "values": "string" }, "default": {}, "doc": "Arbitrary string metadata" }
+  ]
+}

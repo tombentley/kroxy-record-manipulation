@@ -80,6 +80,12 @@
       <artifactId>manipulation-frame</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
+    <!-- AvroMask and its dependencies (the AVRO path binding, the coercion engine). -->
+    <dependency>
+      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+      <artifactId>manipulation-avro-mask</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
     <!-- Needed by the record tool (SendRecord) to produce records; also on the proxy classpath
          so the demo runs one classpath for everything. -->
     <dependency>

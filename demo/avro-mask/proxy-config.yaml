@@ -1,0 +1,78 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy: INTO_CLUSTER conformance THEN masking, composed as a Chain
+# inside an ApplyTo nesting SchemaRegistryValidate ahead of AvroMask.
+# Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
+#
+# __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
+# Confluent-compatibility API by default — http://localhost:8080/apis/ccompat/v7 — or the
+# Confluent Schema Registry at http://localhost:8081 with --registry confluent).
+# Do not run this file directly; use up.sh.
+#
+# Ordering is deliberate: conformance first, then masking — anything that reads the value
+# must run before the step that destroys it (the reference's ordering rule:
+# conformance → domain validation → masking). A payload that does not conform to the
+# schema fails as a SchemaConformanceException and never reaches the mask.
+#
+# The masks, chosen on framed Avro, positions the fixtures exercise:
+#   $.card.number → "0000000000000000"   the PAN stand-in (a string position; coerces directly)
+#   $..cvv        → "000"                every cvv at any depth (here: exactly /card/cvv)
+#   $.card.holder → "***"                the cardholder name
+# Untouched positions (id, amount, loyaltyTier, notes, meta) are never copied.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue   # one ApplyTo per member — add a second with recordKey to mask keys too
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                          config:
+                            service: registry
+                        - plugin: AvroMask                 # 3. then destroy the values, never before
+                          config:
+                            service: registry
+                            masks:
+                              - path: $.card.number
+                                with: "0000000000000000"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"

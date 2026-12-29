@@ -1,0 +1,68 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config: masks[0].withBase64 is not valid base64. Base64 replacements
+# are decoded at CONFIGURATION time, not at record time — so the proxy exits during startup and
+# demo/rig/up.sh reports it ("proxy exited during startup"), with the log naming masks[0] and
+# the decode failure. No record is produced, no port is bound.
+#
+# Fix: supply valid base64 (decoded bytes are checked against bytes/fixed positions only), or
+# use a `with:` literal instead.
+# Use with:
+#   demo/rig/up.sh --registry apicurio --config demo/avro-mask/proxy-config.bad-base64.yaml
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                          config:
+                            service: registry
+                        - plugin: AvroMask                 # 3. dies at startup — the base64 never decodes
+                          config:
+                            service: registry
+                            masks:
+                              - path: $.card.number
+                                withBase64: "not!base64"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"

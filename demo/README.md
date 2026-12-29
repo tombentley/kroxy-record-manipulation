@@ -26,6 +26,7 @@ This directory owns no requirements; it collects what the scenarios demonstrate,
 | — | Framed Avro domain validation composed after conformance: predicates vs multiplicity; union `null`-branch coverage with a `this` cross-field invariant; map-position cardinality | `avro-domain-validate/` |
 | — | Avro artifact poisoning at first record (uncovered candidate, unreachable sub-check, zero candidates); `kind: any` rescue; startup vs record-time detection | `avro-domain-validate-exhaustiveness/` |
 | — | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed | `json-remove-properties/` |
+| — | Payload-scope transformation on framed Avro: replacements coerced to the position's schema; deep scans; detection-time split (startup vs first record vs every record) | `avro-mask/` |
 | — | Record-scope transformation: static header stamping with `replace`/`whenAbsent` policies | `inject-header/` |
 | FR-ERR-03 | Failure detection: startup binding (unknown plugin/key, missing `minMatches`, CEL compile) vs record-time (`UNKNOWN_SERVER_ERROR` vs `INVALID_RECORD`) | `proxy-misconfiguration/` |
 
@@ -102,9 +103,10 @@ failure mode in about ten minutes.
 | `json-remove-properties/` | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed |
 | `inject-header/` | Record-scope transformation: static header stamping with `replace`/`whenAbsent` — the `ApplyTo` contrast |
 | `proxy-misconfiguration/` | When and how a broken proxy config is detected: startup (unknown plugin/key, missing `minMatches`, CEL error) vs record-time (registry down → retriable; unknown id → permanent), and how to read the log |
+| `avro-mask/` | Payload-scope transformation, framed Avro: masked records still schema-valid under the same schema id; ordering after conformance; where a broken mask dies — startup (`withBase64`), first record (zero-candidate poison), every record (uncoercible literal) |
 
 Suggested order: `schema-registry-validate` → `json-domain-validate` → `avro-domain-validate` →
-`avro-domain-validate-exhaustiveness` → `json-remove-properties` and
+`avro-domain-validate-exhaustiveness` → `avro-mask` → `json-remove-properties` and
 `inject-header` (either order) → `proxy-misconfiguration`. Any scenario works standalone.
 
 ### Writing a new scenario (the contract)

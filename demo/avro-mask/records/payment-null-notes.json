@@ -1,0 +1,8 @@
+{
+  "id": "P-1002",
+  "amount": 42,
+  "card": { "number": "5500005555555559", "cvv": "321", "holder": "Grace Hopper" },
+  "loyaltyTier": "SILVER",
+  "notes": null,
+  "meta": { "region": "MAN" }
+}

@@ -1,0 +1,70 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config: masks[3] replaces the double-typed $.amount with the
+# string "not a number". Coercion is against the position's schema and is lossless-or-fails —
+# a JSON string can never become an Avro double. The failure lands at EVERY record, at the
+# position, naming the configured path, the RFC 6901 locator and the expected type — never a
+# value. Entries 0-2 mask fine, the tree is mutated in memory — and the member is still never
+# forwarded: any failure aborts the member, so the broker never sees a half-masked record.
+#
+# Use with:
+#   demo/rig/up.sh --registry apicurio --config demo/avro-mask/proxy-config.coercion-failure.yaml
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                          config:
+                            service: registry
+                        - plugin: AvroMask                 # 3. masks[3] can never coerce to the double position
+                          config:
+                            service: registry
+                            masks:
+                              - path: $.card.number
+                                with: "0000000000000000"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"
+                              - path: $.amount            # <-- a string literal into a double position
+                                with: "not a number"
