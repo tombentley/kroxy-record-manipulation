@@ -11,8 +11,8 @@ import java.util.Set;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * Test fixture compiler: a fixed {@code (AVRO, avro-generic)} capability. Used to pin the factory's

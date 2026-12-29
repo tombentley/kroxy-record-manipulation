@@ -16,9 +16,9 @@ import io.kroxylicious.proxy.plugin.Plugin;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * The built-in compiler for {@code AVRO}: parses the schema document with Avro's {@code Schema.Parser}
@@ -69,7 +69,7 @@ public final class AvroSchemaCompiler implements SchemaCompiler {
             // `references` feature) and other resolution failures surface as AvroTypeException et al. — all
             // permanent content failures, so the client can record them per (id, flavor) at fetch time
             throw new RegistryContentException(
-                    "schema " + key.describe() + " is not a usable Avro schema: " + e.getMessage(), e);
+                    "schema " + key.toString() + " is not a usable Avro schema: " + e.getMessage(), e);
         }
     }
 

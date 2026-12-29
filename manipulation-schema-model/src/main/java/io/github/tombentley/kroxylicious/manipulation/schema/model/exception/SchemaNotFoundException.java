@@ -8,8 +8,8 @@ package io.github.tombentley.kroxylicious.manipulation.schema.model.exception;
 
 import java.util.Objects;
 
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * The registry does not have a schema with the requested id (HTTP 404). Well-formed "not registered":
@@ -30,7 +30,7 @@ public class SchemaNotFoundException extends PermanentTransformException {
      * @throws NullPointerException if {@code schemaId} is null
      */
     public SchemaNotFoundException(SchemaId schemaId) {
-        super(Objects.requireNonNull(schemaId, "schemaId").describe() + " is not registered in the schema registry");
+        super(Objects.requireNonNull(schemaId, "schemaId").toString() + " is not registered in the schema registry");
         this.schemaId = schemaId;
     }
 

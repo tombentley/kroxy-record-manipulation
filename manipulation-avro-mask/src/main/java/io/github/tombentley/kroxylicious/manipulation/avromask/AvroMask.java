@@ -490,7 +490,7 @@ public final class AvroMask implements PayloadTransformService<AvroMask.Config> 
         private Result<Payload> maskFramed(Payload member, SchemaEntry entry, PayloadContext context) {
             String rawType = entry.rawSchemaType();
             if (!RAW_AVRO.equalsIgnoreCase(rawType.trim())) {
-                throw new PermanentTransformException("schema id " + entry.schemaId().describe()
+                throw new PermanentTransformException("schema id " + entry.schemaId().toString()
                         + " is of raw type '" + bounded(rawType, 64)
                         + "'; this plugin masks AVRO members only");
             }
@@ -498,7 +498,7 @@ public final class AvroMask implements PayloadTransformService<AvroMask.Config> 
             // the recorded per-flavor failure (or its absence) surfaces here, fail closed — never cached as
             // this member's outcome
             AvroSchemaParser artifact = entry.compiledAs(AvroSchemaParser.class, flavor);
-            String schemaId = entry.schemaId().describe();
+            String schemaId = entry.schemaId().toString();
             // the datum: the tree the member carries, reached through a codec whose tag matches — one parse
             // per member across the whole pipeline. A payload that is not ours falls back to the artifact parse.
             final Object datum;

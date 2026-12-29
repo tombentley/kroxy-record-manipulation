@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * A schema fetched from the registry, compiled at fetch time — once per loaded compiler for the raw type —
@@ -158,16 +159,16 @@ public final class SchemaEntry {
         Objects.requireNonNull(flavor, "flavor must not be null");
         RegistryContentException failure = failures.get(flavor);
         if (failure != null) {
-            throw new RegistryContentException("schema " + schemaId.describe() + " (type " + rawSchemaType
+            throw new RegistryContentException("schema " + schemaId.toString() + " (type " + rawSchemaType
                     + ") failed to compile for flavor " + flavor.name() + " at fetch time", failure);
         }
         Object artifact = artifacts.get(flavor);
         if (artifact == null) {
-            throw new RegistryContentException("schema " + schemaId.describe() + " is of type " + rawSchemaType
+            throw new RegistryContentException("schema " + schemaId.toString() + " is of type " + rawSchemaType
                     + ", which has no " + flavor.name() + " flavor (no compiler for this schema type)");
         }
         if (!type.isInstance(artifact)) {
-            throw new RegistryContentException("schema " + schemaId.describe() + " (type " + rawSchemaType
+            throw new RegistryContentException("schema " + schemaId.toString() + " (type " + rawSchemaType
                     + ") compiled to " + artifact.getClass().getSimpleName() + " for flavor " + flavor.name()
                     + ", which is not " + type.getSimpleName());
         }
@@ -176,6 +177,6 @@ public final class SchemaEntry {
 
     @Override
     public String toString() {
-        return "SchemaEntry[" + schemaId.describe() + " " + rawSchemaType + "]";
+        return "SchemaEntry[" + schemaId.toString() + " " + rawSchemaType + "]";
     }
 }

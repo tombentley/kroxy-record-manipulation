@@ -12,12 +12,19 @@
  * step and applies it to every record member the step targets. A targeted member that is absent is not skipped:
  * the stage is invoked with {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Null}.</p>
  *
- * <p><b>Presence is the payload's structure.</b> A {@code Payload} is exactly one of
+ * <p><b>Presence is the payload's structure; shape is its data flow.</b> A {@code Payload} is exactly one of
  * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Null} (the member is absent — a
  * tombstone, a keyless record, a null-valued header occurrence),
  * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Empty} (the member exists but carries
- * no bytes) or {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Present} (the usual
- * case, at least one byte). Cases are disjoint by construction. Validity is deliberately not a case: it stays in
+ * no bytes),
+ * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Bytes} (bytes, nothing else),
+ * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.SchemaTagged} (member bytes carrying a
+ * resolved schema identity, pre-parse — the resolve-to-read boundary),
+ * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Tree} (a parsed tree, codec-tagged —
+ * the read-to-write currency) or
+ * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.Present} (the pre-split case, retained
+ * while callers migrate to the three above).
+ * Cases are disjoint by construction. Validity is deliberately not a case: it stays in
  * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Result}, which a stage completes with.</p>
  *
  * <p><b>Terminology.</b> A <em>record member</em> is one of the record's key, its value, or one of its headers —
@@ -37,10 +44,11 @@
  *       per-member mutable state; per-member state belongs in locals. The returned stage may be completed on
  *       any thread; do not block on the calling thread — run slow work on your own executor and complete the
  *       stage when it finishes.</li>
- *   <li><b>Presence handling.</b> A stage always sees one of the three {@code Payload} cases. A stage that does
+ *   <li><b>Presence handling.</b> A stage always sees one of the {@code Payload} cases. A stage that does
  *       not opt in to presence handling passes the case through unchanged ({@code Null} in, {@code Null} out) and
  *       the record goes on byte- and header-identical. A stage that does handle presence case-splits:
- *       {@code Null} and {@code Empty} carry no bytes, {@code Present} carries at least one. To make an absent
+ *       {@code Null} and {@code Empty} carry no data; the byte-carrying cases ({@code Bytes},
+ *       {@code SchemaTagged}) carry the member's bytes; {@code Tree} carries a parsed tree. To make an absent
  *       member fail the record, prepend a gate step (e.g. {@code Chain[FailOnNull, …]}); to strip a null-valued
  *       header occurrence, {@code Chain[RemoveMemberOnNull, …]}; to synthesize a value, {@code Chain[SynthesizeIfNull, …]}.
  *       The gates are ordinary payload-scope plugins; ordering is the composition mechanism — there is no
@@ -76,16 +84,23 @@
  *       that returns its argument payload, reference-identical, changes nothing.</li>
  *   <li><b>Framing is stripped once, at the head; the identity rides the payload.</b> A pipeline that deframes a
  *       member does so in a single step that knows the framing; every step behind the head sees an unframed
- *       member. A deframed payload carries the identity its framing attested, available as
- *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#schemaKey()}, and — for an
- *       out-of-band (header-carried) framing — a {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing}
+ *       member. A deframed payload carries the identity its framing attested through
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#schemaId()} (a typed
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId} — the deprecated
+ *       {@code schemaKey()} delegates to it), {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#rawSchemaType()}
+ *       (the open dispatch token, e.g. {@code AVRO}) and
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#resolvedSchema()} (opaque to this
+ *       contract; the built-ins carry a schema entry whose own {@code schemaId()} equals the payload's — the
+ *       pair is carried and replaced as one unit). An out-of-band (header-carried) identity additionally rides a
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing}
  *       descriptor via {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#framing()}; in-band
  *       framing reports {@code null} there, because it re-emits through the payload's bytes. {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#unframedBytes()}
  *       hands the bytes a format parser should see (the member minus its prefix, or the member itself for
  *       out-of-band and unframed payloads); {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#framedBytes()}
- *       hands the member as it appears on the wire. An unedited deframed payload serves its original buffer from
- *       {@code bytes()}; an edited one re-encodes once through its carried codec. Steps behind the head never
- *       look at the framing — they read the tree, or the unframed bytes, and let the boundary re-frame.</li>
+ *       hands the member as it appears on the wire. An unedited payload carrying its original buffer serves it
+ *       from {@code bytes()} verbatim; an edited one re-encodes once through its carried codec. Steps behind the head never
+ *       look at the framing — they read the tree, or the unframed bytes, and let the boundary re-frame. {@code SchemaTagged}
+ *       is the pre-parse form of the same carried identity; {@code Tree} the parsed one.</li>
  *   <li><b>Shading.</b> Codecs and SPI-visible modules must not be shaded, relocated or repackaged: the
  *       {@code CodecTag} identifies a codec by its {@code Class} object, and the class <em>is</em> the
  *       identity. A shaded duplicate is a different class — every tag check silently deopts to
@@ -156,7 +171,7 @@
  *     @Override
  *     public PayloadTransform configure(Config config, PayloadInitializationContext context) {
  *         return (member, ctx) -> {
- *             if (!(member instanceof Payload.Present)) {
+ *             if (member instanceof Payload.Null || member instanceof Payload.Empty) {
  *                 return CompletableFuture.completedFuture(Result.value(member)); // presence passthrough
  *             }
  *             ByteBuffer in = member.bytes();

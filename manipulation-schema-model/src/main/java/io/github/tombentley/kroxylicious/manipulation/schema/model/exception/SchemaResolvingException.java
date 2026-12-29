@@ -8,8 +8,8 @@ package io.github.tombentley.kroxylicious.manipulation.schema.model.exception;
 
 import java.util.Objects;
 
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * A registry-backed codec was asked to {@code read} an id whose schema is not resolved (yet). The codec
@@ -30,7 +30,7 @@ public class SchemaResolvingException extends TemporaryTransformException {
      * @throws NullPointerException if {@code schemaId} is null
      */
     public SchemaResolvingException(SchemaId schemaId) {
-        super(Objects.requireNonNull(schemaId, "schemaId").describe() + " is not resolved");
+        super(Objects.requireNonNull(schemaId, "schemaId").toString() + " is not resolved");
         this.schemaId = schemaId;
     }
 
@@ -52,7 +52,7 @@ public class SchemaResolvingException extends TemporaryTransformException {
      * @throws NullPointerException if {@code schemaId} or {@code cause} is null
      */
     public SchemaResolvingException(SchemaId schemaId, Throwable cause) {
-        super(Objects.requireNonNull(schemaId, "schemaId").describe() + " is not resolved",
+        super(Objects.requireNonNull(schemaId, "schemaId").toString() + " is not resolved",
                 Objects.requireNonNull(cause, "cause"));
         this.schemaId = schemaId;
     }

@@ -11,10 +11,10 @@ import java.util.Set;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * Test fixture compiler whose artifact is a parser that misbehaves in a fixed way: it throws (a
@@ -54,8 +54,8 @@ final class MisbehavingParserCompiler implements SchemaCompiler {
     @Override
     public Object compile(SchemaId key, String schemaText) {
         return (PayloadParser<Object>) (buffer, options) -> switch (misbehaviour) {
-            case RUNTIME_EXCEPTION -> throw new IllegalStateException("boom-" + key.describe());
-            case STACK_OVERFLOW -> throw new StackOverflowError("boom-" + key.describe());
+            case RUNTIME_EXCEPTION -> throw new IllegalStateException("boom-" + key.toString());
+            case STACK_OVERFLOW -> throw new StackOverflowError("boom-" + key.toString());
             case RETURNS_CLEAR -> Result.clear();
         };
     }

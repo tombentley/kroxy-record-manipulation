@@ -11,15 +11,14 @@
  *
  * <p>The pieces:</p>
  * <ul>
- *   <li>{@link io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId} — the registry-id
- *       namespace. Registries in one family mint the same id values, so ids are typed: records implementing
- *       the interface with value equality that holds across JVMs. This package ships the two 4-byte families
- *       this project frames today — {@link io.github.tombentley.kroxylicious.manipulation.schema.model.ContentId}
+ *   <li>{@link io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId} — the typed schema-id
+ *       namespace, an SPI type ({@code spi.payload}); ids are records with value equality that holds across
+ *       JVMs, minted at the resolution seam and never per record. This project ships the two 4-byte registry
+ *       families — {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId}
  *       (Confluent, and Apicurio ccompat in its default {@code contentId} mode) and
- *       {@link io.github.tombentley.kroxylicious.manipulation.schema.model.GlobalId32} (Apicurio ccompat in
- *       {@code globalId} mode). Other families arrive with the module or ADR that commits them
- *       ({@code GlobalId64} is only if Apicurio's legacy 8-byte envelope is ever committed; a Glue id is
- *       a separate framing module if ever committed);</li>
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32} (Apicurio ccompat in
+ *       {@code globalId} mode) — plus {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId}
+ *       (content-hash identity for a configured schema document);</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType} — the tree ecosystem an
  *       artifact speaks (Jackson 2/3 trees differ; Avro and Protobuf have no usable common top type). Open —
  *       third parties implement theirs — with stable lower-case tokens unique across loaded compilers;</li>

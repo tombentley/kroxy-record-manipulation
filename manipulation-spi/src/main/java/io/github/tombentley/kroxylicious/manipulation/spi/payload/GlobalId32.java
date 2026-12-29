@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.schema.model;
+package io.github.tombentley.kroxylicious.manipulation.spi.payload;
 
 /**
  * An Apicurio global id in {@code globalId} mode — the id Apicurio returns for ccompat lookups when
@@ -18,7 +18,7 @@ package io.github.tombentley.kroxylicious.manipulation.schema.model;
 public record GlobalId32(int value) implements SchemaId {
 
     @Override
-    public String describe() {
+    public String toString() {
         return "GlobalId32(" + value + ")";
     }
 }

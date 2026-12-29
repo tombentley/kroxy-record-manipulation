@@ -12,6 +12,7 @@ import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.Reg
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryUnavailableException;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.SchemaNotFoundException;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.SchemaResolvingException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

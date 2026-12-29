@@ -9,6 +9,8 @@ package io.github.tombentley.kroxylicious.manipulation.schema.model;
 import java.util.Objects;
 import java.util.Set;
 
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+
 /**
  * A test fixture compiler: configurable raw type and tree type; its artifact is a marker string.
  */
@@ -39,7 +41,7 @@ class FixtureCompiler implements SchemaCompiler {
 
     @Override
     public Object compile(SchemaId key, String schemaText) {
-        return "compiled:" + key.describe() + ":" + rawSchemaType + ":" + treeType.name();
+        return "compiled:" + key.toString() + ":" + rawSchemaType + ":" + treeType.name();
     }
 
     @Override

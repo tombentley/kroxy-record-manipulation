@@ -27,9 +27,10 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * whose steps load the shaded copy.</p>
  *
  * <p>{@code schemaKey} identifies the schema a payload carries, or is null for schemaless codecs (JSON is the
- * usual example). Where a payload carries a registry content id, the id (a {@link Long}) is the natural key —
+ * usual example). Where a payload carries a registry content id, a typed {@link SchemaId} is the natural key —
  * registry-backed codecs create one codec instance per schema id and tag each instance with its id, so codecs
- * report {@code (CodecClass, id)} by construction. Otherwise an SDK-canonical fingerprint (a
+ * report {@code (CodecClass, id)} by construction; an untyped {@code Long} remains accepted and compared by
+ * {@link Objects#equals(Object, Object)}. Otherwise an SDK-canonical fingerprint (a
  * {@link String}) is appropriate — for Avro, a structural schema hash; for Protobuf, a hash of the
  * serialized descriptor. Whatever the key, it is compared with {@link Objects#equals(Object, Object)}, so it
  * must be an immutable type with value equality that holds across JVMs; identity-based keys (or mutable

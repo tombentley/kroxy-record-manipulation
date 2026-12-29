@@ -12,8 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * A test fixture compiler: configurable raw type, tree type and outcome; its artifact is a marker string.
@@ -67,8 +67,8 @@ class FixtureCompiler implements SchemaCompiler {
         compileCalls.incrementAndGet();
         return switch (outcome) {
             case OK -> "artifact:" + rawSchemaType + ":" + treeType.name();
-            case FAIL_RUNTIME -> throw new IllegalStateException("synthetic compiler failure for schema " + key.describe());
-            case FAIL_STACK_OVERFLOW -> throw new StackOverflowError("synthetic stack overflow for schema " + key.describe());
+            case FAIL_RUNTIME -> throw new IllegalStateException("synthetic compiler failure for schema " + key.toString());
+            case FAIL_STACK_OVERFLOW -> throw new StackOverflowError("synthetic stack overflow for schema " + key.toString());
             case RETURN_NULL -> null;
         };
     }

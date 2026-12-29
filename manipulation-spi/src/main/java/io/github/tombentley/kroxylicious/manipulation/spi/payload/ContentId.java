@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.schema.model;
+package io.github.tombentley.kroxylicious.manipulation.spi.payload;
 
 /**
  * A Confluent-family content id — the {@code Content-Id} the Confluent Schema Registry mints for
@@ -17,7 +17,7 @@ package io.github.tombentley.kroxylicious.manipulation.schema.model;
 public record ContentId(int value) implements SchemaId {
 
     @Override
-    public String describe() {
+    public String toString() {
         return "ContentId(" + value + ")";
     }
 }

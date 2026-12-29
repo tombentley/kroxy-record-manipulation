@@ -26,7 +26,8 @@ class Copying {
 }
 
 /**
- * Tests for the framing surface: {@link Payload#schemaKey()}, {@link Payload#framing()},
+ * Tests for the framing surface: {@link Payload#schemaId()} (and its deprecated predecessor
+ * {@link Payload#schemaKey()}), {@link Payload#framing()},
  * {@link Payload#framedBytes()}, {@link Payload#unframedBytes()} and
  * {@link PayloadContext#writeFramed(PayloadCodec, Object, ByteBuffer)}.
  */
@@ -185,5 +186,21 @@ class PayloadFramingTest {
         // and the boundary serve comes from the retained original, not an encode
         assertThat(Copying.copy(payload.bytes())).containsExactly(member(42L, "olleh"));
         assertThat(shell.writes).isZero();
+    }
+
+    @Test
+    void theTypedIdentitySurfaceIsWellFormedOnTransitionalPayloads() {
+        FramedTestCodec shell = new FramedTestCodec(42L);
+        // a Long-tagged tree predates typed identities — reported as no identity, never guessed at
+        Payload framed = context.writeFramed(shell, "hello", ByteBuffer.wrap(member(42L, "olleh")));
+        assertThat(framed.schemaId()).isNull();
+        assertThat(framed.rawSchemaType()).isNull();
+        assertThat(framed.resolvedSchema()).isNull();
+        // the deprecated accessor still reports the raw tag key verbatim
+        assertThat(framed.schemaKey()).isEqualTo(42L);
+        // absent and zero cases carry nothing on the new surface either
+        assertThat(Payload.Null.INSTANCE.schemaId()).isNull();
+        assertThat(Payload.Empty.INSTANCE.schemaId()).isNull();
+        assertThat(Payload.ofBytes(ByteBuffer.wrap(new byte[]{ 1 })).schemaId()).isNull();
     }
 }

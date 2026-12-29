@@ -31,7 +31,6 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import io.github.tombentley.kroxylicious.manipulation.schema.model.ContentId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
@@ -39,6 +38,7 @@ import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryUnavailableException;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.SchemaNotFoundException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -289,7 +289,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
         }
         String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
         return new RegistryContentException(
-                "schema " + id.describe() + " could not be fetched or compiled: " + detail, e);
+                "schema " + id.toString() + " could not be fetched or compiled: " + detail, e);
     }
 
     private void failAndEvict(int schemaId, CompletableFuture<SchemaEntry> future, RuntimeException error) {
@@ -376,12 +376,12 @@ public final class SchemaRegistryClient implements AutoCloseable {
         }
         catch (IOException | UncheckedIOException e) {
             throw new RegistryContentException("schema registry returned a body that is not JSON for schema "
-                    + id.describe() + ": " + e.getMessage(), e);
+                    + id.toString() + ": " + e.getMessage(), e);
         }
         JsonNode schemaNode = root == null ? null : root.get("schema");
         if (schemaNode == null || !schemaNode.isTextual()) {
             throw new RegistryContentException(
-                    "schema registry returned no 'schema' string for schema " + id.describe());
+                    "schema registry returned no 'schema' string for schema " + id.toString());
         }
         JsonNode typeNode = root.get("schemaType");
         // registries predating schemaType omit it; such schemas can only be Avro. The raw type is carried
@@ -410,7 +410,7 @@ public final class SchemaRegistryClient implements AutoCloseable {
                 // as failed, never recompile for this id again; other flavors are served normally
                 String detail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
                 failures.put(compiler.treeType(), new RegistryContentException(
-                        "schema " + id.describe() + " (type " + rawType + ") is not compilable for flavor "
+                        "schema " + id.toString() + " (type " + rawType + ") is not compilable for flavor "
                                 + compiler.treeType().name() + ": " + detail,
                         e));
             }

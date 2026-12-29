@@ -74,8 +74,8 @@ in a release.
   permitted by `StepOutcome`. `TransformException` is sealed over exactly
   the two cases `PermanentTransformException` and `TemporaryTransformException`: the root's
   permitted set is fixed for the SPI major, subclassing a case is additive (MINOR), and
-  adding a third case is MAJOR-only. `Payload` is sealed over exactly `Null`, `Empty` and
-  `Present`, and `Result<T>` over exactly `Value`, `Problems` and `Clear`: no permitted case is
+  adding a third case is MAJOR-only. `Payload` is sealed over exactly `Null`, `Empty`,
+  `Bytes`, `SchemaTagged`, `Tree` and `Present`, and `Result<T>` over exactly `Value`, `Problems` and `Clear`: no permitted case is
   added within an SPI major, so exhaustive `switch` expressions over them remain valid.
   The permitted cases are final (`Value`/`Problems` are records); their components do not
   change shape within a major.

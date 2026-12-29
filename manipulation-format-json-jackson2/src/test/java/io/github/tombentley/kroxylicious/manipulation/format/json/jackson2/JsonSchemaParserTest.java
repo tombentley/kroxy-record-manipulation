@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.schema.model.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;

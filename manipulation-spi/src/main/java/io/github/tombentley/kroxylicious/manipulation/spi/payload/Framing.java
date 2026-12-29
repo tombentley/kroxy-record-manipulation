@@ -69,12 +69,12 @@ public interface Framing {
     /**
      * Encodes the given carried identity for re-emission in this family's framing. For an in-band family the
      * result is the framing prefix ({@code prefixLength() == result.length}); for an out-of-band family the
-     * bytes of the header value. The object passed is the payload's {@link Payload#schemaKey()} — a
-     * {@code Long} for registry-content-id families, the family's own token for anything else
-     * (e.g. a GUID string); families reject what they do not understand with a
+     * bytes of the header value. The object passed is the payload's {@link Payload#schemaId()} — a
+     * {@link SchemaId} such as {@code ContentId} for registry-content-id families, or the family's own
+     * implementation for anything else (e.g. a GUID-typed id); families reject what they do not understand with a
      * {@code PermanentTransformException} naming the encoding, never with an opaque cast failure.
-     * @param schemaKey the carried identity (never null)
+     * @param schemaId the carried identity (never null)
      * @return the framing bytes for the identity (never null)
      */
-    byte[] encode(Object schemaKey);
+    byte[] encode(Object schemaId);
 }

@@ -6,12 +6,15 @@ container. A library, not a plugin — no user configures anything here.
 ## What this module does
 
 `manipulation-schema-model` defines the vocabulary shared by the schema-registry client, the framing
-families and the format modules, *below* any framing family and *above* any format: `SchemaId` (the
-id namespace), `TreeType` (the tree ecosystem an artifact speaks), `SchemaCompiler` (the open extension
-point that compiles a registry-served schema document into an artifact), `SchemaEntry` (the immutable,
-per-flavor container the result travels in) and `SchemaCompilers` (the pure resolver that validates a
-loaded set of compilers as a configuration). It is the one place the failure types for the whole registry
-family live (`schema.model.exception`), layered on the SPI's permanent/temporary model.
+families and the format modules, *below* any framing family and *above* any format: `TreeType` (the tree
+ecosystem an artifact speaks), `SchemaCompiler` (the open extension point that compiles a registry-served
+schema document into an artifact), `SchemaEntry` (the immutable, per-flavor container the result travels in)
+and `SchemaCompilers` (the pure resolver that validates a loaded set of compilers as a configuration). It is
+the one place the failure types for the whole registry family live (`schema.model.exception`), layered on the
+SPI's permanent/temporary model. The typed schema ids (`SchemaId`, `ContentId`, `GlobalId32`,
+`FileSchemaId`) live in the SPI payload package (`spi.payload`): the payload's
+`schemaId()` is part of the covered API, and a signature that returns an id is meaningless without the id
+being reachable there.
 
 Deliberately **not** in it: framing, HTTP, caching and coalescing (the framing modules and the registry
 client), codecs, rule bodies, and any I/O at all — the only inputs are what the caller hands in. The
@@ -76,8 +79,9 @@ says" is claimed.
 - **Typed ids namespace the kind, not the instance.** `ContentId` (Confluent, Apicurio ccompat default) and
   `GlobalId32` (Apicurio ccompat `globalId` mode) ship; both are 4-byte wire values. `GlobalId64` (only if
   Apicurio's legacy envelope is ever committed) and a Glue id (a separate framing module) are deliberately
-  absent. Typed ids never travel per record — frames carry the wire primitive; ids are minted at the fetch
-  seam.
+  absent. Typed ids never travel per record — frames and headers carry the wire primitive; ids are minted at the
+  resolution seam. The id types live in `spi.payload` — covered by the SPI-compatibility policy; this module
+  consumes them.
 - **Exceptions carry typed ids.** `SchemaNotFoundException` and `SchemaResolvingException` carry `SchemaId`
   (not `int`). `manipulation-framing-confluent`'s legacy copies were retired when the framing family was
   re-pointed at this module (step 3 of the format-extraction plan).

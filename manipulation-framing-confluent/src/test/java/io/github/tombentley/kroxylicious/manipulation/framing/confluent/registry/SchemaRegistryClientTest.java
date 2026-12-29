@@ -86,7 +86,7 @@ class SchemaRegistryClientTest {
         try (SchemaRegistryClient client = client()) {
             var entry = fetch(client, 1);
             Assertions.assertThat(entry.rawSchemaType()).isEqualTo("AVRO");
-            Assertions.assertThat(entry.schemaId().describe()).isEqualTo("ContentId(1)");
+            Assertions.assertThat(entry.schemaId().toString()).isEqualTo("ContentId(1)");
             Assertions.assertThat(entry.compiledAs(String.class, TreeType.AvroGeneric.INSTANCE))
                     .isEqualTo("artifact:AVRO:avro-generic");
             Assertions.assertThat(fetch(client, 1)).isSameAs(entry);

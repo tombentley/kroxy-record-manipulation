@@ -19,9 +19,9 @@ import io.kroxylicious.proxy.plugin.Plugin;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * The built-in compiler for registry-served {@code JSON} schemas: strict-parses the schema document, takes the
@@ -70,7 +70,7 @@ public final class JsonSchemaCompiler implements SchemaCompiler {
         }
         catch (RuntimeException e) {
             throw new RegistryContentException(
-                    "schema " + key.describe() + " is not a compilable JSON Schema document", e);
+                    "schema " + key.toString() + " is not a compilable JSON Schema document", e);
         }
     }
 
@@ -81,11 +81,11 @@ public final class JsonSchemaCompiler implements SchemaCompiler {
         }
         catch (JacksonException | RuntimeException | StackOverflowError e) {
             throw new RegistryContentException(
-                    "schema " + key.describe() + " is not a parseable JSON Schema document", e);
+                    "schema " + key.toString() + " is not a parseable JSON Schema document", e);
         }
         if (schemaNode == null || schemaNode.isMissingNode()) {
             throw new RegistryContentException(
-                    "schema " + key.describe() + " is not a parseable JSON Schema document (empty document)");
+                    "schema " + key.toString() + " is not a parseable JSON Schema document (empty document)");
         }
         return schemaNode;
     }

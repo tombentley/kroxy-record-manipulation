@@ -8,6 +8,8 @@ package io.github.tombentley.kroxylicious.manipulation.schema.model;
 
 import java.util.Set;
 
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+
 /**
  * Compiles a registry-served schema document into the artifact carried by {@link SchemaEntry} — the open
  * extension point of the schema model: a new registry schema type (a new compiler for AVRO, JSON, Protobuf,

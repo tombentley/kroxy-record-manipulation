@@ -12,8 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

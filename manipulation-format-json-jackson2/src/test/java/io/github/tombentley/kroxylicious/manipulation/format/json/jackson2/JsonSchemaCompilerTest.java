@@ -9,8 +9,8 @@ package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2;
 import org.junit.jupiter.api.Test;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.ContentId;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
 
 import static org.assertj.core.api.Assertions.assertThat;
