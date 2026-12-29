@@ -46,10 +46,14 @@ would freeze nothing.
 
 No other module in this repository is covered by this policy. The filter itself, the built-in
 plugins, the budget module, the format modules, `manipulation-framing-confluent`,
-`manipulation-schema-model`, `manipulation-schema-registry` and the integration-test machinery are
-internal to the project: they may change in any release, including in ways that break plugins
-built against them. (The built-in plugins are configured, not linked against; nothing outside
-this repository consumes their Java types.) Both covered modules are published under the
+`manipulation-frame`, `manipulation-schema-model`, `manipulation-schema-registry`,
+`manipulation-path-core`, `manipulation-json-path`,
+`manipulation-avro-path` and the integration-test machinery are internal to the project: they may change in any release, including in ways
+that break plugins built against them. (`manipulation-path-core` is the shared path-selection library the
+masking, encryption and validation features consume; `manipulation-json-path` is its JSON binding and
+`manipulation-avro-path` its Avro binding; they change nothing about the covered surface — no type, no
+signature and no configuration semantics of the covered modules moved.)
+(The built-in plugins are configured, not linked against; nothing outside this repository consumes their Java types.) Both covered modules are published under the
 project's single version, which is set in the parent pom and stays the same across all modules
 in a release.
 
@@ -243,8 +247,8 @@ The gate is a floor, not a ceiling. It cannot see:
   red build; review catches that.
 * *Non-covered modules.* Changes in `manipulation-filter`, `manipulation-plugins`, the format
   modules (`manipulation-format-json-jackson2`, `manipulation-format-avro-generic`),
-  `manipulation-framing-confluent`, `manipulation-schema-model`, `manipulation-schema-registry`
-  and the rest are unrestricted by the gate.
+  `manipulation-framing-confluent`, `manipulation-frame`, `manipulation-schema-model`,
+  `manipulation-schema-registry` and the rest are unrestricted by the gate.
 
 [#running-the-gate-locally]
 == Running the gate locally
@@ -309,7 +313,7 @@ Anything less explicit is treated as an accident, not a decision.
 [#pre-freeze-changes]
 == Pre-freeze changes, recorded once
 
-Both plans that shaped the covered packages executed before any release was cut, under a
+All plans that shaped the covered packages executed before any release was cut, under a
 POC regime: nothing below was a break of a promise in force. They are recorded here as
 one section because together they are the delta between the packages as originally
 conceived and the packages as they exist — not as a changelog, and not as a promise.
@@ -348,8 +352,44 @@ The *format extraction* change (payload-scope validation vocabulary):
   non-conformance, carrying the capped, defensive-copied problem list. A payload fault is
   not a registry fault: it never poisons a registry cache entry.
 
-Neither set is in force as a compatibility promise yet — the freezing release has not
-been designated (<<freezing-release>>). Both are upstream of the freeze and inside the
+The *domain validation* change (business-rule violation vocabulary):
+
+* New type in `spi.error`: `ValidationException` — the permanent failure for a payload that
+  conforms to its schema but violates a configured business-domain rule, carrying the capped,
+  defensive-copied problem list (`ValidationProblem` reused unchanged; no new problem type).
+  Sibling of `SchemaConformanceException`, distinguished by type so logs and `recordErrors` can
+  tell a producer fault from a deployer-authored constraint; `SchemaConformanceException`'s
+  javadoc cross-references it. Additive only: no existing type changed shape; the sealed
+  `TransformException` root is untouched (subclassing a case is additive).
+
+The *framing pipeline* change (deframing at the head; the payload carries the schema identity):
+
+* New types in `spi.payload`: `Framing` (the out-of-band framing descriptor — family token, prefix length,
+  header name, identity width, encoding token, and `encode(Object)` for re-emission at the boundary) and
+  `FramedCodec` (marks a codec that re-emits framing; `framing()` returns the descriptor, fixed for the
+  codec's lifetime). Both are additive interfaces; nothing implements them that did not ask to.
+* `Payload` gains four additive default methods: `framedBytes()` (the member as it appears on the wire —
+  defaults to `bytes()`), `unframedBytes()` (the member without framing — the bytes a format parser should
+  see; defaults to `bytes()`, `Present` slices the framing prefix off the carried member or of any re-encode),
+  `schemaKey()` (the schema identity the framing attested — a registry content id (a `Long`) for
+  registry-backed families, or the family's own token; `null` for absent, zero-byte, bytes-backed and
+  unframed payloads) and `framing()` (the `Framing` descriptor when the member's framing is out-of-band —
+  header-carried identity — `null` otherwise, in-band framing included). Nothing was removed or re-interpreted.
+* `Present`'s tree backing may retain the member's original buffer: a payload created through
+  `PayloadContext.writeFramed` serves its `bytes()` from the retained buffer verbatim — framing included —
+  never re-encodes while unedited, and slices the framing prefix for `unframedBytes()` both before and after
+  any edit. Content semantics are unchanged; equality of buffers handed out is as before (fresh views, never
+  retained past the record's processing).
+* `PayloadContext` gains one additive default method, `writeFramed(PayloadCodec, Object, ByteBuffer)`. The
+  default delegates to `write` and drops the original buffer (correct behaviour, lost retention); implementations
+  that manage payloads for a pipeline (the record-scope bridge, `simple()`) retain it.
+* The javadoc contract for `Payload#bytes()` now states the deframed-member case (original bytes served
+  verbatim) alongside the memoized-encode case; a tree returned by `read` may still be the very tree the
+  payload carries, and a modified tree must still be handed back through `context.write` — to consumers of the
+  contract this is a clarification, not a change.
+
+None of the sets is in force as a compatibility promise yet — the freezing release has not
+been designated (<<freezing-release>>). All are upstream of the freeze and inside the
 silence of it: when the freezing release is designated, the covered surface is simply
 what these modules then export, and <<versioning-rules>> applies from there.
 

@@ -81,11 +81,14 @@ class SchemaRegistryValidateBatchTest {
     private RecordTransform configureGatedValidatingValueStep() {
         RecordInitializationContext context = gatedContext();
         Chain.Step gate = new Chain.Step("FailOnNull", null);
+        Chain.Step deframer = new Chain.Step("Deframe",
+                new io.github.tombentley.kroxylicious.manipulation.frame.Deframe.Config(
+                        "registry", "confluent", null, null, null, null));
         Chain.Step validator = new Chain.Step("SchemaRegistryValidate",
                 new SchemaRegistryValidate.Config("registry", null, null, null));
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
-                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, validator))));
+                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, deframer, validator))));
         return new ApplyTo().configure(config, context);
     }
 
@@ -94,8 +97,13 @@ class SchemaRegistryValidateBatchTest {
             @Override
             @SuppressWarnings("unchecked")
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
-                if (pluginClass == PayloadTransformService.class && "SchemaRegistryValidate".equals(implementationName)) {
-                    return (P) new SchemaRegistryValidate();
+                if (pluginClass == PayloadTransformService.class) {
+                    return switch (implementationName) {
+                        case "Chain" -> (P) new Chain();
+                        case "Deframe" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.Deframe();
+                        case "SchemaRegistryValidate" -> (P) new SchemaRegistryValidate();
+                        default -> throw new IllegalStateException("not used in these tests");
+                    };
                 }
                 throw new IllegalStateException("not used in these tests");
             }
@@ -111,8 +119,11 @@ class SchemaRegistryValidateBatchTest {
         };
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
-                new ApplyToConfig.Via("SchemaRegistryValidate",
-                        new SchemaRegistryValidate.Config("registry", null, null, null)));
+                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(
+                        new Chain.Step("Deframe", new io.github.tombentley.kroxylicious.manipulation.frame.Deframe.Config(
+                                "registry", "confluent", null, null, null, null)),
+                        new Chain.Step("SchemaRegistryValidate",
+                                new SchemaRegistryValidate.Config("registry", null, null, null))))));
         return new ApplyTo().configure(config, context);
     }
 
@@ -125,6 +136,7 @@ class SchemaRegistryValidateBatchTest {
                     return switch (implementationName) {
                         case "Chain" -> (P) new Chain();
                         case "FailOnNull" -> (P) new FailOnNull();
+                        case "Deframe" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.Deframe();
                         case "SchemaRegistryValidate" -> (P) new SchemaRegistryValidate();
                         default -> throw new PluginConfigurationException("no plugin named '" + implementationName + "'");
                     };

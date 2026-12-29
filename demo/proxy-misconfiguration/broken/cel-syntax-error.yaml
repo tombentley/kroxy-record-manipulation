@@ -1,0 +1,47 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config: the CEL predicate is missing its closing paren. Checks are
+# compiled when the plugin initialises, so this fails at STARTUP — not mid-traffic.
+# Expected: the proxy fails at STARTUP with a compilation error naming the validation entry.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: JsonDomainValidate
+                    config:
+                      validations:
+                        - path: $.address.postcode
+                          code: gb-postcode
+                          minMatches: 1
+                          checks:
+                            - kind: string
+                              check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$'"   # <-- unterminated
+                              message: postcode is not a GB format

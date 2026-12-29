@@ -7,9 +7,14 @@
 # Kroxylicious demo proxy: INTO_CLUSTER validation via ApplyTo nesting SchemaRegistryValidate.
 # Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
 #
-# No gate is configured, so an absent (tombstone) value passes through by default — the documented default.
-# To fail tombstones instead (the fail-closed form), nest the steps in a Chain with FailOnNull prepended —
-# see README.md.
+# __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
+# Confluent-compatibility API by default — http://localhost:8080/apis/ccompat/v7 — or the
+# Confluent Schema Registry at http://localhost:8081 with --registry confluent).
+# Do not run this file directly; use up.sh.
+#
+# No presence gate is configured, so an absent (tombstone) value passes through by default — the
+# documented default. To fail tombstones instead (the fail-closed form), swap in
+# proxy-config.fail-closed-tombstones.yaml (see README.md).
 ---
 clusterDefinitions:
   - name: demo-cluster
@@ -33,7 +38,7 @@ filterDefinitions:
         - name: registry
           type: SchemaRegistryClientFactory
           config:
-            url: http://localhost:8081
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
       manipulations:
         - when: { direction: INTO_CLUSTER }
           then:
@@ -43,6 +48,13 @@ filterDefinitions:
                 config:
                   recordMember: recordValue   # one ApplyTo per member — add a second with recordKey to validate keys too
                   via:
-                    plugin: SchemaRegistryValidate
+                    plugin: Chain
                     config:
-                      service: registry        # required; the named service above
+                      steps:
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                          config:
+                            service: registry        # required; the named service above

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "orderId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0
+    },
+    "address": {
+      "type": "object",
+      "properties": {
+        "postcode": {
+          "type": "string"
+        }
+      },
+      "required": ["postcode"],
+      "additionalProperties": false
+    },
+    "phones": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": ["orderId", "amount"],
+  "additionalProperties": false
+}

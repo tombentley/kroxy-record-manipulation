@@ -44,6 +44,15 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * be retained past the point where the record's processing completes, or handed to another thread. For
  * payloads created from wire bytes, buffers from {@link #bytes()} share memory with the source record
  * block.</p>
+ *
+ * <p>A payload produced by a <em>deframing step</em> also carries the framing's metadata: the schema identity
+ * the framing attested ({@link #schemaKey()}), and — when the identity travels out-of-band, in a record
+ * header — a {@link Framing} descriptor ({@link #framing()}). The framing itself is stripped before any step
+ * behind the head sees the member: the member's bytes are the raw payload (plus, for in-band framing, the
+ * framing prefix, which the framing-aware carried codec re-emits unchanged at the boundary). Steps that want
+ * the unframed bytes specifically (the schema-conformance artifact parse) use {@link #unframedBytes()}; steps
+ * that want the member as it appears on the wire use {@link #framedBytes()} or {@link #bytes()} — for an
+ * unedited deframed member the original buffer comes straight back.</p>
  */
 public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Present {
 
@@ -130,18 +139,27 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Pre
         /** Read-only, position 0, limit == size; shares content, never copied. */
         private record BytesBacking(ByteBuffer content) implements Backing {}
 
-        /** Tree-carried: encoded memoized on first {@link #bytes()} call. */
+        /** Tree-carried: encoded memoized on first {@link #bytes()} call; an optional original member buffer is served instead. */
         private static final class TreeBacking implements Backing {
             private final PayloadCodec<Object> writer;
             private final CodecTag tag;
             private final Object tree;
+            /** Full member bytes as deframed (framing included), or null; served verbatim by {@link #bytes()} and sliced by {@link #unframedBytes()}. Never mutated. */
             @Nullable
-            private ByteBuffer encoded; // null until first bytes() call; position 0, limit == size, read-only
+            private final ByteBuffer original;
+            @Nullable
+            private ByteBuffer encoded; // null until first bytes() call when there is no original; position 0, limit == size, read-only
 
             private TreeBacking(PayloadCodec<Object> writer, CodecTag tag, Object tree) {
+                this(writer, tag, tree, null);
+            }
+
+            private TreeBacking(PayloadCodec<Object> writer, CodecTag tag, Object tree,
+                                @Nullable ByteBuffer original) {
                 this.writer = writer;
                 this.tag = tag;
                 this.tree = tree;
+                this.original = original;
             }
         }
 
@@ -167,6 +185,23 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Pre
         }
 
         /**
+         * Creates a tree-carried payload that also carries the member's original bytes. Package-private: tree
+         * payloads with a retained original are created by
+         * {@link PayloadContext#writeFramed(PayloadCodec, Object, ByteBuffer)}, which is the surface a
+         * deframing step uses. The buffer's remaining content is the full member, framing included; the bytes
+         * are not copied and must not be modified afterwards.
+         */
+        @SuppressWarnings("unchecked")
+        static <T> Present tree(PayloadCodec<T> codec, T tree, ByteBuffer originalMember) {
+            Objects.requireNonNull(codec, "codec must not be null");
+            Objects.requireNonNull(tree, "tree must not be null");
+            Objects.requireNonNull(originalMember, "originalMember must not be null");
+            CodecTag tag = Objects.requireNonNull(codec.tag(), "codec tag must not be null");
+            PayloadCodec<Object> raw = (PayloadCodec<Object>) codec;
+            return new Present(new TreeBacking(raw, tag, tree, originalMember.slice().asReadOnlyBuffer()));
+        }
+
+        /**
          * Creates a bytes-backed payload. The buffer's remaining content — from its current position — is the
          * payload; the bytes are not copied and must not be modified afterwards. At least one byte is required;
          * a zero-remaining buffer is rejected (that case is {@link Empty}).
@@ -189,6 +224,10 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Pre
                 return bytesBacking.content().duplicate();
             }
             TreeBacking treeBacking = (TreeBacking) backing;
+            if (treeBacking.original != null) {
+                // the member as it arrived, framing included — no re-encode is ever paid for an unedited member
+                return treeBacking.original.duplicate();
+            }
             ByteBuffer memo = treeBacking.encoded;
             if (memo == null) {
                 ByteBuffer out = treeBacking.writer.write(treeBacking.tree);
@@ -219,6 +258,42 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Pre
         }
 
         @Override
+        public ByteBuffer unframedBytes() {
+            if (!(backing instanceof TreeBacking treeBacking)) {
+                // bytes-backed (or Empty): the payload was never framed — the unframed bytes are the bytes
+                return bytes();
+            }
+            int prefix = treeBacking.writer instanceof FramedCodec framed
+                    ? framed.framing().prefixLength()
+                    : 0;
+            if (prefix == 0) {
+                return bytes();
+            }
+            // Framed by an in-band framing: the member is prefix + payload; slice the prefix away. Works on the
+            // retained original buffer (pre-edit) and on the memoized shell re-encode (post-edit) alike.
+            ByteBuffer full = bytes();
+            ByteBuffer slice = full.duplicate();
+            slice.position(prefix);
+            return slice.slice().asReadOnlyBuffer();
+        }
+
+        @Override
+        public @Nullable Object schemaKey() {
+            if (backing instanceof TreeBacking treeBacking) {
+                return treeBacking.tag.schemaKey();
+            }
+            return null;
+        }
+
+        @Override
+        public @Nullable Framing framing() {
+            if (backing instanceof TreeBacking treeBacking && treeBacking.writer instanceof FramedCodec framed) {
+                return framed.framing();
+            }
+            return null;
+        }
+
+        @Override
         public String toString() {
             // Debugging aid; prints no content, only sizes/codec indicator.
             if (backing instanceof BytesBacking bytesBacking) {
@@ -229,13 +304,16 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Pre
     }
 
     /**
-     * The payload's bytes, encoding first if this payload carries a tree. The encode happens at most once, on
-     * first call; later calls reuse it. Decoding stages therefore never trigger an encode they didn't need,
+     * The payload's bytes. For a payload carrying a tree that a deframing step produced (via
+     * {@link PayloadContext#writeFramed(PayloadCodec, Object, ByteBuffer)}), these are the member bytes as the
+     * member arrived — framing included — served without re-encoding. Otherwise: the encode happens at most
+     * once, on first call; later calls reuse it (payloads created from wire bytes share memory with the source;
+     * such buffers are returned directly). Decoding stages therefore never trigger an encode they didn't need,
      * and a pipeline that never calls this method never pays for one.
      *
      * <p>The returned buffer is a fresh read-only view with position 0 and limit equal to the payload's size,
-     * sharing content with the source (the record block, or the memoized encode). Indices may be moved freely;
-     * content may not be modified. Do not retain past the record's processing.</p>
+     * sharing content with the source (the record block, the retained original buffer, or the memoized encode).
+     * Indices may be moved freely; content may not be modified. Do not retain past the record's processing.</p>
      *
      * @return the payload bytes; never {@code null}; empty for {@link Empty}
      * @throws IllegalStateException if this payload is a {@link Null}, or if it carries a tree and its codec
@@ -267,6 +345,62 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Pre
      * @throws RuntimeException if the payload cannot be parsed by this codec; the exception type is unspecified
      */
     <T> T as(PayloadCodec<T> codec);
+
+    /**
+     * The member bytes as they appear on the wire — the framing included. For a payload an absent or zero-byte
+     * member this behaves exactly as {@link #bytes()}: for every payload kind in this SPI, this default is
+     * {@link #bytes()}. It is named separately so framing-aware code can say which it means; it is not a
+     * different buffer kind and never will be.
+     *
+     * @return the member bytes, framing included; never {@code null}; empty for {@link Empty}
+     * @throws IllegalStateException if this payload is a {@link Null}
+     */
+    default ByteBuffer framedBytes() {
+        return bytes();
+    }
+
+    /**
+     * The member's bytes without any framing — the bytes a format parser for the underlying encoding should
+     * see. For an unframed payload (or a zero-byte member) this is {@link #bytes()}; for a payload a deframing
+     * step produced from an in-band framing, the bytes after the framing prefix; for an out-of-band (header)
+     * framing, the member bytes themselves (out-of-band framing adds nothing to the member).
+     *
+     * <p>Works for payloads whose trees were edited after deframing, not only for ones carrying the original
+     * member verbatim: any re-encode reproduces the framing prefix, which is then sliced away.</p>
+     *
+     * @return the unframed payload bytes; never {@code null}; empty for {@link Empty}
+     * @throws IllegalStateException if this payload is a {@link Null}
+     */
+    default ByteBuffer unframedBytes() {
+        return bytes();
+    }
+
+    /**
+     * The schema identity the framing attested, or {@code null} when there is none: {@link Null} and {@link Empty}
+     * members, bytes-backed payloads, payloads created from unframed data, and payloads produced by codecs that
+     * carry no schema identity. A deframed payload reports what its framing carried — a registry content id
+     * (a {@code Long}) for registry-backed families, the family's own identity token for anything else.
+     * Comparison is by {@code Objects.equals}; identity is whatever the framing family's codec documents.
+     *
+     * @return the schema identity, or null when the member carries none
+     */
+    default @Nullable Object schemaKey() {
+        return null;
+    }
+
+    /**
+     * The framing descriptor for an out-of-band (header-carried, identity outside the member bytes) framing
+     * this payload was produced from, or {@code null} otherwise — in-band framing included: an in-band framing
+     * re-emits through the payload's bytes and carries no header work for the boundary to do. The descriptor is
+     * derived from the framing-aware codec that produced (or re-created) this payload's tree, so it survives
+     * edits made after deframing. Plugins should not act on it; it exists for the record-scope bridge's
+     * write-back.
+     *
+     * @return the framing descriptor, or null when the member's framing is in-band, absent, or not out-of-band
+     */
+    default @Nullable Framing framing() {
+        return null;
+    }
 
     /**
      * Creates a payload from the given bytes, normalising by remaining content: zero remaining ⇒ {@link Empty},

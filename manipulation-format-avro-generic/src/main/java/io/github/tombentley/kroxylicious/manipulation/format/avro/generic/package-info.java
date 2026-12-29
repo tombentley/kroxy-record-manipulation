@@ -15,7 +15,10 @@
  * the open extension point for the flavor, not a code path inside a client. Its artifact is
  * {@link io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaParser
  * AvroSchemaParser}: a {@code PayloadParser<Object>} owning the strict pre-flight walk (bounded item budget,
- * bounded nesting depth) and the materialising read — one object serving the pipeline's head step. The raw
+ * bounded nesting depth) and the materialising read — one object serving the pipeline's head step; for a caller
+ * holding the materialised datum, {@code AvroSchemaParser#validate(Object, ParseOptions)} checks the tree
+ * structurally (union resolution as the writer does it, record fields by position, enum symbols within the
+ * schema's, fixed sizes exact) without re-decoding — one decode per member across the pipeline. The raw
  * type ({@code AVRO}) and the tree token ({@code avro-generic}) are stable; the artifact exposes the compiled
  * schema for the codec plan.</p>
  *

@@ -1,0 +1,21 @@
+#!/bin/bash
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Convenience wrapper around the demo record tool. Builds on artifacts compiled by up.sh
+# (demo/rig/work/), so run the rig once first — or just any scenario's up command.
+#
+#   demo/rig/record send --bootstrap localhost:9199 --topic orders \
+#       [--key STRING | --key-file FILE] [--schema-id N] \
+#       (--value-file FILE | - for stdin | --value-string STRING | --tombstone | --empty)
+#   demo/rig/record encode-avro --schema FILE.avsc --value-json FILE.json > out.bin
+set -euo pipefail
+RIG_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+WORK="$RIG_DIR/work"
+
+[ -f "$WORK/cp.txt" ] || { echo "demo/rig/work/cp.txt not found — run demo/rig/up.sh first" >&2; exit 2; }
+[ -d "$WORK/classes" ] || { echo "demo/rig/work/classes not found — run demo/rig/up.sh first" >&2; exit 2; }
+exec java -cp "$WORK/classes:$(cat "$WORK/cp.txt")" SendRecord "$@"

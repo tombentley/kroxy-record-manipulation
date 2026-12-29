@@ -34,6 +34,11 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-spi</artifactId>
         </dependency>
+        <!-- The framing family module: the wire primitives the framed shells compose (dependency direction is format → framing, never the reverse) -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-framing-confluent</artifactId>
+        </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>
             <groupId>io.kroxylicious</groupId>

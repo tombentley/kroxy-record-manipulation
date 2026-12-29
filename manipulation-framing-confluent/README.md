@@ -5,19 +5,22 @@ A library, not a plugin — no user configures anything in this module.
 
 ## What this module does
 
-`manipulation-framing-confluent` carries everything that speaks Confluent-framed payloads
-(magic byte `0x00` + big-endian int32 schema id + payload): the framing itself (`ConfluentFraming`)
-and the registry client (fetch, compile, cache, coalesce). It performs no discovery — the compilers
-are supplied to the client as a resolved `SchemaCompilers` by the caller (the named-service factory).
+`manipulation-framing-confluent` carries everything that speaks Confluent-framed payloads: the wire
+framing itself (`ConfluentFraming` for the magic-byte envelope — one `0x00` byte, a big-endian int32
+schema id, then the payload; `HeaderFraming` for the header-carried id — a signed big-endian integer in a
+record header, 4- or 8-byte width, member's bytes exactly the payload) and the registry client
+(fetch, compile, cache, coalesce). It performs no discovery — the compilers are supplied to the client as
+a resolved `SchemaCompilers` by the caller (the named-service factory).
 
 Deliberately **not** in it: the registry *model* — typed schema ids, tree types, the compiler SPI, the
 per-flavor container, the shared failure types — lives in `manipulation-schema-model`; the built-in
 compilers (Avro, JSON Schema) live in the format modules (`manipulation-format-avro-generic`,
 `manipulation-format-json-jackson2`); the validation helpers live with their formats; the validation plugin lives
 in `manipulation-schema-registry`. No codecs (they belong to format modules, `format → framing` never the
-reverse), no header-carried schema id (lands when a consumer exists), no Confluent-specific registry API
-(Apicurio ccompat is the same `/schemas/ids/{id}` surface — configuration only), and no AWS Glue (a
-different family — would be `manipulation-framing-glue` if ever committed).
+reverse), no Confluent-specific registry API (Apicurio ccompat is the same `/schemas/ids/{id}` surface —
+configuration only), and no AWS Glue (a different family — would be `manipulation-framing-glue` if ever
+committed). Confluent Platform 8.1.1+'s 16-byte schema GUID headers are a different framing family with a
+different registry API; they are deliberately not served here.
 
 ## Public API
 
@@ -41,7 +44,9 @@ Javadoc is the contract — the two packages document it: `framing` (the envelop
 | UC-3 | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-schema-registry`). | `SchemaRegistryValidateIT` |
 
 Collaborates on: FR-SR-01/02 (the validation plugin consumes everything here), FR-SR-06 (dialect rules live with
-`JsonSchemaCompiler`, `manipulation-format-json-jackson2`), NFR-DEP-01.
+`JsonSchemaCompiler`, `manipulation-format-json-jackson2`), NFR-DEP-01. The header-framing wire primitives
+(`HeaderFraming`) and `ConfluentFraming.encodeId` are exercised by `HeaderFramingTest`; they land with the
+framing-pipeline work (ADR 0027).
 
 ## Threat model
 
@@ -61,6 +66,7 @@ parsed — and the payload bytes flowing through.
 | Cache growth (registry flooding with distinct ids) | LRU bound (`maxCacheEntries`, default 1024) covers positive, in-flight, negative and poison entries alike |
 | Registry impersonation (DNS/host spoofing of `url`) | http/https scheme + explicit host required; userinfo, query and fragment rejected at bind time; base path preserved (e.g. Apicurio ccompat) — the client trusts the JVM's TLS stack, nothing else |
 | Framed-but-huge payload carried into Avro decode | Payload must decode to exhaustion (see `AvroSchemaParser`, `manipulation-format-avro-generic`); the pre-flight walk allocates nothing proportional to declared giant structures — the validation-side `avroMaxDecodedItems` bounds declared element counts |
+| Header-framed member carries a garbage-length or absent id header | `HeaderFraming.read` fails permanent naming the header, its width and what is expected — never the header's bytes; a missing, null-valued or duplicated-first occurrence is the same class of failure (first occurrence wins for reads; the boundary rewrite is uniform) |
 
 **Not a boundary:** no integrity of the schema content beyond "this parses as this type" — a *valid* but
 attacker-chosen schema is still a valid schema. **Not a boundary:** the registry URL is Proxy User-chosen; pointing
@@ -80,7 +86,9 @@ behaviour for its flavor).
   model ← framing ← plugin; format modules depend on the model, never on framing.
 - **Framing is wire-only.** `ConfluentFraming` never touches network, registry or cache; a short buffer or wrong
   magic is "not framed" — `null` from `read`, not an error. *Corrupt* framing is indistinguishable from content
-  and is judged downstream.
+  and is judged downstream. `HeaderFraming` is equally wire-only: it reads one header occurrence's bytes
+  (the caller selects it — first occurrence wins) and encodes an id back; missing, null-valued or wrong-length
+  occurrences are permanent failures naming the header, never its bytes.
 - **Compile once at fetch time, per flavor.** The entry carries per-flavor outcomes; a failed flavor is recorded
   as failed (permanent) while other flavors of the same id are served normally; the entry is cached once, by id
   (wire-primitive key). Poisoned flavors therefore never recompile — a `compile()` that threw anything —

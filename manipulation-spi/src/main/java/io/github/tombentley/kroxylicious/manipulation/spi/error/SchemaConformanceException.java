@@ -32,6 +32,12 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  * turns that data into a failure the filter can attribute and report. Emit it only from a step that maps a
  * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Result.Problems} outcome to a failure the
  * way the pipeline expects; do not throw it for anything but non-conformance.</p>
+ *
+ * <p>Its sibling is {@link ValidationException}: a payload that conforms to its schema but violates a
+ * configured business-domain rule fails there instead. Deserialization inability and schema mismatch are this
+ * type's causes; a business-rule violation is that type's cause — the two are distinct on purpose, so a
+ * consumer of logs and {@code recordErrors} can tell a producer fault from a deployer-authored constraint.
+ * Never reuse this type for domain-validation failures.</p>
  */
 public final class SchemaConformanceException extends PermanentTransformException {
 

@@ -25,8 +25,8 @@ categorisation, validity windows, the zero-marshalling rule).
 | Package | Contents |
 |---|---|
 | `...spi.record` | `RecordTransformService` → `RecordTransform`; `StepInput`, `StepOutcome` (sealed: `StepEdit`), `StepFailure` (the fold-manufactured failure report, not an outcome), `RecordInitializationContext` |
-| `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload`, `PayloadContext`, `PayloadCodec`, `CodecTag`, `PayloadInitializationContext`; `PayloadParser`, `ValidationProblem`, `ParseOptions` (the parse-and-check vocabulary) |
-| `...spi.error` | `TransformException` (sealed) and its `PermanentTransformException` / `TemporaryTransformException` cases — the categorisation channel; `SchemaConformanceException` — the permanent, payload-fault outcome of the parse-and-check channel |
+| `...spi.payload` | `PayloadTransformService` → `PayloadTransform`; `Payload` (`schemaKey()`, `framing()`, `framedBytes()`, `unframedBytes()`), `PayloadContext` (`writeFramed`), `PayloadCodec`, `CodecTag`, `PayloadInitializationContext`; `PayloadParser`, `ValidationProblem`, `ParseOptions` (the parse-and-check vocabulary); `Framing`, `FramedCodec` (the out-of-band framing descriptors a deframing step's codecs carry) |
+| `...spi.error` | `TransformException` (sealed) and its `PermanentTransformException` / `TemporaryTransformException` cases — the categorisation channel; `SchemaConformanceException` — the permanent, payload-fault outcome of the parse-and-check channel; `ValidationException` — its sibling for business-domain rule violations (payload conforms to its schema, violates a configured rule) |
 | `...spi.service` | `ServiceFactory` — the named-service contract; `ServiceInitializationContext` — what `create` receives (the runtime's plugin registry: `pluginInstance` / `pluginImplementationNames`) |
 
 See [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) for the policy and the `api-compat`
@@ -43,7 +43,7 @@ kit third-party codec developers run to prove their codec.
 | FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a presence-aware `Payload` (`Null` / `Empty` / `Present`), completing with a `Result` (`Value` / `Problems` / `Clear`), with `PayloadCodec` and `CodecTag`. Parse-and-check vocabulary: `PayloadParser` (never throws for non-conformance; ≤ `options.maxProblems()` problems sorted by (locator, code); never `Result.Clear`), `ValidationProblem` (nulls rejected; control chars escaped as `\uXXXX`; truncated to 64 / 256 / 512), `ParseOptions` (`maxProblems` clamped to 1..10, negatives rejected; `formatLimits` defensive-copied, unmodifiable, `0` disables), `SchemaConformanceException` (capped, defensive-copy problem list; joined message). | `spi.payload`; `PayloadTransformServiceTest`, `ValidationProblemTest`, `ParseOptionsTest`, `ResultTest`, `SchemaConformanceExceptionTest` |
 | FR-SPI-03 | `Payload` reuses a carried tree iff codec class `==`, `schemaKey` equal, tree type matches; else encode once and re-parse; writes encode lazily, at most once. | `Payload#as`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | FR-SPI-04 | `PayloadContext` exposes topic, partition (boxed), subject and accumulated headers in a managed pipeline; null/empty out-of-band (`PayloadContext.simple()`). | `PayloadContext`; `nestedStepSeesHeadersAsFoldedAsOfItsPositionInThePipeline` |
-| FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`; `SchemaConformanceException` is a permanent, payload-fault outcome of the parse-and-check channel (never a registry fault). | `spi.error` |
+| FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`; `SchemaConformanceException` is a permanent, payload-fault outcome of the parse-and-check channel (never a registry fault); `ValidationException` is its sibling for business-domain rule violations — same capped, defensive-copied `ValidationProblem` list, distinguished by type, never by message text. | `spi.error` |
 | FR-SPI-06 | Initialization contexts offer `pluginInstance` and `serviceClient`; the service creation context offers `pluginInstance` and `pluginImplementationNames` instead — a service is not a step, so no `serviceClient`. | `RecordInitializationContext`, `PayloadInitializationContext`, `ServiceInitializationContext` |
 | FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-sdk` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` |
 | NFR-COMPAT-01 | Additive-only evolution within a major from the freezing release; japicmp gate breaks the build otherwise, 0.x included.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
@@ -108,6 +108,13 @@ startup, never a record path.
   registry fault (`SchemaConformanceException` extends `PermanentTransformException`).
 - **`Payload` tree ownership.** `read` may return the carried tree (ownership passes to the caller, the payload
   is spent on `write`); reference-identical return = "no change". This is the zero-marshalling rule's teeth.
+- **Deframing is at the head; the identity rides the payload.** A deframed member is an unframed
+  payload whose `schemaKey()` carries the identity the framing attested, and — for out-of-band
+  (header-carried) framing — a `Framing` descriptor via `framing()`, derived from the framing-aware
+  codec that produced the tree (so it survives edits). `unframedBytes()` hands a format parser the
+  bytes it wants (the member minus its prefix; the member itself for header and unframed framing);
+  `framedBytes()` hands the wire form. An unedited deframed payload serves its original buffer verbatim.
+  Steps behind the head never look at the framing; the boundary re-emits it through the carried codec.
 - **Class-typed `CodecTag`.** `(Class<? extends PayloadCodec<?>>, @Nullable Object schemaKey)` — identity without
   a namespace convention; `schemaKey` is value-semantic and codec-chosen (registry id for framed codecs). A shaded
   duplicate codec is a *different* class — every tag check silently deopts to re-encode+parse (never corruption);

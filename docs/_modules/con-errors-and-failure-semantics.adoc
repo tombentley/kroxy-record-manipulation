@@ -89,3 +89,9 @@ in a `locator` is still content: don't widen it, and never put values in it.
 
 If you need to report a detail you cannot sanitise, report that it exists, not what
 it is.
+
+The domain-validation sub-checks hold this rule *mechanically*, not by author discipline: a
+sub-check's failure message is its configured static `message`, emitted verbatim — the CEL
+predicate is a boolean gate and cannot contribute a single character to it (message policy
+option A; a message-returning expression was rejected for exactly this reason — see
+<<domain-validation>>). Author check messages as expectations, never as observations.

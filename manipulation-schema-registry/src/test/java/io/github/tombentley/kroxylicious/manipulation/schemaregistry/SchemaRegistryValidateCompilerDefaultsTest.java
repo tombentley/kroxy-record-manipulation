@@ -6,9 +6,17 @@
 
 package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
 
+import java.net.URI;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutionException;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Logger;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,8 +55,8 @@ class SchemaRegistryValidateCompilerDefaultsTest {
     @BeforeEach
     void setUp() {
         registry = MockRegistry.start();
-        client = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), TestSupport.compilers());
+        client = new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30), TestSupport.compilers());
         registry.register(61, TestSupport.AVRO_NULL_ITEMS_SCHEMA, "AVRO");
     }
 
@@ -94,18 +102,14 @@ class SchemaRegistryValidateCompilerDefaultsTest {
             }
 
             @Override
-            public <P> java.util.Set<String> pluginImplementationNames(Class<P> pluginClass) {
+            public <P> Set<String> pluginImplementationNames(Class<P> pluginClass) {
                 return byName.keySet();
             }
         };
     }
 
-    private static Payload present(byte[] bytes) {
-        return Payload.ofBytes(java.nio.ByteBuffer.wrap(bytes));
-    }
-
-    private static byte[] bomb() {
-        return TestSupport.framed(61, TestSupport.avroNullItems(2_000_000L));
+    private static Payload bomb() {
+        return TestSupport.deframedAlienAvro(61, TestSupport.avroNullItems(2_000_000L));
     }
 
     private static SchemaRegistryValidate.Config configWith(List<SchemaRegistryClientFactory.CompilerDefault> stepDefaults) {
@@ -118,23 +122,23 @@ class SchemaRegistryValidateCompilerDefaultsTest {
     }
 
     private static SchemaRegistryClient clientWithWirings(MockRegistry registry, Map<String, ?> wirings) {
-        return new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), TestSupport.compilers(),
+        return new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30), TestSupport.compilers(),
                 wirings);
     }
 
     private static SchemaRegistryClient fixtureClient(MockRegistry registry, List<SchemaCompiler> compilers) {
-        return new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30),
+        return new SchemaRegistryClient(URI.create(registry.baseUrl()), null,
+                Duration.ofSeconds(2), 1024, Duration.ofSeconds(30),
                 SchemaCompilers.of(compilers));
     }
 
     private static SchemaConformanceException stepBombFailure(PayloadTransform transform) {
         final Result<Payload> result;
         try {
-            result = transform.apply(present(bomb()), PayloadContext.simple()).toCompletableFuture().get();
+            result = transform.apply(bomb(), PayloadContext.simple()).toCompletableFuture().get();
         }
-        catch (java.util.concurrent.ExecutionException e) {
+        catch (ExecutionException e) {
             if (e.getCause() instanceof SchemaConformanceException conformance) {
                 return conformance;
             }
@@ -149,7 +153,7 @@ class SchemaRegistryValidateCompilerDefaultsTest {
     }
 
     private Result<Payload> stepBombValue(PayloadTransform transform) throws Exception {
-        return transform.apply(present(bomb()), PayloadContext.simple()).toCompletableFuture().get();
+        return transform.apply(bomb(), PayloadContext.simple()).toCompletableFuture().get();
     }
 
     @Test
@@ -347,12 +351,12 @@ class SchemaRegistryValidateCompilerDefaultsTest {
                 "RecordingFixtureCompiler", fixture,
                 RecordingFixtureCompiler.class.getName(), fixture);
         Object sameBoundConfig = Map.of("preFlightWalk", false);
-        org.apache.logging.log4j.core.Logger root = (org.apache.logging.log4j.core.Logger) org.apache.logging.log4j.LogManager
+        Logger root = (Logger) LogManager
                 .getLogger(SchemaRegistryClientFactory.class);
-        org.apache.logging.log4j.Level previousLevel = root.getLevel();
-        root.setLevel(org.apache.logging.log4j.Level.OFF);
+        Level previousLevel = root.getLevel();
+        root.setLevel(Level.OFF);
         try (SchemaRegistryClient wired = new SchemaRegistryClientFactory().create(
-                new SchemaRegistryClientFactory.Config(java.net.URI.create(registry.baseUrl()).toString(), null, null,
+                new SchemaRegistryClientFactory.Config(URI.create(registry.baseUrl()).toString(), null, null,
                         null, null,
                         List.of(new SchemaRegistryClientFactory.CompilerDefault("RecordingFixtureCompiler",
                                 sameBoundConfig))),
@@ -376,13 +380,13 @@ class SchemaRegistryValidateCompilerDefaultsTest {
             Assertions.assertThat(wiredFixture.createTokens.get(0)).isEqualTo(fixture.createTokens.get(0));
         }
         finally {
-            root.setLevel(previousLevel != null ? previousLevel : org.apache.logging.log4j.Level.ERROR);
+            root.setLevel(previousLevel != null ? previousLevel : Level.ERROR);
         }
     }
 
     @Test
     void compilerDefaultsListIsDefensivelyCopiedAndNullEntriesRejected() {
-        List<SchemaRegistryClientFactory.CompilerDefault> mutable = new java.util.ArrayList<>();
+        List<SchemaRegistryClientFactory.CompilerDefault> mutable = new ArrayList<>();
         mutable.add(new SchemaRegistryClientFactory.CompilerDefault("AvroSchemaCompiler",
                 new AvroSchemaCompilerConfig(null)));
         SchemaRegistryValidate.Config config = configWith(mutable);
@@ -392,7 +396,7 @@ class SchemaRegistryValidateCompilerDefaultsTest {
                 new SchemaRegistryClientFactory.CompilerDefault("Other", Map.of())))
                 .isInstanceOf(UnsupportedOperationException.class);
         Assertions.assertThatThrownBy(() -> {
-            List<SchemaRegistryClientFactory.CompilerDefault> withNull = new java.util.ArrayList<>();
+            List<SchemaRegistryClientFactory.CompilerDefault> withNull = new ArrayList<>();
             withNull.add(null);
             configWith(withNull);
         }).isInstanceOf(NullPointerException.class);

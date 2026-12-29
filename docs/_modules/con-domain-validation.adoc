@@ -1,0 +1,89 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: CONCEPT
+
+[#domain-validation]
+= Domain validation: business rules, not schema rules
+
+[role="_abstract"]
+`AvroDomainValidate` and `JsonDomainValidate` check *business* predicates — postcode formats,
+numeric bounds, cross-field invariants — on values that the schema steps have already vetted.
+This module is how to think about writing those checks: what they are for, what they are not
+for, and where the boundary sits between conformance, validation and masking.
+
+== Two failure classes, two causes
+
+A payload that cannot be decoded, or does not match its registered schema, is a *producer*
+fault — the record violated the contract it was written under. That failure is
+`SchemaConformanceException`, raised by the deframer/validator steps. A payload that decodes
+and conforms, but breaks an operator-authored rule — a GB postcode that is not GB-shaped —
+is a *deployer* constraint being enforced, not a producer bug. That failure is
+`ValidationException`, raised by the domain-validation steps. Both are permanent; both fail the
+member; both map to `INVALID_RECORD` under produce `respond`. They travel distinct exception
+types so logs and `recordErrors` can tell the two apart — never collapse them into one
+"validation failed" label, and assert on the type in your tests, not on message text.
+
+== The ordering rule: conformance → domain → masking
+
+Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: deframe at the head,
+then `SchemaRegistryValidate` (the payload conforms), then the domain validator (the values
+satisfy your rules), then anything that destroys the values being checked — a mask turns a PAN
+into a stand-in and every later step sees the stand-in. The worked example lives in the
+Proxy User reference (`AvroDomainValidate`, `JsonDomainValidate`); the rule itself is one
+paragraph in <<first-payload-scope>>.
+
+== Write a mask, not a fix-up
+
+Validation never edits the member — success is reference-identical, failure never forwards, and
+there is no fix-up mode. If your real intent is *change* this value (hide a PAN, blank a CVV),
+that is a different step: a masking step (or field encryption, when it lands), not a check.
+Resist the temptation to configure a check whose only purpose is to reject records until a
+consumer fixes them upstream — that is a policy decision about your data flow, and it belongs in
+the pipeline shape, not in a predicate.
+
+== Multiplicity is configuration, not code
+
+Every entry declares the cardinality of its match set, counted per member at walk time, over
+all branches — whatever produced the match:
+
+* **at least one, else fail** — `minMatches: 1`. The required-field idiom: `$.pan` must select
+  something on every record. Forget it and the entry fails configuration at startup — forgetting
+  is fail-closed, not fail-open.
+* **at most N** — `maxMatches: 6`. The business-bound idiom: `$.phones[*]` selecting a seventh
+  phone number is a violation — schema conformance cannot say this (a seventh phone is a
+  perfectly good string).
+* **at most one** — `maxMatches: 1`. The exclusivity idiom: `$.spouses[*]` selecting two
+  legal spouses is a violation no schema can express either.
+* **assert absence** — `maxMatches: 0`. "This path must never match": no `fax` anywhere in the
+  member.
+* **when-present** — `minMatches: 0`. Validate what exists; an absent optional position passes.
+* **at least one job** — `minMatches: 1` on `$.jobs[*]`. Business "required" for collections.
+
+Cardinality failures are `ValidationProblem`s with locator `""` (the document as a whole —
+there is no position) and the first sub-check's static message, at most one per entry, reported
+before check failures. Multiplicity and the predicates are independent: both report (collect-all,
+≤10 problems), and a min-cardinality failure suppresses nothing else.
+
+== Message policy: the expression never speaks
+
+A sub-check is a boolean CEL predicate; its `message` is static configured text, emitted
+verbatim on every failure it produces. The expression cannot contribute a single character to
+the message — so no record content, however hostile, can reach `recordErrors` or the proxy logs
+through a check. (This is message policy option A; a message-returning expression was rejected
+exactly because it could not be held by anything weaker than convention.) Author messages as
+*expectations* ("postcode is not a GB format"), never as *observations* ("got X"): the locator is
+the one place a position is named, and it is bounded, escaped and value-free.
+
+== The one format asymmetry to internalize
+
+`kind:` in a sub-check is a closed set of CEL type names. On the schema-typed formats
+(Avro, and Protobuf when it lands) the kinds are enforced at artifact-build time — every
+candidate the schema can produce must be admitted by some sub-check, or the artifact is
+poisoned at first use. In JSON there is no position typing, so `kind:` is a runtime
+node-class filter instead: a matched node no sub-check admits is skipped silently, and
+`minMatches: 1` is the only hard presence guard (see the two reference entries — the rest is
+identical: same entry shape, same `ValidationException`, same multiplicity semantics).

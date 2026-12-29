@@ -14,11 +14,18 @@
  * carry the envelope is <em>not framed</em> — not corrupt, not a registry failure — and the caller decides
  * what that means.</p>
  *
+ * <p>The header-carried sibling is {@link io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.HeaderFraming}:
+ * the identity travels in a record header as a signed big-endian integer — 4 bytes (Confluent-style) or 8 bytes
+ * (Apicurio-native-style) — and the member's bytes are exactly the payload. It is wire-primitives only: the
+ * caller selects the first occurrence of the configured header and hands over its bytes; the GUID-prefixed
+ * 16-byte variant Confluent Platform 8.1.1+ writes ({@code __*_schema_id}) is deliberately not served — it
+ * resolves through a different registry API and would be its own family. A header that is missing, null-valued
+ * or of the wrong length is a permanent failure naming the header — never the header's bytes.</p>
+ *
  * <p>This package deliberately holds no codecs. Codecs live in their encoding's format module (e.g.
  * {@code manipulation-format-avro-generic}); module dependencies run format → framing, never the reverse.
- * A header-carried schema id framing ({@code HeaderIdFraming}) lands here as an additional class when its
- * consumer does (see issue D) — never as a separate module; family members share the envelope and the
- * registry identity or they are not the same family.</p>
+ * Shells compose the primitives here with the format's encode/decode (one final shell class per
+ * (framing × encoding), no logic of their own).</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)

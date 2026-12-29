@@ -28,6 +28,7 @@ import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
@@ -179,6 +180,91 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
         return out;
     }
 
+    /** Content equality of two buffers, position-independent. */
+    private static boolean contentEquals(ByteBuffer a, ByteBuffer b) {
+        if (a.remaining() != b.remaining()) {
+            return false;
+        }
+        ByteBuffer x = a.duplicate();
+        ByteBuffer y = b.duplicate();
+        while (x.hasRemaining()) {
+            if (x.get() != y.get()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Content equality of a buffer and a byte array. */
+    private static boolean contentEquals(ByteBuffer buffer, byte[] bytes) {
+        if (buffer.remaining() != bytes.length) {
+            return false;
+        }
+        ByteBuffer dup = buffer.duplicate();
+        for (byte b : bytes) {
+            if (dup.get() != b) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The framing header rewrite for an out-of-band (header-carried) framing, applied at the write-back.
+     * <p>If the payload was produced from a header framing ({@code framing: header} in a deframing step ahead of
+     * this one), this member's identity travels in a record header rather than in its bytes. The header stays on
+     * the wire exactly as the pipeline leaves it — except it must carry the <em>current</em> carried identity:
+     * when the pipeline changed it (a re-framing step, or a codec wrap), the stale id would lie to every
+     * consumer that trusts the header. So every occurrence of the captured header is rewritten to the encoded
+     * carried id. Two exceptions, both deliberate: a header absent from the accumulated view (some step removed
+     * it) is not re-injected — the pipeline's explicit edit wins; and a header already carrying the carried id
+     * is left untouched.</p>
+     *
+     * <p>For in-band framing (magic byte) there is nothing to do — the framing re-emits through the member's
+     * bytes. Returns {@code null} when no rewrite is needed; otherwise the complete replacement header list.</p>
+     */
+    @edu.umd.cs.findbugs.annotations.Nullable
+    private static List<HeaderView> framingHeaderRewrite(Payload out, List<HeaderView> headers) {
+        Framing framing = out.framing();
+        if (framing == null) {
+            return null;
+        }
+        String header = framing.header();
+        if (header == null) {
+            return null;
+        }
+        Object schemaKey = out.schemaKey();
+        if (!(schemaKey instanceof Long id)) {
+            return null; // defensive — nothing sensible to encode
+        }
+        byte[] encoded = framing.encode(id);
+        boolean anyPresent = false;
+        boolean anyStale = false;
+        for (HeaderView occurrence : headers) {
+            if (!occurrence.name().equals(header)) {
+                continue;
+            }
+            anyPresent = true;
+            ByteBuffer value = occurrence.value();
+            if (value == null || !contentEquals(value, encoded)) {
+                anyStale = true;
+            }
+        }
+        if (!anyPresent || !anyStale) {
+            // absent (removed in the pipeline) or already carrying the carried id — nothing to inject or rewrite
+            return null;
+        }
+        // rewrite every occurrence uniformly, so the wire never carries a contradictory pair
+        List<HeaderView> rewritten = new ArrayList<>(headers);
+        for (int i = 0; i < rewritten.size(); i++) {
+            if (rewritten.get(i).name().equals(header)) {
+                rewritten.set(i, new HeaderView(header, ByteBuffer.wrap(java.util.Arrays.copyOf(encoded, encoded.length))
+                        .asReadOnlyBuffer()));
+            }
+        }
+        return rewritten;
+    }
+
     private static final class ApplyToTransform implements RecordTransform {
 
         private final RecordMemberTarget target;
@@ -244,11 +330,26 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                             // reachable only when the member exists)
                             return clearEdit(key);
                         }
-                        ByteBuffer bytes = ByteBuffer.wrap(toByteArray(out.bytes()));
-                        RecordEdit edit = key
-                                ? RecordEdit.builder().key(bytes).build()
-                                : RecordEdit.builder().value(bytes).build();
-                        return new StepEdit(edit);
+                        boolean memberChanged = member == null || !contentEquals(out.bytes(), member);
+                        List<HeaderView> rewrittenHeaders = framingHeaderRewrite(out, resolved.headers());
+                        if (!memberChanged && rewrittenHeaders == null) {
+                            // D7: the member's bytes did not change — the record is not reassembled
+                            return new StepEdit(RecordEdit.keep());
+                        }
+                        RecordEdit.Builder edit = RecordEdit.builder();
+                        if (memberChanged) {
+                            ByteBuffer bytes = ByteBuffer.wrap(toByteArray(out.bytes()));
+                            if (key) {
+                                edit.key(bytes);
+                            }
+                            else {
+                                edit.value(bytes);
+                            }
+                        }
+                        if (rewrittenHeaders != null) {
+                            edit.headers(HeaderEdits.replaceWith(rewrittenHeaders));
+                        }
+                        return new StepEdit(edit.build());
                     }
                     case Result.Problems<Payload> problems -> throw problemsFailure(problems, what); // unreachable: viaCall maps Problems to a permanent failure
                 }
@@ -292,6 +393,11 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
                             Payload out = value.root();
                             if (out == inputs.get(t)) {
                                 continue; // per-occurrence identity: unchanged
+                            }
+                            Payload in0 = inputs.get(t);
+                            if (!(in0 instanceof Payload.Null) && !(out instanceof Payload.Null)
+                                    && contentEquals(out.bytes(), in0.bytes())) {
+                                continue; // per-occurrence byte equality: unchanged (D7)
                             }
                             if (out instanceof Payload.Null) {
                                 // the stage voted this occurrence ends absent
@@ -410,6 +516,11 @@ public final class ApplyTo implements RecordTransformService<ApplyToConfig> {
             @Override
             public <T> Payload write(PayloadCodec<T> codec, T tree) {
                 return DELEGATE.write(codec, tree);
+            }
+
+            @Override
+            public <T> Payload writeFramed(PayloadCodec<T> codec, T tree, ByteBuffer originalMember) {
+                return DELEGATE.writeFramed(codec, tree, originalMember);
             }
         }
     }

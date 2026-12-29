@@ -115,6 +115,10 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-filter</artifactId>
             <scope>test</scope>
+        </dependency>        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-frame</artifactId>
+            <scope>test</scope>
         </dependency>
         <!-- MockFilterContext/MockFilterContextAssert/RecordTestUtils for the pipeline-level batch test (the filter tests use the same harness) -->
         <dependency>

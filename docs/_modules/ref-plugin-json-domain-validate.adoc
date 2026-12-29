@@ -1,0 +1,248 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#json-domain-validate]
+= JsonDomainValidate
+
+[role="_abstract"]
+The built-in payload-scope `JsonDomainValidate` step enforces business-domain rules — postcode
+formats, numeric bounds, cross-field invariants — on JSON record members in flight. It is
+nested in an `ApplyTo` step targeting the record's key and/or value — one `ApplyTo` per member —
+and it never edits a member: on success the member is returned reference-identical; on failure
+the member fails permanently and never reaches the cluster.
+
+It complements <<schema-registry-validate>>: the registry step says a payload *conforms to its
+schema*; `JsonDomainValidate` says the values in it satisfy *your rules*. Run both — conformance
+first, domain validation second, masking/encryption last (see <<ordering>>).
+
+It runs in two modes, discriminated by the presence of `service` and nothing else — see
+<<json-domain-validate-modes>>.
+
+[source,yaml]
+----
+services:
+  - name: registry
+    type: SchemaRegistryClientFactory
+    config:
+      url: https://kafka-schema-registry.example.com
+manipulations:
+  - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+    then:
+      steps:
+        - plugin: ApplyTo
+          config:
+            recordMember: recordValue   # one ApplyTo per member — add a second for recordKey
+            via:
+              plugin: Chain
+              config:
+                steps:
+                  - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
+                    config: { service: registry, framing: confluent }
+                  - plugin: JsonDomainValidate
+                    config:
+                      service: registry              # optional — omit for unframed JSON (no registry)
+                      treeType: jackson2             # optional; pin the flavor (see below)
+                      validations:
+                        - path: $.address.postcode
+                          code: gb-postcode-format # optional; machine token for logs/recordErrors (default domain-validation)
+                          minMatches: 1               # required — 0 = when-present, N = at least N. No default — fail-closed
+                          maxMatches: 1               # optional; at most N matches (0 = the path must never match)
+                          checks:
+                            - kind: string             # the closed CEL-name set: bool, int, uint, double, string, bytes,
+                              check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$')"
+                              message: postcode is not a GB format
+----
+
+For unframed JSON, drop the `services:` block and the `Deframe` step, and drop `service:` from
+the plugin — the member is then parsed as strict JSON:
+
+[source,yaml]
+----
+- plugin: JsonDomainValidate
+  config:
+    validations:
+      - path: $.address.postcode
+        minMatches: 1
+        checks:
+          - kind: string
+            check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$')"
+            message: postcode is not a GB format
+----
+
+== The `validations` entries
+
+Each entry is `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}`:
+
+* `path` — a Tier-0 selector (`$`, `.name`, `['name']`, `[n]`, `*`, `..name`). No expression
+  language, no type predicates — the grammar is format-agnostic and stays that way. There is no
+  artifact-build poisoning in JSON (below); an entry whose path never matches fails at run time
+  via `minMatches`, not at startup.
+* `minMatches` (required, no default) — the minimum number of positions this entry selects in a
+  record. `1` = required; `0` = validate-when-present; `N` = at least N. This is the *only*
+  hard presence guard in JSON — forgetting it fails configuration at startup, and under-covered
+  records never reach the cluster.
+* `maxMatches` (optional) — at most N matches; omit for unbounded. `maxMatches: 0` asserts
+  absence ("this path must never match").
+* `checks` (required, at least one) — sub-checks sharing the path, the code and the
+  multiplicity. Each is `{kind, check, message}`:
++
+** `kind` — one of `bool, int, uint, double, string, bytes, timestamp, null, map, list`
+   (or `any`, the catch-all; a scalar or a list of tokens, e.g. `kind: [int, uint]`).
+   Required; there is no default. In JSON the kind is a **runtime node-class filter**, not a
+   compile-time gate — see <<json-domain-validate-kinds>>.
+** `check` — a boolean CEL predicate. The expression sees two variables: `value` — the
+   converted position, untyped (`dyn`) — and `this` — the whole converted member (as nested
+   maps/lists), untyped, for cross-field invariants. Both compile at plugin-initialization
+   time; the record path performs no compilation. Source is capped at 4 KiB per sub-check;
+   regex is RE2 (linear, no backtracking); there is no I/O. Because the environment is
+   untyped, write cross-field comparisons with explicit conversions
+   (`int(this['end']) >= int(this['start'])`); equality
+   (`this['a'] == this['b']`) is defined on all dynamic types and needs no conversion.
+** `message` — the static failure message, verbatim in every problem this sub-check produces.
+   The expression can never influence it; failure output therefore never carries payload
+   content, mechanically. The locator (RFC 6901) names the position, never its value.
+
+Sub-check `kind`s within one entry must be pairwise disjoint — each position resolves to at
+most one sub-check.
+
+[#json-domain-validate-kinds]
+== `kind:` is a runtime node-class filter — fail-open, not fail-closed
+
+JSON has no schema position typing, so there is **no exhaustiveness** and no zero-candidate
+poisoning — there is nothing to enumerate. `kind:` in JSON filters matched nodes by node class at
+run time: a matched node no sub-check admits is skipped silently — the record is **not**
+failed. The position still counts toward the match set, so `minMatches: 1` passes a record whose
+postcode is an integer (nothing was checked, but a position was selected), while `minMatches: 1`
+*rejects* a record with no postcode at all. `minMatches` is the only hard guard; use
+`minMatches: 1` on every required position.
+
+What the checker can prove without type information — unknown functions, arity, syntax,
+misspelled `value`/`this` — fails startup naming the entry index. Everything else is a
+runtime outcome at record time: a predicate that raises an engine error is mapped to a static,
+non-matching (failing) outcome — never to an exception on the record path.
+
+When a framed schema is in play, a position's type pinned by the schema to a CEL-mappable set
+(or an `anyOf`/`oneOf` enumeration of one) yields a **best-effort warning** naming the entry
+when no sub-check covers it, or a sub-check is admitted by no pinned position — never an error,
+never an artifact poisoning (`additionalProperties`, `patternProperties`, open objects and remote
+`$ref`s defeat it). In unframed mode there is no schema to consult; the warning never fires.
+
+[#json-domain-validate-modes]
+== The two modes
+
+**Framed mode** (`service` configured): the member arrives **deframed** — a `Deframe` step ahead
+of this one stripped the Confluent envelope and the payload carries its schema identity
+(`Payload#schemaKey()`). The schema, when present, is consulted only for the best-effort
+warning above — this plugin never re-checks conformance; run <<schema-registry-validate>> ahead
+of it if you want schema enforcement. The member is the tree the head decoded, reached through
+the member's own codec tag (no re-parse). A member that was not deframed — raw framed bytes with
+no schema identity — fails permanently naming the missing `Deframe` step, failing closed.
+`treeType` pins the flavor when more than one JSON compiler is wired; unconfigured, the
+built-in Jackson 2 compiler applies.
+
+**Unframed mode** (`service` absent): the member is unframed **strict** JSON — parsed with the
+same strict codec `JsonRemoveProperties` uses (`readFeatures`/`deserializationFeatures`
+overrides apply here too); unknown properties are rejected before any check runs. No registry,
+no schema, no framing bytes are read or written. Framed magic-byte members in this mode fail as
+malformed JSON (fail closed, correct). Duplicate object keys are rejected by the strict parser
+before this plugin ever sees the tree.
+
+There is no half-framed ambiguity: presence of `service` plus a deframed member *is* the
+declaration of framing.
+
+== What is checked, per member
+
+* Each configured entry: walk (the entry's path) → convert → evaluate. All entries run
+  (collect-all, not fail-fast), in configured order; problems are capped at 10.
+* The conversion matrix is exact (lossless-or-fails, lazily per matched position): `TextNode` →
+  string; `IntNode`/`ShortNode`/`ByteNode`/`LongNode` → int; `BigIntegerNode` → int within int64,
+  uint beyond (exact; out of range fails permanently naming locator and node class — never the
+  value); `DecimalNode`/`FloatNode` → decimal (exact in the model, approximated as CEL `double` —
+  bounds and formats recommended; exact equality on decimals is meaningless); `DoubleNode` is
+  reachable only under a mapper relaxation — the strict codec produces `DecimalNode` for every
+  non-integer literal; `BooleanNode` → bool; `BinaryNode` → bytes; `NullNode` → null; objects and
+  arrays recurse in file order. Duplicate object keys cannot reach the checks (the strict parse
+  rejects them).
+* On success the member is returned *reference-identical*; any failure throws `ValidationException`
+  (never `SchemaConformanceException`) — a business-rule violation is not a producer's schema
+  fault, and logs/`recordErrors` distinguish the two by type.
+* The `this` document binds the whole converted member as nested maps/lists, converted once per
+  member, lazily — only when at least one matched position actually needs checking. Members
+  with no matched position never pay for it.
+
+== Presence of the member
+
+* **absent** (tombstone, keyless record): passes through reference-identical, without
+  inspection. To fail them, prepend a `FailOnNull` gate in a `Chain`.
+* **zero-byte**: not JSON — fails permanently.
+* **present**: checked as above. A key present on the wire at any JSON value — `null`, `false`,
+  `0`, `""` — is a position; missing key ≠ null node. `minMatches` governs presence.
+
+== Failure output
+
+Code + RFC 6901 locator + the failing sub-check's static `message`, verbatim — never payload
+content, and the expression can never influence the message. Cardinality failures carry the
+first sub-check's message and locator `""` (the document as a whole — there is no position);
+they are emitted first, before check failures, and at most one per entry. Check failures carry
+the matched position's locator. Problems are capped at 10; cardinality problems are emitted
+first (configuration order), then check failures in encounter order.
+
+[cols="2,3",options="header"]
+|===
+| Cause | Category
+
+| Member not deframed (no `Deframe` step ahead; `service` configured) | Permanent
+| Framed bytes in unframed mode (or vice versa) | Permanent (malformed)
+| Schema id not registered (HTTP 404; framed mode) | Permanent
+| The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
+| A configured business rule is violated | Permanent (`ValidationException`)
+| Non-conformance to the registered schema | Permanent (`SchemaConformanceException` — run <<schema-registry-validate>> ahead of this step)
+| An empty (zero-byte) member | Permanent
+| The registry being unreachable, a timeout, or a 5xx (framed mode) | Temporary
+|===
+
+Permanent failures surface as `INVALID_RECORD` under produce `respond`; temporary failures
+surface as retriable `UNKNOWN_SERVER_ERROR`. The distinction between a conformance fault and a
+business-rule fault travels on the exception type — logs and `recordErrors` never collapse the
+two into one label.
+
+== Ordering with conformance and masking
+
+See <<ordering>> — the rule is the same as for Avro: **deframing → conformance → domain
+validation → masking/encryption**. Domain checks belong on conforming data and before anything
+destroys the values being checked. The JSON steps compose identically:
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: Deframe                      # 1. framing stripped once, at the head
+            config: { service: registry, framing: confluent }
+          - plugin: SchemaRegistryValidate        # 2. the payload conforms to its schema
+            config: { service: registry }
+          - plugin: JsonDomainValidate            # 3. the values satisfy the business rules
+            config: { service: registry, validations: [ … ] }
+          # 3. then any masking/encryption step    # the values may be destroyed only after the checks ran
+----
+
+== Limitations and notes
+
+* Ordering is the Proxy User's to compose — the steps cannot enforce it (see <<ordering>>).
+* A non-admitting node class at a selected position is skipped silently (fail-open) — a
+  `kind: string` entry over an `IntNode` is never a problem. The position still counts toward
+  the match set, so `minMatches` is the presence guard.
+* Enum-like positions (string enums in the JSON schema) are checked as strings.
+* Failure messages never carry payload content; the locator names the position only.
+* `AVRO`/`PROTOBUF`-typed registry ids fail permanently — this step validates JSON payloads only.
+* The `this` document conversion happens once per member, lazily, and only when at least one
+  matched position actually needs checking.

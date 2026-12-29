@@ -1,0 +1,108 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy: INTO_CLUSTER conformance THEN domain validation, composed as a Chain
+# inside an ApplyTo nesting SchemaRegistryValidate ahead of AvroDomainValidate.
+# Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
+#
+# __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
+# Confluent-compatibility API by default — http://localhost:8080/apis/ccompat/v7 — or the
+# Confluent Schema Registry at http://localhost:8081 with --registry confluent).
+# Do not run this file directly; use up.sh.
+#
+# Ordering is deliberate: conformance first, then the business rules on conforming data —
+# the way the Proxy User is meant to compose them. A payload that does not conform to the
+# schema fails as a SchemaConformanceException and never reaches the domain checks.
+#
+# The rules, chosen to show every failure shape on framed Avro:
+#   gb-postcode     postcode in GB format — kind: string predicate (declared field: always present)
+#   phones-max      at most two phone numbers, each well-formed — maxMatches: 2 (excess fails) plus a predicate
+#   region-present  $.meta['region'] — minMatches: 1 against a map: the one place an Avro record can
+#                   genuinely carry no position (a declared scalar field always materialises)
+#   card-number     union ["null","string"]: string branch must be 12-19 digits; null branch is legal
+#                   only for orders at or below 500 — a cross-field invariant via the `this` binding
+# Every branch the schema can produce is covered by an explicit sub-check (null included);
+# an under-covered entry poisons the artifact at first use — see demo/avro-domain-validate-exhaustiveness.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue   # one ApplyTo per member — add a second with recordKey to check keys too
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                          config:
+                            service: registry
+                        - plugin: AvroDomainValidate       # 2. the values satisfy the business rules
+                          config:
+                            service: registry
+                            validations:
+                              - path: $.postcode
+                                code: gb-postcode
+                                minMatches: 1
+                                checks:
+                                  - kind: string
+                                    check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$')"
+                                    message: postcode is not a GB format
+                              - path: $.phones[*]
+                                code: phones-max
+                                minMatches: 0                # optional, but…
+                                maxMatches: 2                # …never more than two
+                                checks:
+                                  - kind: string
+                                    check: "value.matches('^[+]?[0-9]{10,15}$')"
+                                    message: phone must be 10-15 digits, optionally led by a +
+                              - path: $.meta['region']
+                                code: region-present
+                                minMatches: 1                # the map must carry a region key
+                                checks:
+                                  - kind: string
+                                    check: "value.matches('^[A-Z]{3}$')"
+                                    message: meta must carry a three-letter upper-case region code
+                              - path: $.cardNumber
+                                code: card-number
+                                minMatches: 1                # the union is always one position per record
+                                maxMatches: 1
+                                checks:
+                                  - kind: string             # string branch: the PAN itself
+                                    check: "value.matches('^[0-9]{12,19}$')"
+                                    message: card number must be 12-19 digits
+                                  - kind: null               # null branch: only for cheap orders
+                                    check: "this['amount'] <= 500.0"
+                                    message: card number is required for orders over 500

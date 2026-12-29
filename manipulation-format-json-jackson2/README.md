@@ -16,7 +16,9 @@ is the built-in compiler for registry-served `JSON` documents (strict parse, dia
 `$ref`s never fetched). Its artifact, `JsonSchemaParser`, is one object owning parse and schema check — a
 `PayloadParser<JsonNode>` consumed by the pipeline as a payload-scope step's head. The raw type (`JSON`) and
 the tree token (`jackson2`) identify it across releases. Both sit on one shared strict mapper with pinned
-`StreamReadConstraints`, shared with `JsonCodec`'s parse path.
+`StreamReadConstraints`, shared with `JsonCodec`'s parse path. The artifact exposes `schemaDocument()` — the raw
+schema document, for consumers that reason over the schema itself (the JSON domain-validation plugin's
+best-effort pinned-type warning).
 
 ## Public API
 
@@ -43,7 +45,9 @@ Javadoc is the contract.
 | UC-7 | Composed JSON steps on one member via `ApplyTo`/`Chain`. | `ChainTest` (`manipulation-plugins`), `ApplyToBridgeFilterTest` (`manipulation-filter`) |
 | NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `spi.payload.package-info`; this module's javadoc |
 
-Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01.
+Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The framed shells and
+`JsonFramedShells` are exercised by `FramedShellsTest`; they land with the framing-pipeline work
+(ADR 0027) — one final class per (framing × encoding), never shaded or relocated.
 
 ## Threat model
 

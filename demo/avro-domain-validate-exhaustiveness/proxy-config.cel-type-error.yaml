@@ -1,0 +1,73 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy — deliberately broken: a CEL predicate that does not type-check against the position's signature
+# Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
+#
+# value > 500.0 against a STRING candidate: no such overload exists, so compilation of this artifact fails. The same class of mistake in the JSON binding dies at startup; here the predicate is compiled per candidate signature, so it needs the schema — and fails at the first record.
+#
+# The proxy starts fine: every check here is a schema-relative verdict the startup validation cannot
+# see, so it lands at the FIRST RECORD under this artifact (artifact build), permanently.
+# Do not run this file directly; use up.sh.
+#
+# Use as: demo/rig/up.sh --registry apicurio --config demo/avro-domain-validate-exhaustiveness/proxy-config.cel-type-error.yaml
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: Deframe          # 1. framing stripped once, at the head
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
+                          config:
+                            service: registry
+                        - plugin: AvroDomainValidate       # 2. the values satisfy the business rules
+                          config:
+                            service: registry
+                            validations:
+                              - path: $.cardNumber
+                                code: card-number-format
+                                minMatches: 1
+                                checks:
+                                  - kind: string
+                                    check: "value > 500.0"
+                                    message: card number must be above 500
+                                  - kind: null
+                                    check: "true"
+                                    message: card number may be absent on the wire

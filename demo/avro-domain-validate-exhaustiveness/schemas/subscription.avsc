@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "Subscription",
+  "namespace": "io.github.tombentley.kroxylicious.manipulation.demo",
+  "doc": "A demo subscription for the artifact-poisoning walkthrough. The cardNumber union [\"null\",\"string\"] is the point: every branch the schema can produce must be covered by an explicit sub-check.",
+  "fields": [
+    { "name": "id", "type": "string", "doc": "Subscription identifier, e.g. sub-1001" },
+    { "name": "cardNumber", "type": ["null", "string"], "default": null, "doc": "Card PAN digits, or null when the subscription is prepaid" }
+  ]
+}

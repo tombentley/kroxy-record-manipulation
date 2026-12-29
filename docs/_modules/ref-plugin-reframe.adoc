@@ -1,0 +1,87 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#reframe]
+= Reframe
+
+[role="_abstract"]
+The built-in payload-scope `Reframe` step is the explicit format/schema change capability: it re-tags a deframed
+member for a target schema id, under the same framing family and (optionally) a different encoding. It is the
+one step that changes what a member is *targeting* — everything else behind the head is framing-free and
+identity-preserving. It is nested in an `ApplyTo` step targeting the record's key and/or value.
+
+Typical use is a schema migration on a topic in flight ("this member now validates against the new id") or an
+encoding migration (Avro binary in, Avro JSON out). The output bytes on the wire carry the target framing; the
+datum itself is never converted between formats.
+
+[source,yaml]
+----
+manipulations:
+  - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+    then:
+      steps:
+        - plugin: ApplyTo
+          config:
+            recordMember: recordValue
+            via:
+              plugin: Chain
+              config:
+                steps:
+                  - plugin: Deframe            # 1. framing stripped once, at the head
+                    config:
+                      service: registry
+                      framing: confluent
+                  - plugin: Reframe           # 2. re-target the member
+                    config:
+                      service: registry        # required; the registry the target id lives in — usually the same one
+                      targetId: 1234           # optional; absent = keep the carried id
+                      encoding: binary         # optional; Avro: binary | json; JSON Schema: strict (the default)
+                  - plugin: SchemaRegistryValidate   # 3. conformance against the target (usually)
+                    config:
+                      service: registry
+----
+
+== What changes and what does not
+
+* The member's carried identity becomes `targetId` (or the carried id when `targetId` is absent). At the
+  boundary the framing re-emits for the target: a `framing: confluent` member re-frames with the target id
+  (magic byte + id + payload); a `framing: header` member's id header is rewritten at the write-back with the
+  target id — or left absent if some step removed it, exactly as for an unedited member.
+* The datum is not converted. `AVRO` and `JSON` members are never bridged; changing the schema's *content* with
+  the same encoding is what `targetId` is for. An encoding change (`binary` ↔ `json` for Avro) re-encodes the
+  datum under the same schema.
+* A member that already carries the target id and the same encoding transits reference-identical — a no-op
+  re-frame costs nothing.
+* An absent member (a tombstone) and a zero-byte member pass through unchanged; conformance enforcement is
+  `Deframe`'s and `SchemaRegistryValidate`'s job, not this step's.
+* A member that carries no framing descriptor (not produced by `Deframe`) fails permanently, naming the missing
+  step.
+
+== Configuration and failure semantics
+
+* `service` (required) — the registry the target id lives in; usually the same one the head used.
+* `targetId` (optional) — the target schema id; absent = keep the carried id. A `targetId` the registry does
+  not know fails permanently (404, negative-cached); a registry transport failure fails temporarily
+  (retriable `UNKNOWN_SERVER_ERROR`).
+* `encoding` (optional) — the format's encoding variants: Avro `binary` | `json`; JSON Schema `strict` (the
+  default). Unknown token: startup failure; an encoding that does not fit the format: permanent at record time.
+  Cross-format re-framing (Avro → JSON or the reverse) fails permanently naming both formats.
+* `treeType` (optional) — pin the flavor of the target artifact (e.g. `avro-generic`, `jackson2`); absent: the
+  single loaded compiler per raw type is used. An unknown token fails startup; an ambiguous raw type fails
+  permanently at record time naming the candidates.
+
+== Why it is a separate step
+
+Every implicit mechanism works on the framing the member arrived with; changing the member's *target* is the one
+thing no implicit mechanism can do. Making it an explicit, named step keeps the pipeline readable — the
+re-framing is visible in the config, not hidden in a codec wrap.
+
+.Additional resources
+* <<deframe>> — the head this step composes with
+* <<schema-registry-validate>> — validating against the target
+* <<named-services>> — the registry named service the target id lives in

@@ -6,7 +6,9 @@
 
 package io.github.tombentley.kroxylicious.manipulation.spi.payload;
 
+import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Objects;
 
 import io.kroxylicious.identity.Subject;
 
@@ -70,6 +72,39 @@ public interface PayloadContext {
      * @throws NullPointerException if {@code codec} or {@code tree} is null
      */
     <T> Payload write(PayloadCodec<T> codec, T tree);
+
+    /**
+    /**
+     * Creates a tree-carried payload that also carries the member's original bytes. Nothing is encoded at this
+     * call; encoding happens at most once, when {@link Payload#bytes()} is first called — and for a payload
+     * created through this method, no encoding ever happens for an unedited member: the original buffer is
+     * served verbatim, framing included. Intended for the step that strips framing at the head of a pipeline:
+     * the original bytes are by construction the bytes that must reappear on the wire when nothing edited them,
+     * so retaining them keeps unedited records byte-identical and avoids a re-encode entirely.
+     *
+     * <p>The semantics of {@code codec} and {@code tree} are exactly those of {@link #write(PayloadCodec, Object)};
+     * the additional argument is a buffer of the member's full bytes as they arrived (the framing included). The
+     * buffer's remaining content is what is retained; it is not copied and must not be modified afterwards, it is
+     * shared with the returned payload.</p>
+     *
+     * <p>The default implementation delegates to {@link #write(PayloadCodec, Object)} and drops the original
+     * buffer — behaviour stays correct (the payload re-encodes on first {@link Payload#bytes()}), only the
+     * retention is lost. Implementations that manage payloads for a pipeline should override this to retain the
+     * buffer.</p>
+     *
+     * @param codec the codec that produced (and can re-encode) the tree (never null)
+     * @param tree the tree (never null)
+     * @param originalMember the member's full original bytes, framing included (never null)
+     * @param <T> the tree type
+     * @return the payload
+     * @throws NullPointerException if {@code codec}, {@code tree} or {@code originalMember} is null
+     */
+    default <T> Payload writeFramed(PayloadCodec<T> codec, T tree, ByteBuffer originalMember) {
+        Objects.requireNonNull(codec, "codec must not be null");
+        Objects.requireNonNull(tree, "tree must not be null");
+        Objects.requireNonNull(originalMember, "originalMember must not be null");
+        return write(codec, tree);
+    }
 
     /**
      * The topic of the partition the record being processed belongs to, or {@code null} when this context is

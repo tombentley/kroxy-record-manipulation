@@ -9,8 +9,11 @@ package io.github.tombentley.kroxylicious.manipulation.format.avro.generic;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -360,5 +363,195 @@ class AvroSchemaParserTest {
         List<ValidationProblem> problems = problemsOf(result);
         assertThat(problems).hasSize(1);
         assertThat(problems.get(0).code()).isEqualTo("trailing-garbage");
+    }
+
+    // --- tree-typed conformance (validate) ----------------------------------------------------------
+
+    private static AvroSchemaParser artifactFor(int id, String schemaText) {
+        return avroEntry(id, schemaText).compiledAs(AvroSchemaParser.class, TreeType.AvroGeneric.INSTANCE);
+    }
+
+    private static GenericData.Record widget(String schemaText, Object a, Object b) {
+        Schema schema = new Schema.Parser().parse(schemaText);
+        GenericData.Record record = new GenericData.Record(schema);
+        if (a != null || schemaText.contains("\"a\"")) {
+            record.put("a", a);
+        }
+        if (b != null || schemaText.contains("\"b\"")) {
+            record.put("b", b);
+        }
+        return record;
+    }
+
+    @Test
+    void validateReturnsTheDatumUntouchedWhenItConforms() {
+        AvroSchemaParser artifact = artifactFor(101, AVRO_WIDGET);
+        GenericData.Record datum = widget(AVRO_WIDGET, 7, null);
+        Result<Object> result = artifact.validate(datum, ParseOptions.DEFAULT);
+        assertThat(result).isInstanceOf(Result.Value.class);
+        assertThat(((Result.Value<Object>) result).root()).isSameAs(datum);
+    }
+
+    @Test
+    void validateRejectsAFieldOfTheWrongTypeWithAStaticProblem() {
+        AvroSchemaParser artifact = artifactFor(102, AVRO_WIDGET);
+        GenericData.Record datum = widget(AVRO_WIDGET, "seven", null);
+        List<ValidationProblem> problems = problemsOf(artifact.validate(datum, ParseOptions.DEFAULT));
+        assertThat(problems).hasSize(1);
+        assertThat(problems.get(0).code()).isEqualTo("type");
+        assertThat(problems.get(0).locator()).isEqualTo("/");
+        assertThat(problems.get(0).message()).isEqualTo("violates 'type'");
+        assertThat(problems.get(0).message()).doesNotContain("seven");
+    }
+
+    @Test
+    void validateRejectsAnOutOfRangeOrFractionalInt() {
+        AvroSchemaParser artifact = artifactFor(103, AVRO_WIDGET);
+        for (Object defective : List.of(2147483648L, 2.5d, new BigInteger("1099511627776"), Float.NaN)) {
+            List<ValidationProblem> problems = problemsOf(
+                    artifact.validate(widget(AVRO_WIDGET, defective, null), ParseOptions.DEFAULT));
+            assertThat(problems).extracting(ValidationProblem::code).containsExactly("type");
+        }
+    }
+
+    @Test
+    void validateRejectsABytesFieldCarryingAByteArray() {
+        String schema = "{\"type\":\"record\",\"name\":\"B\",\"fields\":[{\"name\":\"b\",\"type\":\"bytes\"}]}";
+        AvroSchemaParser artifact = artifactFor(104, schema);
+        GenericData.Record datum = new GenericData.Record(new Schema.Parser().parse(schema));
+        datum.put("b", new byte[]{ 1, 2, 3 });
+        List<ValidationProblem> problems = problemsOf(artifact.validate(datum, ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).containsExactly("type");
+    }
+
+    @Test
+    void validateRejectsAFixedOfTheWrongSize() {
+        String schema = "{\"type\":\"fixed\",\"name\":\"Digest\",\"size\":4}";
+        AvroSchemaParser artifact = artifactFor(105, schema);
+        Schema fixedSchema = new Schema.Parser().parse(schema);
+        assertThat(artifact.validate(new GenericData.Fixed(fixedSchema, new byte[]{ 1, 2, 3 }), ParseOptions.DEFAULT))
+                .isInstanceOf(Result.Problems.class);
+        assertThat(artifact.validate(new GenericData.Fixed(fixedSchema, new byte[]{ 1, 2, 3, 4 }), ParseOptions.DEFAULT))
+                .isInstanceOf(Result.Value.class);
+    }
+
+    @Test
+    void validateRejectsAnEnumSymbolOutsideTheSchema() {
+        String schema = "{\"type\":\"enum\",\"name\":\"Shade\",\"symbols\":[\"RED\",\"BLUE\"]}";
+        AvroSchemaParser artifact = artifactFor(106, schema);
+        Schema enumSchema = new Schema.Parser().parse(schema);
+        List<ValidationProblem> problems = problemsOf(
+                artifact.validate(new GenericData.EnumSymbol(enumSchema, "GREEN"), ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).containsExactly("enum");
+        assertThat(artifact.validate(new GenericData.EnumSymbol(enumSchema, "RED"), ParseOptions.DEFAULT))
+                .isInstanceOf(Result.Value.class);
+    }
+
+    @Test
+    void validateResolvesUnionsAsTheWriterDoes() {
+        String schema = "[\"null\",\"int\"]";
+        AvroSchemaParser artifact = artifactFor(107, schema);
+        assertThat(artifact.validate(7, ParseOptions.DEFAULT)).isInstanceOf(Result.Value.class);
+        assertThat(artifact.validate(null, ParseOptions.DEFAULT)).isInstanceOf(Result.Problems.class); // a null root is never conformant
+        assertThat(artifact.validate("seven", ParseOptions.DEFAULT)).isInstanceOf(Result.Problems.class);
+        List<ValidationProblem> problems = problemsOf(artifact.validate("seven", ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).containsExactly("union");
+    }
+
+    @Test
+    void validateResolvesNamedUnionBranchesByFullname() {
+        String schema = "[\"null\",{\"type\":\"record\",\"name\":\"Inner\",\"fields\":[{\"name\":\"a\",\"type\":\"int\"}]}]";
+        AvroSchemaParser artifact = artifactFor(108, schema);
+        Schema inner = new Schema.Parser().parse(
+                "{\"type\":\"record\",\"name\":\"Inner\",\"fields\":[{\"name\":\"a\",\"type\":\"int\"}]}");
+        Schema other = new Schema.Parser().parse(
+                "{\"type\":\"record\",\"name\":\"Outer\",\"fields\":[{\"name\":\"a\",\"type\":\"int\"}]}");
+        GenericData.Record innerDatum = new GenericData.Record(inner);
+        innerDatum.put("a", 7);
+        GenericData.Record otherDatum = new GenericData.Record(other);
+        otherDatum.put("a", 7);
+        assertThat(artifact.validate(innerDatum, ParseOptions.DEFAULT)).isInstanceOf(Result.Value.class);
+        List<ValidationProblem> problems = problemsOf(artifact.validate(otherDatum, ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).containsExactly("union");
+    }
+
+    @Test
+    void validateHonoursMaxProblemsAndEncounterOrder() {
+        AvroSchemaParser artifact = artifactFor(109, AVRO_WIDGET_AB);
+        GenericData.Record twoDefects = new GenericData.Record(new Schema.Parser().parse(AVRO_WIDGET_AB));
+        twoDefects.put("a", "not-an-int");
+        twoDefects.put("b", 42); // an int where a string belongs
+        assertThat(problemsOf(artifact.validate(twoDefects, new ParseOptions(1, Map.of())))).hasSize(1);
+        assertThat(problemsOf(artifact.validate(twoDefects, new ParseOptions(10, Map.of())))).hasSize(2);
+    }
+
+    @Test
+    void validateNeverThrowsOnAGarbageDatum() {
+        AvroSchemaParser artifact = artifactFor(110, AVRO_WIDGET);
+        assertThat(artifact.validate(new Object(), ParseOptions.DEFAULT)).isInstanceOf(Result.Problems.class);
+        assertThat(artifact.validate(Boolean.TRUE, ParseOptions.DEFAULT)).isInstanceOf(Result.Problems.class);
+    }
+
+    @Test
+    void validateNullDatumFailsClosed() {
+        AvroSchemaParser artifact = artifactFor(111, "\"null\"");
+        List<ValidationProblem> problems = problemsOf(artifact.validate(null, ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).containsExactly("type");
+    }
+
+    @Test
+    void validateCapsNestingDepthClosed() {
+        String schema = "{\"type\":\"record\",\"name\":\"N\",\"fields\":[{\"name\":\"next\",\"type\":[\"null\",\"N\"]}]}";
+        AvroSchemaParser artifact = artifactFor(112, schema);
+        Schema recursive = new Schema.Parser().parse(schema);
+        GenericData.Record datum = null;
+        for (int i = 0; i < 1200; i++) {
+            GenericData.Record level = new GenericData.Record(recursive);
+            level.put("next", datum);
+            datum = level;
+        }
+        List<ValidationProblem> problems = problemsOf(artifact.validate(datum, ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).contains("type");
+    }
+
+    @Test
+    void validateDoesNotConsultFormatLimits() {
+        // the datum is already materialised; declared-repetition bounds bind the byte path only
+        AvroSchemaParser artifact = artifactFor(113, AVRO_NULL_ITEMS);
+        Schema schema = new Schema.Parser().parse(AVRO_NULL_ITEMS);
+        GenericData.Record datum = new GenericData.Record(schema);
+        datum.put("items", Collections.nCopies(2_000_000, null));
+        assertThat(artifact.validate(datum, ParseOptions.DEFAULT)).isInstanceOf(Result.Value.class);
+        assertThat(artifact.validate(datum, new ParseOptions(1, Map.of("avro.maxDeclaredItems", 1L, "avro.preFlightWalk", 1L))))
+                .isInstanceOf(Result.Value.class);
+    }
+
+    @Test
+    void validateAcceptsAMapWithAValueDatumConformingToTheValueSchema() {
+        String schema = "{\"type\":\"map\",\"values\":\"int\"}";
+        AvroSchemaParser artifact = artifactFor(114, schema);
+        assertThat(artifact.validate(Map.of("k", 1, "j", 2), ParseOptions.DEFAULT)).isInstanceOf(Result.Value.class);
+        List<ValidationProblem> problems = problemsOf(artifact.validate(Map.of("k", "oops"), ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).containsExactly("type");
+    }
+
+    @Test
+    void validateRejectsAMapWithANullKey() {
+        String schema = "{\"type\":\"map\",\"values\":\"int\"}";
+        AvroSchemaParser artifact = artifactFor(115, schema);
+        Map<String, Object> map = new HashMap<>();
+        map.put(null, 1);
+        List<ValidationProblem> problems = problemsOf(artifact.validate(map, ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).containsExactly("type");
+    }
+
+    @Test
+    void validateRejectsAMissingRequiredField() {
+        AvroSchemaParser artifact = artifactFor(116, AVRO_WIDGET_AB);
+        Schema schema = new Schema.Parser().parse(AVRO_WIDGET_AB);
+        GenericData.Record datum = new GenericData.Record(schema);
+        datum.put("a", 7); // b is required — an absent field decodes as null
+        List<ValidationProblem> problems = problemsOf(artifact.validate(datum, ParseOptions.DEFAULT));
+        assertThat(problems).extracting(ValidationProblem::code).containsExactly("type");
     }
 }

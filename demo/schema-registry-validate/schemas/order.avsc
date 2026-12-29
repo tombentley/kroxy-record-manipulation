@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "Order",
+  "namespace": "io.github.tombentley.kroxylicious.manipulation.demo",
+  "doc": "A demo order. Used for both the AVRO and the JSON Schema paths; the JSON sibling is order.schema.json.",
+  "fields": [
+    { "name": "id", "type": "string", "doc": "Order identifier, e.g. ord-1" },
+    { "name": "amount", "type": "double", "doc": "Order total. Note: Avro cannot express the JSON Schema minimum: 0 — see order-negative-amount.json" }
+  ]
+}

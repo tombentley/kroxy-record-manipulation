@@ -26,3 +26,17 @@ Both shapes are payload-scope plugins: they are registered through
 `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`,
 referenced from configuration only as the `via:` of an `ApplyTo` step — never directly
 in `steps:` — and they are the units a `Chain` composes.
+
+*Ordering conformance, domain checks and mutation.* Steps cannot enforce ordering across
+`ApplyTo`s or `Chain`s, so when a pipeline both checks and destroys values, compose
+deliberately: **deframing** (`Deframe`) **→ conformance** (`SchemaRegistryValidate`) **→
+domain validation** (`AvroDomainValidate`/`JsonDomainValidate`) **→ masking/encryption**.
+The deframer sits at the head — everything behind it sees an unframed member whose schema
+identity rides the payload. The rules of thumb: a check belongs on conforming data — run it after
+conformance so it can trust the tree; a check that reads a value belongs before the step that
+destroys it — a mask turns a PAN into a fixed-length stand-in, and every downstream step sees
+the stand-in. The two failure classes stay distinct by construction — a payload that fails its
+schema raises `SchemaConformanceException`; a member that breaks an operator-authored rule
+raises `ValidationException` — attribution travels on the exception type, never on message
+text. Full worked ordering examples live in the Proxy User reference (`AvroDomainValidate`,
+`JsonDomainValidate`).
