@@ -323,4 +323,34 @@ class AvroDomainValidateIT extends BaseIT {
                     .succeedsWithin(Duration.ofSeconds(5));
         }
     }
+
+    @Test
+    void maxMatchesZeroAssertsAbsence(KafkaCluster cluster, Topic topic) {
+        var filter = validationFilter(topic.name(), List.of(Map.of(
+                "path", "$.attrs.fax",
+                "code", "no-fax",
+                "minMatches", 0,
+                "maxMatches", 0,
+                "checks", List.of(Map.of(
+                        "kind", "any",
+                        "check", "false",
+                        "message", "fax is never permitted")))));
+        var config = proxy(cluster)
+                .addToFilterDefinitions(filter)
+                .addToDefaultFilters(filter.name());
+
+        try (var tester = kroxyliciousTester(config);
+                var producer = tester.producer(Serdes.String(), Serdes.ByteArray(), NO_RETRY_PRODUCER)) {
+
+            assertThat(producer.send(new ProducerRecord<>(topic.name(), "my-key",
+                    framed(2, envelope(Map.of("name", "x"))))))
+                    .succeedsWithin(Duration.ofSeconds(5));
+
+            assertThat(producer.send(new ProducerRecord<>(topic.name(), "my-key",
+                    framed(2, envelope(Map.of("fax", "02079460000"))))))
+                    .failsWithin(Duration.ofSeconds(5))
+                    .withThrowableThat()
+                    .withCauseInstanceOf(InvalidRecordException.class);
+        }
+    }
 }
