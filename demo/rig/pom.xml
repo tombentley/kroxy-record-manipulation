@@ -72,6 +72,14 @@
       <artifactId>manipulation-avro-validate</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
+    <!-- manipulation-frame — the Deframe (and Reframe) steps. Required ahead of every framed step:
+         without it on the proxy classpath every framed scenario dies at startup with
+         "Unknown plugin instance for name 'Deframe'". -->
+    <dependency>
+      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+      <artifactId>manipulation-frame</artifactId>
+      <version>0.1.0-SNAPSHOT</version>
+    </dependency>
     <!-- Needed by the record tool (SendRecord) to produce records; also on the proxy classpath
          so the demo runs one classpath for everything. -->
     <dependency>
