@@ -31,7 +31,10 @@
 #   $.card.number → "0000000000000000"   the PAN stand-in (a string position; coerces directly)
 #   $..cvv        → "000"                every cvv at any depth (here: exactly /card/cvv)
 #   $.card.holder → "***"                the cardholder name
-# Untouched positions (id, amount, expiry, loyaltyTier, notes, meta) are never copied.
+#   $.card.expiry → 0                    epoch day 0 — the YAML literal is an int (the wire type of
+#                                        logicalType: date), and the position's logical type is what
+#                                        renders it as 1970-01-01; see the README's callout
+# Untouched positions (id, amount, loyaltyTier, notes, meta) are never copied.
 #
 # On failures: this manipulation's onError policy is `respond`. On the fetch path that rewrites
 # each failed partition in place — records=null and INVALID_RECORD — sibling partitions deliver
@@ -97,3 +100,5 @@ filterDefinitions:
                                 with: "000"
                               - path: $.card.holder
                                 with: "***"
+                              - path: $.card.expiry     # epoch day 0 — int into the logicalType: date position
+                                with: 0

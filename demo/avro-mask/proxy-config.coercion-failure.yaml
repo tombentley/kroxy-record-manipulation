@@ -12,6 +12,8 @@
 # on this fetch path the failed partition is rewritten to records=null with INVALID_RECORD,
 # so the consumer sees the partition error and no record — not the failing one, not its
 # already-masked siblings — crosses. No half-masked member leaves the proxy.
+# masks[4] (the well-formed expiry stand-in, the same shape as the main config) sits behind
+# the failing entry and is never reached.
 #
 # Fix: correct the replacement (or the position's type) and restart the proxy
 # (demo/rig/up.sh with the main config).
@@ -79,3 +81,5 @@ filterDefinitions:
                                 with: "***"
                               - path: $.amount            # <-- a string literal into a long position
                                 with: "not a number"
+                              - path: $.card.expiry     # well-formed, but behind the failing masks[3] — never reached
+                                with: 0

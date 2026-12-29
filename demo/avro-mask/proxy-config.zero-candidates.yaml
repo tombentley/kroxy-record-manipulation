@@ -81,3 +81,5 @@ filterDefinitions:
                                 with: "000"
                               - path: $.card.holder
                                 with: "***"
+                              - path: $.card.expiry     # well-formed — the artifact poisons on masks[0] regardless
+                                with: 0

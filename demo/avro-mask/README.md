@@ -14,7 +14,9 @@ Run from the repository root. Needs: podman, curl, jq, JDK 21+, Maven (`mvn inst
   `pay-direct` — produced bypassing the proxy — is masked identically.
 - Replacements coerced to the position's schema; member re-encoded under the **same schema id** —
   schema-valid by construction, framing untouched.
-- Deep scan (`$..cvv`), plain positions (`$.card.number`, `$.card.holder`); unselected positions never copied.
+- Deep scan (`$..cvv`), plain positions (`$.card.number`, `$.card.holder`), a logical-date int
+  (`$.card.expiry` → `1970-01-01`); the unselected showcase is carried by `id`, `amount`, `loyaltyTier`,
+  `notes`, `meta` alone.
 - `record consume` prints pretty JSON (ISO dates), not mojibake.
 - A tombstone passes through uninspected — absent member returned reference-identical, no mask runs.
 - Where a broken mask dies: **startup** (bad `withBase64`), **first record** (schema-relative poison),
@@ -35,6 +37,7 @@ This demo owns no requirements; it demonstrates the Avro masking path on the fet
 |---|---|---|
 | — | Masked positions coerced; member re-encoded under the same schema id; `clientSubject` positively matches — `analytics` masked, `fraud-investigator` pristine | Parts 2–3; `proxy-config.yaml` |
 | — | `$..cvv` deep scan; `date` rides the wire as an epoch day, prints ISO both directions | Parts 1–3 |
+| — | Mask literals are wire-typed, not calendar-typed — an integer literal coerces into the `logicalType: date` int position (`with: 0` → epoch day 0); ISO strings never coerce into int positions | Parts 2–3; `proxy-config.yaml`; `MaskCoercionTest#integerCoercesToStampAndDayLogicalTypes`, `#stringAndBooleanNeverCoerceToInt` |
 | FR-PLG-05 | Tombstone passes through — the default presence behaviour, reached by composition; no gate configured | Parts 2–3; `--tombstone` |
 | — | Detection-time split, fetch path: startup (`withBase64`), first record (poison), every record (coercion), non-conformant bytes (head fails closed); failed partition rewritten `records=null` + `INVALID_RECORD` | Parts 4a–4d |
 
@@ -51,7 +54,7 @@ dates only.
 | Demo SCRAM-SHA-512 dummy credentials committed to the repo and embedded on the command line (shell history) | **No mitigation** by design — dummy, worthless elsewhere, must never be reused; rotating means editing `demo/rig/lib.sh` and recreating the broker |
 | Anyone "reusing" the YAML as a production template | Hand-wired single-cluster topology; failure semantics (partition rewritten `records=null` + `INVALID_RECORD`) documented here and in the module README — not a deployment shape |
 | Masking mistaken for encryption | Masking is **redaction, not confidentiality** — stand-ins are predictable; masked bytes are fully readable to anyone with broker access |
-| This config's mask list mistaken for a complete redaction policy | Three positions only — a PAN in `notes` or `meta` is **not** masked; a real policy enumerates every copy |
+| This config's mask list mistaken for a complete redaction policy | Four positions only — a PAN in `notes` or `meta` is **not** masked; a real policy enumerates every copy |
 | Overclaiming deny-by-default redaction | `clientSubject` matches **positively only** (`withName`) — there is no negation. Unmatched or absent principals see raw data; that is inherent to positive matching, not a bug, and not deny-by-default. A deny-list is a filter feature, not a demo tweak |
 | A client bypassing the proxy on the fetch path (`:9092` direct) | **By design** — direct access is unauthenticated and pristine; redaction exists at the proxy boundary only, and it does not defeat the mask for proxied consumers: `analytics`' fetch is masked however the record was produced |
 
@@ -158,12 +161,20 @@ demo/rig/record consume --bootstrap localhost:9092 --registry-url "$REGISTRY_URL
 `consume` prints a header line (partition, offset, key) then pretty-printed JSON — ISO dates, real strings.
 The first record, as `analytics`, carries `"number" : "0000000000000000"`, `"cvv" : "000"`,
 `"holder" : "***"`, the pristine `id`, `amount` (`12050`), `loyaltyTier` (`GOLD`), `notes` and `meta`, and
-`"expiry" : "2029-12-31"` decoded from the epoch day — nothing outside the selected positions changed.
+`"expiry" : "1970-01-01"` — the mask writes epoch day 0 — and nothing outside the selected positions changed.
+
+> **The date stand-in is an int on the wire.** The mask knows wire types, not calendars: dates on the wire
+> are ints, so the YAML literal is `with: 0` — epoch day 0 — and the position's
+> `logicalType: date`, not the YAML literal, is what supplies the stand-in's meaning. ISO strings never
+> coerce into `int` positions (`MaskCoercionTest#stringAndBooleanNeverCoerceToInt`); integer literals do
+> (`MaskCoercionTest#integerCoercesToStampAndDayLogicalTypes`). The re-encoded record stays schema-valid
+> under the same schema id with the stand-in in place, and `record consume` renders it `1970-01-01` —
+> legible redaction, never a plausible expiry.
 
 | Key | `analytics` | `fraud-investigator` | direct `:9092` |
 |---|---|---|---|
-| `pay-masked-1` | PAN/CVV/holder redacted; `id`, `amount`, `expiry`, `loyaltyTier`, `notes`, `meta` unchanged; same schema id | pristine (`4111…`, `Ada Lovelace`, `123`) | pristine |
-| `pay-masked-2` | same shape; `notes` null | pristine (`5500…`, `Grace Hopper`, `321`) | pristine |
+| `pay-masked-1` | PAN/CVV/holder/expiry redacted; `id`, `amount`, `loyaltyTier`, `notes`, `meta` unchanged; same schema id | pristine (`4111…`, `Ada Lovelace`, `123`, `2029-12-31`) | pristine |
+| `pay-masked-2` | same shape with `expiry` `1970-01-01`; `notes` null | pristine (`5500…`, `Grace Hopper`, `321`, `2030-08-31`) | pristine |
 | `pay-direct` | **redacted identically** — never went through the proxy on the way in; it is in the path on the way out | pristine | pristine |
 | `pay-tomb` | `tombstone (null value)` | `tombstone (null value)` | `tombstone (null value)` |
 
@@ -224,8 +235,9 @@ demo/rig/record consume --bootstrap localhost:9199 --registry-url "$REGISTRY_URL
 
 `FAILED`, as in 4b — the log names `masks[3]`, locator `/amount`, and `cannot be coerced to long`: the
 configured path, the locator and the expected type, never a value. Entries 0–2 (PAN, cvv, holder) matched
-and the tree was mutated in memory — no record crossed; the partition is rewritten wholesale. No member
-ever crosses half-masked. (Bring the main config back up with `up.sh --config demo/avro-mask/proxy-config.yaml`.)
+and the tree was mutated in memory; `masks[4]` (the expiry stand-in, the same well-formed shape as the main
+config) sits behind the failing entry and is never reached. No record crossed; the partition is rewritten
+wholesale. No member ever crosses half-masked. (Bring the main config back up with `up.sh --config demo/avro-mask/proxy-config.yaml`.)
 
 **4d. Non-conformant bytes — the head fails closed, and the mask never runs** (the main config; this is deliberately last)
 
@@ -253,9 +265,9 @@ position/value mismatch (coercion); non-conformant bytes = the head fails closed
 
 - Change the stand-ins in `proxy-config.yaml` and re-run Part 3: `$..cvv` → `with: "XXX"`. (`withBase64`
   binds only to `bytes`/`fixed` positions — this schema has none; those stories live in the unit tests.)
-- Replace a whole subtree: swap the two card-field masks for
-  `- { path: $.card, with: { number: "0000000000000000", cvv: "000", holder: "***", expiry: 21914 } }` —
-  recursively coerced (`21914` is the epoch day for 2029-12-31, an int on the wire).
+- Replace a whole subtree: swap the `$.card` masks for
+  `- { path: $.card, with: { number: "0000000000000000", cvv: "000", holder: "***", expiry: 0 } }` —
+  recursively coerced, the same epoch-day-0 stand-in as `masks[3]` in `proxy-config.yaml`.
 - Replace a nullable position with Avro null: add `- { path: $.notes, with: null }` — the explicit null
   coerces into the null branch of the union.
 - Mask an enum: add `- { path: $.loyaltyTier, with: BRONZE }` — the symbol must exist in the enum.

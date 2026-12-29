@@ -76,3 +76,5 @@ filterDefinitions:
                                 with: "000"
                               - path: $.card.holder
                                 with: "***"
+                              - path: $.card.expiry     # well-formed — startup dies on masks[0] before binding reaches it
+                                with: 0
