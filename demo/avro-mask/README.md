@@ -186,10 +186,11 @@ pristine by construction.
 
 ### Part 4 — where a broken configuration dies (fetch path)
 
-Detection time is part of the plugin's contract — and on the fetch path the blast radius is the partition:
-a failing member fails the batch, `respond` rewrites the partition to `records=null` with `INVALID_RECORD`,
-and `consume` prints `FAILED` naming the offset (treat the message, not the class). Part 4d is deliberately
-last — it bricks the partition.
+Detection time is part of the plugin's contract — and on the fetch path the blast radius is the batch's
+partition: a failing member fails it wholesale, `respond` rewrites it to `records=null` with `INVALID_RECORD`,
+and `consume` prints `FAILED` naming the offset (treat the message, not the class). Only the matched
+subject runs the chain, so only its fetch fails — `fraud-investigator` keeps reading throughout.
+Part 4d is deliberately last: it bricks the partition for the matched subject.
 
 **4a. Startup — `withBase64` that does not decode** (`proxy-config.bad-base64.yaml`)
 
@@ -233,8 +234,9 @@ demo/rig/record consume --bootstrap localhost:9199 --registry-url "$REGISTRY_URL
   --sasl-mechanism SCRAM-SHA-512 --sasl-jaas-config "$ANA"
 ```
 
-`FAILED`, as in 4b — the log names `masks[3]`, locator `/amount`, and `cannot be coerced to long`: the
-configured path, the locator and the expected type, never a value. Entries 0–2 (PAN, cvv, holder) matched
+`FAILED`, as in 4b — the log names the mask's path `$.amount`, locator `/amount`, and `cannot be coerced
+to long` (the failing entry is `masks[3]` in the config): the configured path, the locator and the expected
+type, never a value. Entries 0–2 (PAN, cvv, holder) matched
 and the tree was mutated in memory; `masks[4]` (the expiry stand-in, the same well-formed shape as the main
 config) sits behind the failing entry and is never reached. No record crossed; the partition is rewritten
 wholesale. No member ever crosses half-masked. (Bring the main config back up with `up.sh --config demo/avro-mask/proxy-config.yaml`.)
@@ -251,10 +253,11 @@ demo/rig/record consume --bootstrap localhost:9199 --registry-url "$REGISTRY_URL
 ```
 
 The proxy does not police writes — the raw bytes are in the topic. The fetch fails at the Deframe head:
-`SchemaConformanceException`, a conformance fault, **not a mask failure** — the mask never ran. This record
-bricks the partition for every later consume of `orders` — fail-closed at partition granularity, the
-fetch-path twin of the produce-side KIP-467 short-circuit (see *Error handling* in the
-[Proxy User reference](../../docs/proxy-user-reference.adoc)). The way past it here is `demo/rig/down.sh`,
+`SchemaConformanceException`, a conformance fault, **not a mask failure** — the mask never ran. For the
+matched subject this record bricks the partition for every later consume of `orders` — fail-closed at
+partition granularity, the fetch-path twin of the produce-side KIP-467 short-circuit (see *Error handling*
+in the [Proxy User reference](../../docs/proxy-user-reference.adoc)). Unmatched subjects are not touched:
+`fraud-investigator` never runs the chain and keeps reading. The way past it here is `demo/rig/down.sh`,
 or `--fresh`. Part 4d is deliberately last.
 
 **The split in one line:** startup = binding mistakes; first record = schema-relative verdicts; every record =
