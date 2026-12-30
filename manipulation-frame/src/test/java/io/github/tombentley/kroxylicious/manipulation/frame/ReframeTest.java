@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
@@ -42,8 +43,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>The two modes are exercised separately: with {@code targetService} the target entry is fetched and carried;
  * without it no registry is named anywhere and no fetch may happen — those cases run against a context whose
- * {@code serviceClient} blows up, proving the no-registry-I/O mode performs none. Members are minted as deframed
- * trees, exactly as the read stage produces them.</p>
+ * {@code serviceClient} blows up, proving the no-registry-I/O mode performs none. Members are produced by the
+ * real resolving head and read step ({@code SchemaResolution} then {@code ReadAvro}), exactly as they arrive in
+ * a pipeline.</p>
  */
 class ReframeTest {
 
@@ -79,10 +81,14 @@ class ReframeTest {
         registry.close();
     }
 
-    private PayloadTransform deframer(String framing, String idHeader) {
-        return new Deframe().configure(
-                new Deframe.Config("registry", framing, idHeader, null, null, null),
+    private PayloadTransform resolver(String framing, String idHeader) {
+        return new SchemaResolution().configure(
+                new SchemaResolution.Config(framing, "registry", idHeader, null, null),
                 FrameTestSupport.serviceContext(client));
+    }
+
+    private PayloadTransform reader() {
+        return new ReadAvro().configure(new ReadAvro.Config(null, null), NO_SERVICES);
     }
 
     private PayloadTransform reframe(Long targetId, String encoding) {
@@ -96,9 +102,18 @@ class ReframeTest {
                 FrameTestSupport.serviceContext(client));
     }
 
-    private Payload deframeAvroMember(PayloadTransform deframer, long id, String datum) {
-        byte[] member = FrameTestSupport.frame(id, FrameTestSupport.avroBinary(STRING_SCHEMA, "s", datum));
-        Result<Payload> result = deframer.apply(Payload.ofBytes(ByteBuffer.wrap(member)), PayloadContext.simple())
+    private Payload readAvroMember(String framing, String idHeader, long id, String datum) {
+        return readAvroMember(framing, idHeader, id, datum, PayloadContext.simple());
+    }
+
+    private Payload readAvroMember(String framing, String idHeader, long id, String datum, PayloadContext context) {
+        byte[] payload = FrameTestSupport.avroBinary(STRING_SCHEMA, "s", datum);
+        byte[] member = "header".equals(framing) ? payload : FrameTestSupport.frame(id, payload);
+        Result<Payload> resolved = resolver(framing, idHeader)
+                .apply(Payload.ofBytes(ByteBuffer.wrap(member)), context)
+                .toCompletableFuture().join();
+        Result<Payload> result = reader()
+                .apply(((Result.Value<Payload>) resolved).root(), context)
                 .toCompletableFuture().join();
         return ((Result.Value<Payload>) result).root();
     }
@@ -120,8 +135,7 @@ class ReframeTest {
 
     @Test
     void aNoOpReframePassesTheMemberThroughReferenceIdentical() {
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframe(null, null);
         Result<Payload> result = reframe.apply(member, PayloadContext.simple()).toCompletableFuture().join();
         assertThat(((Result.Value<Payload>) result).root()).isSameAs(member);
@@ -129,8 +143,7 @@ class ReframeTest {
 
     @Test
     void aTargetIdReTagsTheMemberAndTheBoundaryReEncodesForIt() {
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframe(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
@@ -144,8 +157,7 @@ class ReframeTest {
     void aTargetIdReTagWithoutATargetServicePerformsNoRegistryIO() {
         // reframe(null-encoding, no service) against a context whose serviceClient blows up — the migration
         // case: the carried entry rides under the new id, no registry is consulted
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframe(43L, null);
         Result<Payload> result = reframe.apply(member, PayloadContext.simple()).toCompletableFuture().join();
         Payload reTagged = ((Result.Value<Payload>) result).root();
@@ -156,8 +168,7 @@ class ReframeTest {
 
     @Test
     void anAdoptingTargetIdFetchesAndCarriesTheTargetEntry() {
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframeAdopting(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
@@ -170,8 +181,7 @@ class ReframeTest {
 
     @Test
     void anEncodingChangeReEncodesWithoutTouchingTheDatum() {
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframe(null, "json");
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
@@ -184,8 +194,7 @@ class ReframeTest {
 
     @Test
     void anUnknownTargetIdFailsPermanentlyWhenAnAdoptingServiceIsNamed() {
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframeAdopting(404L, null);
         Throwable error = await(reframe.apply(member, PayloadContext.simple()));
         assertThat(error).isInstanceOf(PermanentTransformException.class);
@@ -194,8 +203,7 @@ class ReframeTest {
     @Test
     void anUnknownTargetIdPassesWithoutAServiceBecauseNoneIsConsulted() {
         // without targetService there is no fetch to fail — the operator asserted content-identity
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframe(404L, null);
         Result<Payload> result = reframe.apply(member, PayloadContext.simple()).toCompletableFuture().join();
         assertThat(((Result.Value<Payload>) result).root().schemaId())
@@ -205,8 +213,7 @@ class ReframeTest {
     @Test
     void aRegistryOutageForTheTargetYieldsTemporaryFailures() {
         registry.registerRaw(500, 500, "{\"error_code\":50001,\"message\":\"boom\"}");
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframeAdopting(500L, null);
         Throwable error = await(reframe.apply(member, PayloadContext.simple()));
         assertThat(error).isInstanceOf(TemporaryTransformException.class);
@@ -241,8 +248,7 @@ class ReframeTest {
 
     @Test
     void anEncodingThatDoesNotFitTheFormatFailsPermanently() {
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframe(null, "strict");
         Throwable error = await(reframe.apply(member, PayloadContext.simple()));
         assertThat(error).isInstanceOf(PermanentTransformException.class)
@@ -251,8 +257,7 @@ class ReframeTest {
 
     @Test
     void reFramingAcrossFormatsFailsPermanently() {
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframeAdopting(44L, null); // a JSON schema
         Throwable error = await(reframe.apply(member, PayloadContext.simple()));
         assertThat(error).isInstanceOf(PermanentTransformException.class)
@@ -270,8 +275,7 @@ class ReframeTest {
     @Test
     void aTargetIdBeyondTheSignedIntRangeFailsPermanentlyAtRecordTime() {
         // the binding is wide on purpose — the range rule lives at record time, against the member's framing
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         long tooWide = 1L << 32;
         PayloadTransform reframe = reframe(tooWide, null);
         Throwable error = await(reframe.apply(member, PayloadContext.simple()));
@@ -297,8 +301,7 @@ class ReframeTest {
 
     @Test
     void theCarriedDatumSurvivesATargetIdRewriteByteIdentically() {
-        PayloadTransform deframer = deframer("confluent", null);
-        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframeAdopting(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
@@ -311,8 +314,6 @@ class ReframeTest {
 
     @Test
     void aHeaderFramedTargetRewriteCarriesTheNewIdInTheHeader() {
-        PayloadTransform deframer = deframer("header", "__value_schema_id");
-        byte[] payload = FrameTestSupport.avroBinary(STRING_SCHEMA, "s", "tofu");
         PayloadContext context = new PayloadContext() {
             private final PayloadContext simple = PayloadContext.simple();
 
@@ -332,9 +333,7 @@ class ReframeTest {
                         "__value_schema_id", ByteBuffer.wrap(new byte[]{ 0, 0, 0, 42 })));
             }
         };
-        Result<Payload> deframed = deframer.apply(Payload.ofBytes(ByteBuffer.wrap(payload)), context)
-                .toCompletableFuture().join();
-        Payload member = ((Result.Value<Payload>) deframed).root();
+        Payload member = readAvroMember("header", "__value_schema_id", 42L, "tofu", context);
         PayloadTransform reframe = reframe(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, context)
                 .toCompletableFuture().join()).root();

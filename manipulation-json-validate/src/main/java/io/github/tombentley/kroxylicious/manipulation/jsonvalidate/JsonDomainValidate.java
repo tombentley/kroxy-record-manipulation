@@ -65,7 +65,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * copy, re-encode or write; the step observes and passes. On failure the step completes exceptionally, which
  * the pipeline turns into a step failure attributed to this plugin, and the filter's {@code onError} policy then
  * applies — produce-side {@code respond} maps it to {@code INVALID_RECORD}. A payload problem (the bytes are
- * not JSON, a member that was not deframed) fails permanently as a
+ * not JSON, a member that was not resolved) fails permanently as a
  * {@linkplain SchemaConformanceException}; a member that conformed to its schema but broke a configured rule
  * fails permanently as a {@linkplain ValidationException}. The two are distinguished by type — a business-rule
  * fault is never attributed as a schema/deserialization fault, and vice versa. The enclosing
@@ -86,10 +86,10 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *
  * <p>Two parse modes, discriminated by the presence of {@code service} — and by nothing else:</p>
  * <ul>
- *   <li><strong>{@code service} configured</strong> — the member is a deframed JSON member: a {@code Deframe}
+ *   <li><strong>{@code service} configured</strong> — the member is a resolved JSON member: a {@code SchemaResolution}
  *       step ahead of this one stripped the framing and tagged the payload with the schema identity. The schema
  *       id is resolved against the named registry (fetch-coalesced, cached per id); the tree is the one the
- *       member already carries — no re-parse. A member that was not deframed fails permanently with a message
+ *       member already carries — no re-parse. A member that was not resolved fails permanently with a message
  *       naming the missing step. The registry schema is used <em>only</em> for a best-effort warning: when it pins a position the entry's
  *       path can select to a CEL-mappable set of types
  *       ({@code type}/{@code enum}/{@code const}, through {@code anyOf}/{@code oneOf}/{@code allOf} and local
@@ -167,7 +167,7 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
      * Configuration for the plugin.
      * @param service optional; the name of the {@code SchemaRegistryClientFactory} named service to resolve the
      *               carried schema id against. Absent: the member is unframed strict JSON. Byte-carrying: the member is a
-     *               deframed JSON member (a {@code Deframe} step ahead stripped the framing; the tree is the
+     *               resolved JSON member (a {@code SchemaResolution} + {@code ReadJson} step ahead parsed the member; the tree is the
      *               carried one — no re-parse)
      * @param treeType optional tree-type token pinning the flavor the framed mode uses (matched
      *               case-insensitively, e.g. {@code jackson2}); requires {@code service}. Absent: the single
@@ -506,13 +506,13 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
                     return CompletableFuture.failedFuture(e);
                 }
             }
-            // framed: the member must arrive deframed — a Deframe step ahead of this one stripped the framing
+            // framed: the member must arrive resolved — a resolving + read step ahead of this one parsed the member
             // and tagged the payload with the schema identity; fail closed naming the missing step otherwise
             io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
             if (carried == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
                         "member carries no schema identity — a deframing step is not configured; "
-                                + "prepend Deframe (manipulation-frame) to the pipeline"));
+                                + "prepend SchemaResolution and ReadJson to the pipeline"));
             }
             Long contentId = intContentId(carried);
             if (contentId == null) {

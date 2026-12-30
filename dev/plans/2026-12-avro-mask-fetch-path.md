@@ -1,5 +1,8 @@
 # Plan — AvroMask demo, fetch path: per-consumer redaction, real decoding, a tighter Chain
 
+> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the head is `SchemaResolution → ReadAvro` (the `Deframe` name is gone; `ReadAvro` owns the declared-items bound and the pre-flight walk); references to the redundant `SchemaRegistryValidate` in the `Chain` now read `SchemaValidation`.
+
+
 **Status:** proposed 2026-12-29. Supersedes the current `demo/avro-mask/` shape added in 9a9a625.
 Design was settled in the 2026-12-29 evaluation (direction flip, subject targeting, decode tool,
 `SchemaRegistryValidate` removal); this plan is the execution.

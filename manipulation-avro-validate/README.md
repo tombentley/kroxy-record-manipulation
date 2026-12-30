@@ -1,17 +1,17 @@
 # manipulation-avro-validate
 
 The Avro domain-validation plugin: run business-domain checks — CEL predicates over configured paths — on
-Deframed Avro record members in flight, as a payload-scope step.
+Resolved Avro record members in flight, as a payload-scope step.
 
 ## What this module does
 
 **AvroDomainValidate** — a payload-scope plugin, nested in an `ApplyTo` step targeting `recordKey` and/or
-`recordValue`, behind a `Deframe` step in the same pipeline. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
+`recordValue`, behind a `SchemaResolution` (+ `ReadAvro`) step in the same pipeline. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
 maxMatches?, checks: [{kind, check, message}]}` — over the positions the entry's path selects, and fails the
-member (permanently) if any sub-check does not hold. The member arrives deframed — the schema identity rides
+member (permanently) if any sub-check does not hold. The member arrives resolved — the schema identity rides
 the payload (`Payload#schemaId()`) — and the datum is the tree the head decoded, reached through the member's
 own codec tag: framing is not touched here; the registry is consulted for schema *resolution* only. A member
-that was not deframed fails permanently naming the missing step. It never edits a member — on success the member is returned
+that was not resolved fails permanently naming the missing step. It never edits a member — on success the member is returned
 reference-identical; on failure the member never forwards.
 
 ## Public API
@@ -58,7 +58,7 @@ to the tree.
 
 **Not a boundary:** the registry is consulted for schema *resolution* only — a Proxy User who wants schema
 conformance enforced must run `SchemaValidation` ahead of this step (this plugin never re-checks conformance —
-conformance is the previous steps' job; a payload that does not conform fails at `Deframe`, or at
+conformance is the previous steps' job; a payload that does not conform fails at the read step, or at
 `SchemaValidation`).
 **Not a boundary:** exhaustiveness is strict and permanent by design — see Architecture and decisions; an
 under-covered entry is a configuration fault, not a tolerated drift.

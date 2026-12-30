@@ -11,7 +11,7 @@
 #
 # This is the framed-config-without-SchemaResolution case: record-time, not startup, by design
 # (binding-time cross-checks are a follow-up). Use with:
-#   demo/rig/up.sh --registry apicurio --config demo/proxy-misconfiguration/broken/missing-deframe.yaml
+#   demo/rig/up.sh --registry apicurio --config demo/proxy-misconfiguration/broken/missing-schema-resolution.yaml
 # then produce a framed record with the flagship's `record send` command — it will be rejected with
 # InvalidRecordException naming the missing resolving step.
 ---

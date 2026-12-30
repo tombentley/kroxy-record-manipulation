@@ -7,7 +7,7 @@
 # Kroxylicious demo proxy — deliberately broken: a sub-check no candidate routes to (unreachable sub-check)
 # Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
 #
-# The entry on $.id covers the string branch. The kind: null sub-check admits no position the schema can produce there — a check that can never fire is a configuration failure, reported in the same complete artifact-build pass as any uncovered candidate.
+# The entry on $.id covers the string branch. The kind: "null" sub-check admits no position the schema can produce there — a check that can never fire is a configuration failure, reported in the same complete artifact-build pass as any uncovered candidate.
 #
 # The proxy starts fine: every check here is a schema-relative verdict the startup validation cannot
 # see, so it lands at the FIRST RECORD under this artifact (artifact build), permanently.
@@ -50,13 +50,15 @@ filterDefinitions:
                     plugin: Chain
                     config:
                       steps:
-                        - plugin: Deframe          # 1. framing stripped once, at the head
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                        - plugin: ReadAvro   # 2. the member decoded once, at the read step
                           config: {}
-                        - plugin: AvroDomainValidate       # 2. the values satisfy the business rules
+                        - plugin: SchemaValidation   # 3. the payload conforms to its schema
+                          config: {}
+                        - plugin: AvroDomainValidate       # 4. the values satisfy the business rules
                           config:
                             service: registry
                             validations:
@@ -67,6 +69,6 @@ filterDefinitions:
                                   - kind: string
                                     check: "value.matches('^sub-[0-9]+$')"
                                     message: id must look like sub-<digits>
-                                  - kind: null
+                                  - kind: "null"
                                     check: "true"
                                     message: never fires — the id field is a bare string

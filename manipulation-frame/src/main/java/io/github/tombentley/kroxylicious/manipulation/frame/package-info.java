@@ -9,19 +9,16 @@
  * resolves the schema identity at the head of the pipeline, once — fetching the framed member's registry entry,
  * or attaching a schema by configuration (a file compiled at configure time, or a registry reference probed
  * at configure time) — and does <em>no</em> parsing: the framing prefix is stripped, the entry rides the payload,
- * and every step behind the head sees a pre-parse member. {@link io.github.tombentley.kroxylicious.manipulation.frame.Deframe}
- * is the fused predecessor (frame strip + parse), kept until the readers land. {@code Reframe} is the slim
- * re-targeting step: it re-tags a member a resolving step has seen for a target registry content id under the
- * same framing family and (optionally) a different encoding; with no {@code targetService} it performs no
- * registry I/O at all.
+ * and every step behind the head sees a pre-parse member. {@code Reframe} is the slim re-targeting step: it
+ * re-tags a member a resolving step has seen for a target registry content id under the same framing family and
+ * (optionally) a different encoding; with no {@code targetService} it performs no registry I/O at all.
  *
  * <h2>What this is for</h2>
  * <p>Framing used to be re-implemented inside every framed plugin (framing {@code require} → fetch → parse).
- * This module owns it instead: one built-in head step ({@code SchemaResolution}, or the fused {@code Deframe})
- * produces a pre-parse payload carrying the fetched entry as its resolved schema; every plugin behind the
- * head is framing-free and decodes through the carried entry — one fetch per id per cache
- * lifetime, and (once the readers land) one parse per member across the whole chain, with the registry
- * artifact fetched once per id.</p>
+ * This module owns it instead: one built-in head step ({@code SchemaResolution}) produces a pre-parse payload
+ * carrying the fetched entry as its resolved schema; every plugin behind the head is framing-free and decodes
+ * through the carried entry — one fetch per id per cache lifetime, and one parse per member across the whole
+ * chain (each format's read step parses), with the registry artifact fetched once per id.</p>
  *
  * <h2>Two framing families in this module</h2>
  * <p>{@code confluent} — the magic-byte envelope: one {@code 0x00} byte, a big-endian int32 schema id, then the

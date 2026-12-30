@@ -139,8 +139,9 @@ class AvroMaskIT extends BaseIT {
                         "via", Map.of(
                                 "plugin", "Chain",
                                 "config", Map.of("steps", List.of(
-                                        Map.of("plugin", "Deframe",
+                                        Map.of("plugin", "SchemaResolution",
                                                 "config", Map.of("service", "registry", "framing", "confluent")),
+                                        Map.of("plugin", "ReadAvro", "config", Map.of()),
                                         Map.of("plugin", "AvroMask",
                                                 "config", Map.of("service", "registry", "masks", masks))))))));
         return manipulationFilter(Map.of(
@@ -283,7 +284,7 @@ class AvroMaskIT extends BaseIT {
         try (var tester = kroxyliciousTester(config);
                 var producer = tester.producer(Serdes.String(), Serdes.ByteArray(), NO_RETRY_PRODUCER)) {
 
-            // a bare Avro payload with no Confluent framing — the deframer at the head fails it closed
+            // a bare Avro payload with no Confluent framing — the resolving/read steps at the head fail it closed
             var rejected = producer.send(new ProducerRecord<>(topic.name(), "my-key",
                     avroWidget("4111111111111111", "left at the gate")));
             assertThat(rejected)

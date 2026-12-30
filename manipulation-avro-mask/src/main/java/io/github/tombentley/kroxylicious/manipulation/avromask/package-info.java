@@ -16,12 +16,12 @@
  * by construction, and the same schema re-encodes it.</p>
  *
  * <h2>The parse path</h2>
- * <p>{@code Deframe} (at the head) → {@code schemaForIdAsync} → the carried tree, reached through the member's
- * own codec tag (zero parses in this step) → walk (the entry's path) → coerce → splice in place →
+ * <p>{@code SchemaResolution} + {@code ReadAvro} (at the head) → the carried entry → the carried tree, reached
+ * through the member's own codec tag (zero parses in this step) → walk (the entry's path) → coerce → splice in place →
  * {@code context.write(carriedCodec, tree)}. Unless nothing matched, the member is written back with the
  * carried shell codec, which re-frames at the enclosing {@code ApplyTo}'s boundary — this step never parses,
  * produces or re-applies framing itself. Conformance is the previous steps' job; a payload that does not
- * conform fails at {@code Deframe} or at {@code SchemaValidation}, never reaches the mask. A payload
+ * conform fails at the read step or at {@code SchemaValidation}, never reaches the mask. A payload
  * that is not ours (no tag match) falls back to the strict artifact parse; such a member that <em>does</em>
  * match a mask fails permanently — there is no honest framing to hand the masked datum back with.</p>
  *

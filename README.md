@@ -30,7 +30,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact |
 | `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and its parser artifact (payload validation against a registry schema) |
 | `manipulation-registry-confluent` | Confluent framing-family library: wire framing, the registry client/cache and the named-service factory that creates it (not a plugin) |
-| `manipulation-frame` | `Deframe`, `SchemaResolution` and `Reframe` — the payload-scope framing pipeline: resolves the schema identity at the head, strips framing once, re-frames at the boundary (not a library) |
+| `manipulation-frame` | `SchemaResolution` and `Reframe` — the payload-scope framing pipeline: resolves the schema identity at the head, strips framing once, re-frames at the boundary (not a library) |
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
 

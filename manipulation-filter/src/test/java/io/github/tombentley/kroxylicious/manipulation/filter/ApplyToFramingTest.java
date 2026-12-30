@@ -45,7 +45,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The boundary behaviours that make framed pipelines honest: the byte-compare downgrade (an unedited deframed
+ * The boundary behaviours that make framed pipelines honest: the byte-compare downgrade (an unedited resolved
  * member emits {@code keep()} even though the payload object changed) and the out-of-band framing rewrite (the
  * captured header is rewritten with the carried id at the write-back — or left absent, or left untouched).
  * Plugin resolution is faked; the end-to-end path through the filter is covered by {@code ApplyToBridgeFilterTest}.
@@ -138,7 +138,7 @@ class ApplyToFramingTest {
         }
     }
 
-    /** Re-hands the member out as a "deframed" payload carrying {@code targetId}: bytes identical, object new. */
+    /** Re-hands the member out as a resolved payload carrying {@code targetId}: bytes identical, object new. */
     private static final class RetagPayload implements PayloadTransformService<RetagPayload.Config> {
 
         /** Target schema id, as a long for convenience in tests. */

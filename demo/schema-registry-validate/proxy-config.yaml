@@ -4,13 +4,19 @@
 # Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 #
 
-# Kroxylicious demo proxy: INTO_CLUSTER validation via ApplyTo nesting SchemaValidation.
+# Kroxylicious demo proxy: INTO_CLUSTER validation via ApplyTo nesting Chain ->
+# SchemaResolution -> Read -> SchemaValidation.
 # Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
 #
 # __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
 # Confluent-compatibility API by default — http://localhost:8080/apis/ccompat/v7 — or the
 # Confluent Schema Registry at http://localhost:8081 with --registry confluent).
 # Do not run this file directly; use up.sh.
+#
+# Two topics, one pipeline each — a pipeline names one read step, and the AVRO and JSON readers
+# cannot both read the same member:
+#   orders       AVRO members    — SchemaResolution (framing) -> ReadAvro        -> SchemaValidation
+#   orders-json  JSON members    — SchemaResolution (framing) -> ReadJson        -> SchemaValidation
 #
 # No presence gate is configured, so an absent (tombstone) value passes through by default — the
 # documented default. To fail tombstones instead (the fail-closed form), swap in
@@ -40,7 +46,7 @@ filterDefinitions:
           config:
             url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
       manipulations:
-        - when: { direction: INTO_CLUSTER }
+        - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
           then:
             onError: { policy: respond }
             steps:
@@ -51,9 +57,30 @@ filterDefinitions:
                     plugin: Chain
                     config:
                       steps:
-                        - plugin: Deframe          # 1. framing stripped once, at the head
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                        - plugin: ReadAvro           # 2. the member decoded once, at the read step
+                          config: {}
+                        - plugin: SchemaValidation   # 3. the payload conforms to its schema
+                          config: {}
+        - when: { direction: INTO_CLUSTER, inTopic: { withName: orders-json } }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: ReadJson           # 2. the member decoded once, at the read step
+                          config: {}
+                        - plugin: SchemaValidation   # 3. the payload conforms to its schema
                           config: {}

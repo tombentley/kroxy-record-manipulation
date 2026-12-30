@@ -32,7 +32,7 @@ filterDefinitions:
           config:
             url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
       manipulations:
-        - when: { direction: INTO_CLUSTER }
+        - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
           then:
             onError: { policy: respond }
             steps:
@@ -44,9 +44,31 @@ filterDefinitions:
                     config:
                       steps:
                         - plugin: FailOnNull          # tombstones fail here, before anything else runs
-                        - plugin: Deframe             # 1. framing stripped once, at the head
+                        - plugin: SchemaResolution    # 1. schema resolution at the head — framing stripped, no parse
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                        - plugin: ReadAvro            # 2. the member decoded once, at the read step
+                          config: {}
+                        - plugin: SchemaValidation    # 3. the payload conforms to its schema
+                          config: {}
+        - when: { direction: INTO_CLUSTER, inTopic: { withName: orders-json } }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: FailOnNull          # tombstones fail here, before anything else runs
+                        - plugin: SchemaResolution    # 1. schema resolution at the head — framing stripped, no parse
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: ReadJson            # 2. the member decoded once, at the read step
+                          config: {}
+                        - plugin: SchemaValidation    # 3. the payload conforms to its schema
                           config: {}

@@ -40,7 +40,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * domain-validation step enforces configured business rules on JSON record members in flight. The plugin is
  * payload-scope, nested in an {@code ApplyTo} step targeting the record's value, and runs in two modes, both
  * exercised here produce-side: unframed (no {@code service}; the member is strict JSON) and framed ({@code service}
- * names the registry; a {@code Deframe} step ahead strips the Confluent envelope). Valid records are produced
+ * names the registry; a {@code SchemaResolution} step ahead strips the Confluent envelope and a
+ * {@code ReadJson} step parses the member). Valid records are produced
  * and readable; violating records are short-circuited with a KIP-467 response and never reach the broker.
  *
  * <p>The mock registry is an in-process HTTP server ({@link MockRegistry}); no Docker is required.</p>
@@ -103,11 +104,12 @@ class JsonDomainValidateIT extends BaseIT {
                         "then", Map.of("steps", List.of(Map.of("plugin", "ApplyTo", "config", config)))))));
     }
 
-    private NamedFilterDefinition framedFilter(String topic, List<Map<String, Object>> validations, boolean deframe) {
+    private NamedFilterDefinition framedFilter(String topic, List<Map<String, Object>> validations, boolean resolve) {
         List<Map<String, Object>> steps = new java.util.ArrayList<>();
-        if (deframe) {
-            steps.add(Map.of("plugin", "Deframe",
+        if (resolve) {
+            steps.add(Map.of("plugin", "SchemaResolution",
                     "config", Map.of("service", "registry", "framing", "confluent")));
+            steps.add(Map.of("plugin", "ReadJson", "config", Map.of()));
         }
         steps.add(Map.of("plugin", "JsonDomainValidate",
                 "config", Map.of("service", "registry", "validations", validations)));
@@ -271,8 +273,8 @@ class JsonDomainValidateIT extends BaseIT {
     }
 
     @Test
-    void framedMemberWithoutDeframeFailsPermanently(KafkaCluster cluster, Topic topic) {
-        // service is configured but no Deframe step ran ahead — the member fails closed, naming the missing step
+    void framedMemberWithoutResolvingStepFailsPermanently(KafkaCluster cluster, Topic topic) {
+        // service is configured but no SchemaResolution/ReadJson pair ran ahead — the member fails closed, naming the missing step
         var filter = framedFilter(topic.name(), panValidations(), false);
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)

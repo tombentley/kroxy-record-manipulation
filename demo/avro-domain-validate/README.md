@@ -1,7 +1,7 @@
 # demo/avro-domain-validate
 
 Guided, interactive walkthrough: the payload-scope `AvroDomainValidate` step checking business rules on
-Deframed Avro order records in flight — after `Deframe` strips the framing and a `SchemaValidation`
+Resolved Avro order records in flight — after `SchemaResolution` strips the framing, `ReadAvro` decodes the member and a `SchemaValidation`
 step has checked conformance in the same `Chain` — and rejecting the ones that break the rules with
 `INVALID_RECORD`.
 

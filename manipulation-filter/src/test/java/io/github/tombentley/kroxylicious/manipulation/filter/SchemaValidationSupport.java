@@ -11,27 +11,18 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import org.apache.avro.Schema;
 import org.apache.avro.generic.GenericData;
-import org.apache.avro.generic.GenericDatumReader;
 import org.apache.avro.generic.GenericDatumWriter;
 import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.io.BinaryEncoder;
-import org.apache.avro.io.DecoderFactory;
 import org.apache.avro.io.EncoderFactory;
-
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.kroxylicious.identity.Subject;
 
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec;
-import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ConfluentJsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
@@ -40,8 +31,6 @@ import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
@@ -51,84 +40,7 @@ final class SchemaValidationSupport {
             {"type":"record","name":"Widget","fields":[{"name":"name","type":"string"},{"name":"count","type":"int"}]}
             """;
 
-    static final String JSON_SCHEMA = """
-            {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",
-             "properties":{"name":{"type":"string"}},"required":["name"]}
-            """;
-
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-
     private SchemaValidationSupport() {
-    }
-
-    /**
-     * Builds a payload in the shape Deframe's head produces, for fixture bytes that are a complete member: the
-     * member arrives tree-backed tagged {@code (ShellCodec, id)} and carrying its original buffer — the payload
-     * {@code SchemaValidation} consumes. AVRO is assumed unless the first non-whitespace byte is one of
-     * the JSON openers; the Avro fixtures in this suite all use {@link #AVRO_SCHEMA}.
-     *
-     * <p>For bytes that do not decode as the schema (conformance-failure fixtures), the carried tree is a fresh
-     * empty record — it is never encoded (the original buffer is retained and served verbatim); the tree is a
-     * defective tree, which is what tree-typed AVRO conformance rejects.</p>
-     */
-    static Payload deframed(int schemaId, byte[] member) {
-        byte first = firstNonWhitespace(member);
-        if (first == '{' || first == '[') {
-            return deframedJson(schemaId, new String(member, StandardCharsets.UTF_8));
-        }
-        return deframedAvro(schemaId, member, AVRO_SCHEMA);
-    }
-
-    /** Builds a deframed AVRO payload for the given schema. */
-    static Payload deframedAvro(int schemaId, byte[] member, String schemaText) {
-        return deframedAvroWith(schemaId, new ConfluentAvroGenericCodec(schemaId, new Schema.Parser().parse(schemaText)),
-                member, schemaText);
-    }
-
-    private static Payload deframedAvroWith(int schemaId,
-                                            PayloadCodec<Object> shell,
-                                            byte[] member, String schemaText) {
-        Schema schema = new Schema.Parser().parse(schemaText);
-        Object tree;
-        try {
-            tree = new GenericDatumReader<>(schema).read(null,
-                    DecoderFactory.get().binaryDecoder(member, null));
-        }
-        catch (RuntimeException | IOException e) {
-            // the fixture's bytes are not conformant — a placeholder tree stands in (see deframed()); against a
-            // record schema an empty record is a defective tree, which tree-typed AVRO conformance rejects
-            tree = new GenericData.Record(schema);
-        }
-        return Payload.Tree.of(shell, tree, ByteBuffer.wrap(framed(schemaId, member)),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
-    }
-
-    /** Builds a deframed JSON payload (any valid JSON document — strict-Jackson parse). */
-    static Payload deframedJson(int schemaId, String document) {
-        JsonNode tree;
-        try {
-            tree = MAPPER.readTree(document);
-        }
-        catch (JsonProcessingException e) {
-            // the fixture's document is not JSON — a placeholder tree stands in (see deframed()); the JSON
-            // artifacts parse bytes themselves in the fallback path
-            tree = MAPPER.createObjectNode();
-        }
-        if (tree == null) {
-            tree = MAPPER.createObjectNode();
-        }
-        return Payload.Tree.of(new ConfluentJsonCodec(schemaId), tree,
-                ByteBuffer.wrap(framed(schemaId, document.getBytes(StandardCharsets.UTF_8))),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "JSON", null);
-    }
-
-    private static byte firstNonWhitespace(byte[] bytes) {
-        for (byte b : bytes) {
-            if (b != ' ' && b != '\t' && b != '\n' && b != '\r') {
-                return b;
-            }
-        }
-        return 0;
     }
 
     /** The real built-in compilers (Avro via avro-generic, JSON via jackson2), resolved as the proxy would enumerate them. */
@@ -160,10 +72,6 @@ final class SchemaValidationSupport {
             throw new UncheckedIOException(e);
         }
         return out.toByteArray();
-    }
-
-    static byte[] json(String document) {
-        return document.getBytes(StandardCharsets.UTF_8);
     }
 
     static ResolvedRecord resolved(byte[] key, byte[] value) {

@@ -1,11 +1,10 @@
 # manipulation-frame
 
 The framing pipeline for payload-scope steps: `SchemaResolution` resolves the schema identity at the head of the
-pipeline — and parses nothing — `Deframe` is the fused predecessor (frame strip + parse, kept until the readers
-land), and `Reframe` is the slim re-targeting step: a new target registry content id (and optionally another
-encoding) for a member a resolving step has seen, with no registry I/O of its own unless it is told to adopt a
-target entry. Everything behind the head is framing-free; the schema identity rides the payload; the carried codec
-re-frames at the boundary.
+pipeline — and parses nothing — and `Reframe` is the slim re-targeting step: a new target registry content id
+(and optionally another encoding) for a member a resolving step has seen, with no registry I/O of its own unless
+it is told to adopt a target entry. Everything behind the head is framing-free; the schema identity rides the
+payload; the carried codec re-frames at the boundary.
 
 ## What this module does
 
@@ -15,8 +14,8 @@ compile at fetch, poison-cache — or, for a schema attached by configuration, r
 configure time, or probe a registry reference at configure time), and hand down a pre-parse
 `Payload.SchemaTagged` payload carrying the entry as its resolved schema. The readers downstream decode through the
 carried entry — the registry is named only at the head, never again. `SchemaResolution` is the resolve step; two
-configuration shapes (framed/registry, and configured schema) are documented in its class javadoc. `Deframe` is the
-fused frame-strip-plus-parse step, kept while the readers land. `Reframe` is the one step that changes what a
+configuration shapes (framed/registry, and configured schema) are documented in its class javadoc. `Reframe` is the
+one step that changes what a
 member is *targeting*: a different (pre-existing, pre-registered) registry content id under the same framing
 family and (optionally) a different encoding. With no `targetService` it performs no registry I/O at all — the
 carried entry rides on under the new id; with `targetService` it fetches the target entry at record time and
@@ -29,7 +28,7 @@ step.
 **Internal to this project; deliberately unfrozen.** Built-ins are *configured, not linked against* — Proxy Users
 reference them by implementation name in the proxy configuration, and nothing outside this repository consumes their
 Java types. Not covered by the SPI-compatibility policy; may change in any release. Class javadocs carry the full
-behavioural contract including configuration blocks (see `SchemaResolution`, `Deframe`, `Reframe`); this README
+behavioural contract including configuration blocks (see `SchemaResolution` and `Reframe`); this README
 points at them. The `Framing`/`FramedCodec` SPI types this module's shells implement are covered by the SPI surface
 — see `manipulation-core` and `docs/spi-compatibility.adoc`.
 
@@ -40,15 +39,15 @@ points at them. The `Framing`/`FramedCodec` SPI types this module's shells imple
 | FR-SR-05 (collaborates) | Fetch coalescing, compile at fetch, poison-cache and negative-cache behaviour are unchanged; a resolved member in a validation-only pipeline costs one fetch per id per cache lifetime, not per step. | `SchemaRegistryClient`; `SchemaResolutionTest#theFetchIsCoalescedAcrossCallers`, `anUnknownIdFailsPermanentlyAndIsCached`, `aPoisonedContentFailureIsCachedWithoutRefetching` |
 | D8/D9 (plan-level) | Framing absent/malformed ⇒ permanent at the head; unknown id ⇒ permanent; registry transport failure ⇒ temporary (retriable); zero bytes ⇒ permanent; an already-resolved member ahead of this step ⇒ permanent naming the case; everything attributed to the failing step, member context added by `ApplyTo`; static messages only, code + locator, never payload content or schema text. | `SchemaResolutionTest` (every failure mode); class javadoc |
 | UC-3 (collaborates) | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-core`). | `SchemaValidationIT` (`manipulation-it`) |
-| NFR-SEC-01 | The remaining fused head's decode is bounded on the untrusted side: the `Deframe` Avro pre-flight walk is always on (cannot be disabled for this step) and `avroMaxDecodedItems` caps declared element counts; the `SchemaResolution` head performs no decode at all. The JSON parse is strict Jackson with its built-in streaming constraints. | `Deframe` (`parse` path); `DeframeTest` |
+| NFR-SEC-01 | The `SchemaResolution` head performs no decode at all — every record byte the resolution step touches is bounded by the framing read (a magic byte, an id, a header). Decode is the readers' concern: the `ReadAvro` Avro pre-flight walk is always on (cannot be disabled for that step) and `avroMaxDecodedItems` caps declared element counts; the JSON parse is strict Jackson with its built-in streaming constraints. | `ReadAvro` (`manipulation-format-avro-generic`); `SchemaResolutionTest`, `ReadAvroTest` |
 | D2 (plan-level) | A schema attached by configuration resolves without a frame and without a registry: file mode compiles the document at configure time (hard fail on any fault, bounded to 8 MiB, identity = content hash), registry-reference mode probes at configure time (permanent fault ⇒ fail configuration; transport fault ⇒ degrade to record-time fetch with a warning). | `SchemaResolutionTest` (configured-file and registry-reference shapes) |
-| NFR-PERF-02 (collaborates) | Fetch and compile never run on the calling thread; record decode happens once at the head (with `Deframe`, today; with the readers, at the reader); downstream steps reuse the carried tree through tag identity. | `Deframe`; `DeframeTest#aFramedAvroMemberIsParsedExactlyOnceAcrossSteps` |
+| NFR-PERF-02 (collaborates) | Fetch and compile never run on the calling thread; record decode happens once per member, at the read step (`ReadAvro`/`ReadJson`); downstream steps reuse the carried tree through tag identity. | `ReadAvro`/`ReadJson`; `aFramedAvroMemberIsParsedExactlyOnceAcrossSteps` (format modules) |
 
 Corrections recorded inline: (a) the 2026-12 framing-pipeline plan D1 says framing absence fails with
 `SchemaConformanceException` — as built it is the same `PermanentTransformException` `ConfluentFraming.require`
-threw inside the framed plugins (i.e. unchanged semantics, and it subclasses permanent); (b) plan D9's
-"`SchemaConformanceException` at `Deframe`" is realised for *non-conformance* only, exactly where the artifact
-rejects the payload. The framing-absence failure keeps the wire-format message it has always had.
+throws inside the framed plugins (i.e. unchanged semantics, and it subclasses permanent); (b) non-conformance is
+realised as `SchemaConformanceException` exactly where the artifact rejects the payload (the read step). The
+framing-absence failure keeps the wire-format message it has always had.
 
 ## Threat model
 
@@ -59,7 +58,7 @@ project's accepted top-level risk). **Untrusted:** Kafka clients, the schema reg
 
 | Threat | Mitigation |
 |---|---|
-| A tiny Avro payload declaring a huge array/map drives unbounded allocation at the head | The pre-flight walk is always on at `Deframe` and allocation-free; `avroMaxDecodedItems` (default 1,000,000; 0 disables) caps declared elements; depth caps at 1024 container levels |
+| A tiny Avro payload declaring a huge array/map drives unbounded allocation when the member is decoded | The decode bound lives at the read step: the pre-flight walk is always on at `ReadAvro` and allocation-free; `avroMaxDecodedItems` (default 1,000,000; 0 disables) caps declared elements; depth caps at 1024 container levels |
 | The registry serves a schema whose compiled artifact is hostile (pathological enum, deep nesting) or poison-but-immutable | Compile happens once per (id, flavor) at fetch time on the client's executor, never per record; a flavor that fails to compile is recorded on the entry and served as permanent failure forever; poisoned and negative entries are bounded by the LRU; JDK stack-depth bounds compiler recursion; bounding compile *cost* beyond that has **no mitigation** (accepted: the classpath is the Proxy User's) |
 | Registry outage / 5xx storm → every record waits on HTTP | Fetches run on the client's executor (never the assembly thread); concurrent ids coalesce; transport failures are never cached — an outage surfaces as temporary failures immediately, not as a backlog |
 | A header-framing member carries a wrong or absurd `idBytes` width, or an id wider than int32 | Width checked at binding time (4 or 8 only); an 8-byte id beyond int32 fails permanently naming the header — it cannot be resolvable by the int-id registry client, and pretending otherwise would be a silent mis-frame |
@@ -69,7 +68,7 @@ project's accepted top-level risk). **Untrusted:** Kafka clients, the schema reg
 | A record flows through a pipeline with a resolving step ahead of this one, silently re-tagged with the configured schema | An already-resolved member (a `SchemaTagged` or a `Tree`) fails permanently naming the case — the step only ever accepts the member as it arrives from the wire; mis-wired pipelines fail closed, loudly |
 | A pre-registered target id whose content differs from the source schema (registry migration gone wrong) | In the default mode the proxy takes the operator's content-identity assertion on trust — a mismatched target surfaces downstream as decode/validation failures. In the `targetService` mode the target entry is fetched and carried, so the re-encoded bytes are consistent with the target's schema; a target that cannot encode the carried datum fails permanently at the boundary. Unknown target ids are permanent, and the check needs a named `targetService` — without one there is no fetch to fail |
 | `targetService` names a registry at a non-head step — the one deliberate exception to "the registry is only named on the head" | Explicit in the configuration; opt-in; the client is the shared, coalesced, cache-bounded one; fetch failures keep the permanent/temporary split (unknown id permanent, transport temporary); registration is never performed. Absent `targetService` the step names no registry at all and works in a registryless pipeline |
-| A malicious producer relies on the proxy to decode what a consumer would reject | `Deframe` decodes independently of downstream consumers; a payload that does not conform fails permanently (and with the readers, the reader steps fail closed before any operating step sees non-conformant bytes); failure messages carry code + locator only |
+| A malicious producer relies on the proxy to decode what a consumer would reject | the read steps decode independently of downstream consumers; a payload that does not conform fails permanently at the reader, before any operating step sees non-conformant bytes; failure messages carry code + locator only |
 | Steps behind the head are wrong about what they are looking at (wrong schema id in a tag, wrong tree) | Tag identity is codec-class-`==` + tag-key `equals` (the registry content id); a mismatch deopts to re-encode+parse — always correct, never corruption; a tree that does not fit the codec's `treeType` never enters this step's output |
 | An edited member re-encodes into bytes a conforming reader cannot decode (a step corrupts the tree) | Re-encoding goes through the same shells the framing descriptor was written for; downstream `SchemaValidation` validates the carried Avro tree structurally (tree-typed conformance, `AvroSchemaParser#validate`) as a fail-closed backstop |
 | Poisoned registry entry makes one hot id cost CPU per record | Whole-fetch content failures and compile failures are poison-cached per (id, flavor) for `negativeCacheTtl`; the in-flight future is itself the entry — a hot broken id costs one fetch per TTL |
@@ -90,7 +89,7 @@ are trusted only to be an id the boundary can re-encode.
 - **The resolve head parses nothing.** `SchemaResolution` strips the framing (framed shape) or passes the wire
   bytes verbatim (configured shape), attaches the entry, and returns a pre-parse `SchemaTagged` payload — no
   decode, no artifact selection, no flavor ambiguity at this seam. Decoding is the readers' job, once per member.
-  (`Deframe` remains for pipelines written against the fused head, until the readers land.)
+  (The fused predecessor `Deframe` was removed; the readers are the only decode path.)
 - **Two configuration shapes, exactly one required.** Framed/registry (`framing:` + `service:`, header-family
   `idHeader`/`idBytes`) and configured schema (`schema:` — `file:` + `rawType:` + `compiler:` compiled at
   configure time with a content-hash identity, or `service:` + `contentId:` probed at configure time and resolved
@@ -109,7 +108,7 @@ are trusted only to be an id the boundary can re-encode.
   different framing family with a different registry API; serving them means a `manipulation-registry-confluent-guid`-style
   module (or an extension of the registry client), not a flag on this one. AWS Glue is out of scope; a
   `manipulation-framing-glue` module would bring its own shells, not modes here.
-- **`Deframe` decodes with the registry's artifact, not with the shell codec.** The artifact owns the bound
+- **The read steps decode with the registry's artifact, not with the shell codec.** The artifact owns the bound
   (pre-flight walk, `avroMaxDecodedItems`); the shell owns the wire shape. The two never trade places.
 - **`Reframe` is the one identity-changing step — slim.** It is explicit in the pipeline (it appears in the config
   as a plugin), re-tags the payload (same family, new target id), and changes nothing else — no byte-level
@@ -137,9 +136,9 @@ are trusted only to be an id the boundary can re-encode.
 ## Using it
 
 Configure by implementation name in the proxy YAML — see the class javadocs for the exact `config` blocks of
-`SchemaResolution`, `Deframe` and `Reframe` (slim: optional `targetId`, `encoding`, `targetService` — no
+`SchemaResolution` and `Reframe` (slim: optional `targetId`, `encoding`, `targetService` — no
 `service`, no `treeType`), and [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) for the
-wiring (`SchemaResolution → Read → …` or, today, `Deframe → SchemaValidation → …` inside an `ApplyTo`'s `via:`).
+wiring (`SchemaResolution → Read → …` inside an `ApplyTo`'s `via:`).
 `manipulation-frame` is unfrozen: configuration keys may gain additions; nothing here is a stable API surface for
 plugins to link against.
 

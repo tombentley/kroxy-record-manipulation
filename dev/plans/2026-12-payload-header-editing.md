@@ -1,5 +1,8 @@
 # Plan — Payload-scope header editing (`appendHeader` / `removeLastHeader` on `PayloadContext`)
 
+> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the boundary header-rewrite re-points at the split payload cases (`SchemaTagged`/`Tree` with their `Framing` descriptor); header framing itself is unchanged (D13); this plan's SPI-change section should read as the D1 case rename (`Present` → `Bytes`/`SchemaTagged`/`Tree`).
+
+
 **Status:** proposed 2026-12-21. Standalone capability plan; the motivating plugins land under it, not inside it.
 
 **Goal.** A payload-scope step can **append a header** to, and **remove a header occurrence** from, the

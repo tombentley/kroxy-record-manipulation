@@ -18,7 +18,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * <p>There is deliberately no single "header framing format": Confluent's 16-byte schema GUID headers,
  * numeric big-endian ids (4-byte Confluent-style, 8-byte Apicurio-style) and future families differ in the
  * header name, the value width and the value encoding. A {@code Framing} captures those parameters for its
- * family, so the boundary re-framer and the deframer never guess at them. The matching in-band framing
+ * family, so the boundary re-framer and the resolver never guess at them. The matching in-band framing
  * (a prefix such as the Confluent magic byte) is not described by this type: it re-emits through the
  * payload's bytes and needs no header work. Families whose framing is in-band therefore report
  * {@link #header()} as {@code null} — see {@link Payload#framing()}.</p>

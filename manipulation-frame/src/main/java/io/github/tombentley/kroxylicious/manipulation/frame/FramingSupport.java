@@ -23,12 +23,11 @@ import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.Heade
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.HeaderFraming;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 
 /**
- * Shared machinery for the deframing and re-framing steps: framing token handling, tree-type (flavor) selection
- * and the family → shell-class construction matrix. Not public — both plugins live in this module.
+ * Shared machinery for the pipeline steps: framing token handling, the family → shell-class
+ * construction matrix and the shell caches. Not public — the steps live in this module.
  */
 final class FramingSupport {
 
@@ -66,24 +65,6 @@ final class FramingSupport {
         }
         throw new PluginConfigurationException(
                 "framing '" + framing + "' is not supported; expected 'confluent' (magic byte) or 'header' (id in a record header)");
-    }
-
-    /**
-     * Normalises and validates a {@code treeType:} token.
-     * @param treeType the configured token, or null
-     * @return the normalised token, or null when {@code treeType} was null
-     * @throws PluginConfigurationException for a blank token
-     */
-    static @edu.umd.cs.findbugs.annotations.Nullable String treeTypeToken(@edu.umd.cs.findbugs.annotations.Nullable String treeType) {
-        if (treeType == null) {
-            return null;
-        }
-        String token = treeType.trim().toLowerCase(Locale.ROOT);
-        if (token.isEmpty()) {
-            throw new PluginConfigurationException(
-                    "treeType must not be blank; name a loaded flavor, e.g. treeType: avro-generic or treeType: jackson2");
-        }
-        return token;
     }
 
     /**
@@ -163,88 +144,6 @@ final class FramingSupport {
                     "idBytes is only meaningful for framing: header; the confluent framing carries a signed int32 id");
         }
         return HeaderFraming.INT32_BYTES;
-    }
-
-    /**
-     * Resolves the flavor ({@code treeType}) for one raw schema type at record time. A configured pin must name
-     * a loaded compiler for the raw type; absent a pin, exactly one loaded compiler per raw type is required —
-     * ambiguous raw types fail permanently naming the candidates.
-     * @param pin the configured pin, or null
-     * @param loaded the compilers loaded for the raw type
-     * @param rawType the raw type, for messages
-     * @return the flavor to use
-     * @throws io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException permanently at
-     *         record time when the raw type has no loaded compiler, the pin names none, or the raw type is ambiguous
-     */
-    static TreeType selectTreeType(String pin, List<SchemaCompiler> loaded, String rawType) {
-        if (pin != null) {
-            List<SchemaCompiler> matching = loaded.stream()
-                    .filter(compiler -> compiler.treeType().name().equalsIgnoreCase(pin))
-                    .toList();
-            if (matching.isEmpty()) {
-                String supported = loaded.stream()
-                        .map(compiler -> compiler.treeType().name())
-                        .distinct()
-                        .sorted()
-                        .reduce((a, b) -> a + ", " + b)
-                        .orElse("<none>");
-                throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
-                        "treeType '" + pin + "' names no loaded " + rawType + " schema compiler; supported tree types: "
-                                + supported);
-            }
-            if (matching.size() > 1) {
-                throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
-                        "treeType '" + pin + "' is reported by more than one loaded " + rawType
-                                + " compiler — token names are unique across loaded compilers");
-            }
-            return matching.get(0).treeType();
-        }
-        if (loaded.isEmpty()) {
-            throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
-                    "no loaded schema compiler for raw schema type '" + rawType + "'; no schema compilers are loaded");
-        }
-        if (loaded.size() > 1) {
-            String candidates = loaded.stream()
-                    .map(compiler -> compiler.treeType().name())
-                    .distinct()
-                    .sorted()
-                    .reduce((a, b) -> a + ", " + b)
-                    .orElse("<none>");
-            throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
-                    "more than one " + rawType + " schema compiler is loaded (" + candidates
-                            + "); configure treeType to name the flavor, or remove one from the classpath");
-        }
-        return loaded.get(0).treeType();
-    }
-
-    /**
-     * The flavors named by the pin, validated at configuration time against the loaded compilers (an unknown
-     * pinned token or an ambiguous raw type fails startup, not the first record).
-     * @param pin the configured pin, or null
-     * @param loaded all loaded compilers
-     * @throws PluginConfigurationException for an unknown pinned token
-     */
-    static void checkPinAtStartup(String pin, List<SchemaCompiler> loaded) {
-        if (pin == null) {
-            return; // raw types are validated per record; unknown raw types fail there, naming the type
-        }
-        List<SchemaCompiler> matching = loaded.stream()
-                .filter(compiler -> compiler.treeType().name().equalsIgnoreCase(pin))
-                .toList();
-        if (matching.isEmpty()) {
-            String supported = loaded.stream()
-                    .map(compiler -> compiler.treeType().name())
-                    .distinct()
-                    .sorted()
-                    .reduce((a, b) -> a + ", " + b)
-                    .orElse("<none>");
-            throw new PluginConfigurationException(
-                    "treeType '" + pin + "' names no loaded schema compiler; supported tree types: " + supported);
-        }
-        if (matching.size() > 1) {
-            throw new PluginConfigurationException(
-                    "treeType '" + pin + "' is reported by more than one loaded compiler — token names are unique across loaded compilers");
-        }
     }
 
     /**

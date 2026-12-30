@@ -61,9 +61,9 @@ import io.github.tombentley.kroxylicious.manipulation.validation.check.ZeroCandi
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * Enforces configured business-domain rules on deframed Avro record members, as a payload-scope step:
+ * Enforces configured business-domain rules on resolved Avro record members, as a payload-scope step:
  * nest it in an {@code ApplyTo} step targeting {@code recordKey} and/or {@code recordValue}, behind a
- * {@code Deframe} step in the same pipeline. A rule is a
+ * {@code SchemaResolution} (+ {@code ReadAvro}) step in the same pipeline. A rule is a
  * {@code path} plus one or more sub-checks — boolean predicates written in CEL over the value at each position
  * the path selects — and, optionally, an explicit match cardinality per entry ({@code minMatches}/
  * {@code maxMatches}). The typical use is into a cluster where a member that breaks a business constraint must
@@ -73,7 +73,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * copy, re-encode or write; the step observes and passes. On failure the step completes exceptionally, which
  * the pipeline turns into a step failure attributed to this plugin, and the filter's {@code onError} policy then
  * applies — produce-side {@code respond} maps it to {@code INVALID_RECORD}. A payload problem (a member that
- * was not deframed, a schema id the registry does not know, a payload that does not conform to its schema) fails
+ * was not resolved, a schema id the registry does not know, a payload that does not conform to its schema) fails
  * permanently as a {@linkplain SchemaConformanceException}; a member that conformed to its schema but broke a configured rule
  * fails permanently as a {@linkplain ValidationException}. The two are distinguished by type — a business-rule
  * fault is never attributed as a schema/deserialization fault, and vice versa. The enclosing {@code ApplyTo}
@@ -89,9 +89,9 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *   <li>an <strong>empty</strong> member ({@code Payload.Empty} — the member exists but carries no bytes) is
  *       not Avro — zero bytes fails with a {@linkplain SchemaConformanceException};</li>
  *   <li>a <strong>byte-carrying</strong> member ({@code Payload.Bytes}, {@code Payload.SchemaTagged} or
- *       {@code Payload.Tree}) is a deframed Avro member: the datum the
+ *       {@code Payload.Tree}) is a resolved Avro member: the datum the
  *       head decoded is reached through the member's own codec tag — no re-parse — and walked per entry.
- *       Conformance itself is the earlier steps' job ({@code Deframe}, then {@code SchemaValidation});
+ *       Conformance itself is the earlier steps' job ({@code SchemaResolution} + {@code ReadAvro}, then {@code SchemaValidation});
  *       a payload that does not conform fails there, never gets past the checks. The artifact is still fetched
  *       here — a schema the registry cannot compile fails the member permanently, uncached-flavor semantics
  *       unchanged.</li>
@@ -179,7 +179,7 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
     /**
      * Configuration for the plugin.
      * @param service the name of the {@code SchemaRegistryClientFactory} named service to resolve the carried
-     *        schema id against (required); the member must arrive deframed — a {@code Deframe} step ahead of this
+     *        schema id against (required); the member must arrive resolved — a {@code SchemaResolution} (+ read step) ahead of this
      *        one stripped the framing and tagged the payload
      * @param treeType optional tree-type token pinning the AVRO flavor to check against (matched
      *        case-insensitively, e.g. {@code avro-generic}); absent: the single loaded AVRO compiler
@@ -530,13 +530,13 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
                 return CompletableFuture.failedFuture(new SchemaConformanceException(List.of(
                         new ValidationProblem("parse", "/", "zero bytes is not an AVRO payload"))));
             }
-            // the member must arrive deframed — a Deframe step ahead of this one stripped the framing and
-            // tagged the payload with the schema identity; fail closed naming the missing step otherwise
+            // the member must arrive resolved — a resolving + read step ahead of this one attached the
+            // schema identity and decoded the member; fail closed naming the missing step otherwise
             io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
             if (carried == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "member carries no schema identity — a deframing step is not configured; "
-                                + "prepend Deframe (manipulation-frame) to the pipeline"));
+                        "member carries no schema identity — no resolving step is configured; "
+                                + "prepend SchemaResolution and ReadAvro to the pipeline"));
             }
             Long contentId = intContentId(carried);
             if (contentId == null) {

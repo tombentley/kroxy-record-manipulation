@@ -23,9 +23,9 @@
 # Confluent Schema Registry at http://localhost:8081 with --registry confluent).
 # Do not run this file directly; use up.sh.
 #
-# Deframe fails a non-conformant payload at the head — a payload that does not conform to its
+# ReadAvro fails a non-conformant payload at the read step — a payload that does not conform to its
 # schema never reaches the mask. The conformance-then-destroy ordering lesson lives on in
-# demo/avro-domain-validate; this scenario composes the minimal chain, Deframe → AvroMask.
+# demo/avro-domain-validate; this scenario composes the minimal chain, SchemaResolution → ReadAvro → AvroMask.
 #
 # The masks, chosen on framed Avro, positions the fixtures exercise:
 #   $.card.number → "0000000000000000"   the PAN stand-in (a string position; coerces directly)
@@ -86,11 +86,13 @@ filterDefinitions:
                     plugin: Chain
                     config:
                       steps:
-                        - plugin: Deframe          # 1. framing stripped once, at the head
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: AvroMask         # 2. redact on the way out, never before
+                        - plugin: ReadAvro   # 2. the member decoded once, at the read step
+                          config: {}
+                        - plugin: AvroMask         # 3. redact on the way out, never before
                           config:
                             service: registry
                             masks:

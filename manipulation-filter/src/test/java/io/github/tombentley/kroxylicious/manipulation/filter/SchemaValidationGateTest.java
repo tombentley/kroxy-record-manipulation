@@ -29,10 +29,10 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.validation.SchemaValidation;
 
 /**
- * The composition the presence model exists for: {@code Chain[FailOnNull, Deframe, SchemaValidation, …]}
- * in an {@code ApplyTo} step. The gate fails a null member permanently, naming itself, before the deframer (or
+ * The composition the presence model exists for: {@code Chain[FailOnNull, SchemaResolution, ReadAvro, SchemaValidation, …]}
+ * in an {@code ApplyTo} step. The gate fails a null member permanently, naming itself, before the resolver (or
  * its registry) ever sees the member. Runs through the real {@code ApplyTo} bridge, the real {@code Chain} and
- * the real gate and validator, wired the ways the proxy wires them.
+ * the real gate, resolver, reader and validator, wired the ways the proxy wires them.
  */
 class SchemaValidationGateTest {
 
@@ -62,7 +62,8 @@ class SchemaValidationGateTest {
                     return switch (implementationName) {
                         case "Chain" -> (P) new Chain();
                         case "FailOnNull" -> (P) new FailOnNull();
-                        case "Deframe" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.Deframe();
+                        case "SchemaResolution" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution();
+                        case "ReadAvro" -> (P) new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro();
                         case "SchemaValidation" -> (P) new SchemaValidation();
                         default -> throw new PluginConfigurationException("no plugin named '" + implementationName + "'");
                     };
@@ -79,14 +80,16 @@ class SchemaValidationGateTest {
             }
         };
         Chain.Step gate = new Chain.Step("FailOnNull", null);
-        Chain.Step deframer = new Chain.Step("Deframe",
-                new io.github.tombentley.kroxylicious.manipulation.frame.Deframe.Config(
-                        "registry", "confluent", null, null, null, null));
+        Chain.Step resolver = new Chain.Step("SchemaResolution",
+                new io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution.Config(
+                        "confluent", "registry", null, null, null));
+        Chain.Step reader = new Chain.Step("ReadAvro",
+                new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro.Config(null, null));
         Chain.Step validator = new Chain.Step("SchemaValidation",
                 new SchemaValidation.Config(null));
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
-                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, deframer, validator))));
+                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, resolver, reader, validator))));
         return new ApplyTo().configure(config, context);
     }
 
@@ -115,7 +118,7 @@ class SchemaValidationGateTest {
             Assertions.assertThat(cause).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
             Assertions.assertThat(cause.getMessage()).contains("FailOnNull");
             Assertions.assertThat(registry.requestCount())
-                    .as("the framing check never ran — the gate failed before the validator fetched anything")
+                    .as("the gate failed before the resolver fetched anything")
                     .isZero();
         }
     }
@@ -123,16 +126,16 @@ class SchemaValidationGateTest {
     @Test
     void anEmptyMemberIsNotTheGatesDefaultMatchButTheValidatorStillFailsIt() throws Exception {
         RecordTransform transform = configureValueValidationWithGate();
-        // a zero-byte value transits the gate (default match: null only) and fails the deframer as non-conformant
+        // a zero-byte value transits the gate (default match: null only) and fails the resolver as non-conformant
         try {
             transform.transform(input(null, new byte[0])).toCompletableFuture().get();
             Assertions.fail("expected the validator to fail the zero-byte member");
         }
         catch (Exception e) {
             Throwable cause = unwrap(e);
-            Assertions.assertThat(cause.getMessage()).contains("Deframe");
+            Assertions.assertThat(cause.getMessage()).contains("SchemaResolution");
             Assertions.assertThat(registry.requestCount())
-                    .as("the deframer fails zero bytes before any registry call")
+                    .as("the resolver fails zero bytes before any registry call")
                     .isZero();
         }
     }

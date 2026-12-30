@@ -68,9 +68,9 @@
       <artifactId>manipulation-avro-validate</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
-    <!-- manipulation-frame — the Deframe (and Reframe) steps. Required ahead of every framed step:
+    <!-- manipulation-frame — the SchemaResolution (and Reframe) steps. Required ahead of every framed step:
          without it on the proxy classpath every framed scenario dies at startup with
-         "Unknown plugin instance for name 'Deframe'". -->
+         "Unknown plugin instance for name 'SchemaResolution'". -->
     <dependency>
       <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
       <artifactId>manipulation-frame</artifactId>

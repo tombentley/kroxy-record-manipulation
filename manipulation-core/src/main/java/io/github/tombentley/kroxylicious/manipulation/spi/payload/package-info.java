@@ -85,9 +85,9 @@
  *       happens at most once, the first
  *       time {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#bytes()} is called. A stage
  *       that returns its argument payload, reference-identical, changes nothing.</li>
- *   <li><b>Framing is stripped once, at the head; the identity rides the payload.</b> A pipeline that deframes a
+ *   <li><b>Framing is stripped once, at the head; the identity rides the payload.</b> A pipeline that resolves a
  *       member does so in a single step that knows the framing; every step behind the head sees an unframed
- *       member. A deframed payload carries the identity its framing attested through
+ *       member. A resolved payload carries the identity its framing attested through
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#schemaId()} (a typed
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId} — the deprecated
  *       {@code schemaKey()} reports the carrying codec's tag verbatim), {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#rawSchemaType()}

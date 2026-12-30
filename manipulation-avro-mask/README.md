@@ -6,11 +6,11 @@ members in flight, as a payload-scope step.
 ## What this module does
 
 **AvroMask** — a payload-scope plugin, nested in an `ApplyTo` step targeting `recordKey` and/or
-`recordValue`, behind a `Deframe` step in the same pipeline. For each member it walks the Avro generic
+`recordValue`, behind a `SchemaResolution` (+ `ReadAvro`) step in the same pipeline. For each member it walks the Avro generic
 tree with each configured mask — `{path, with | withBase64}` — splices a replacement coerced to the
 position's schema into every selected position, and re-encodes the member with the same schema id it
 arrived with. A member whose paths select nothing is returned reference-identical; framing itself is
-never touched here (the `Deframe` head strips it; the carried shell codec re-applies it at the
+never touched here (the resolving head strips it, the carried shell codec re-applies it at the
 `ApplyTo` boundary).
 
 ## Public API
@@ -100,4 +100,4 @@ member permanently naming path + locator + expected type.
 - `manipulation-avro-validate` — the sibling domain-validation plugin (same plumbing, validation semantics)
 - `manipulation-json-path` / `manipulation-json-validate` — the JSON side of the family
 - `docs/plugin-developer-guide.adoc` — masking as a pipeline citizen; `docs/_modules/con-errors-and-failure-semantics.adoc` — the failure model
-- `dev/adrs/0024-path-selection-static-subset-rfc-6901-locators.md`, `dev/adrs/0025-path-core-internal-library-with-bindings.md`, `dev/adrs/0027-deframing-at-the-head.md` — the grammar, the module split, the head deframe
+- `dev/adrs/0024-path-selection-static-subset-rfc-6901-locators.md`, `dev/adrs/0025-path-core-internal-library-with-bindings.md`, `dev/adrs/0027-deframing-at-the-head.md` — the grammar, the module split, the framing head (ADR 0027; superseded in part by the payload-pipeline-split plan)

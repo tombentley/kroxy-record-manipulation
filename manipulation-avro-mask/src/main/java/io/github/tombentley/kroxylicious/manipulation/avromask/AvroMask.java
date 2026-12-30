@@ -51,9 +51,9 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * Masks selected positions of deframed Avro record members in flight, as a payload-scope step. Nest it in
- * an {@code ApplyTo} step targeting {@code recordKey} and/or {@code recordValue}, behind a {@code Deframe}
- * step in the same pipeline. A mask is a binding {@code {path, with | withBase64}}: the path selects
+ * Masks selected positions of resolved Avro record members in flight, as a payload-scope step. Nest it in
+ * an {@code ApplyTo} step targeting {@code recordKey} and/or {@code recordValue}, behind a {@code SchemaResolution}
+ * (+ {@code ReadAvro}) step in the same pipeline. A mask is a binding {@code {path, with | withBase64}}: the path selects
  * positions in the Avro generic tree (the path-core Tier-0 grammar — {@code $}, {@code .name},
  * {@code ['name']}, {@code [n]}, {@code *}, {@code ..}), and the replacement is coerced to each selected
  * position's schema, so the member stays schema-valid by construction.
@@ -61,12 +61,12 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * <p>The typical use is redaction before a record leaves a trust boundary: {@code $.card.number} →
  * {@code "0000-0000-0000-0000"}, {@code $..cvv} → {@code "000"}.</p>
  *
- * <p>The member arrives deframed — the schema identity rides the payload ({@code Payload#schemaId()}) —
+ * <p>The member arrives resolved — the schema identity rides the payload ({@code Payload#schemaId()}) —
  * and the datum is the tree the head decoded, reached through the member's own codec tag (no re-parse).
  * The registry is consulted for schema <em>resolution</em> only. Unless nothing matched, the member is
  * written back with the carried shell codec (same framing family, same schema id), which re-frames at the
  * enclosing {@code ApplyTo}'s boundary — this step never parses, produces or re-applies framing itself. A
- * member that was not deframed fails permanently naming the missing step.</p>
+ * member that was not resolved fails permanently naming the missing step.</p>
  *
  * <p>Presence is the member's own case, not a configuration key:</p>
  * <ul>
@@ -75,7 +75,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *   <li>an <strong>empty</strong> member ({@code Payload.Empty} — the member exists but carries no bytes) is
  *       not Avro — zero bytes fails with a {@linkplain SchemaConformanceException};</li>
  *   <li>a <strong>byte-carrying</strong> member ({@code Payload.Bytes}, {@code Payload.SchemaTagged} or
- *       {@code Payload.Tree}) is a deframed Avro member, masked as
+ *       {@code Payload.Tree}) is a resolved Avro member, masked as
  *       above.</li>
  * </ul>
  *
@@ -108,9 +108,11 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       plugin: Chain
  *       config:
  *         steps:
- *           - plugin: Deframe            # framing stripped once, at the head
+ *           - plugin: SchemaResolution   # 1. framing stripped once, at the head
  *             config: { service: registry, framing: confluent }
- *           - plugin: SchemaValidation   # 2. the carried tree conforms to its schema
+ *           - plugin: ReadAvro           # 2. the member decoded once, at the read step
+ *             config: {}
+ *           - plugin: SchemaValidation   # 3. the carried tree conforms to its schema
  *             config: {}
  *           - plugin: AvroMask
  *             config:
@@ -183,7 +185,7 @@ public final class AvroMask implements PayloadTransformService<AvroMask.Config> 
     /**
      * Configuration for the plugin.
      * @param service the name of the {@code SchemaRegistryClientFactory} named service to resolve the carried
-     *        schema id against (required); the member must arrive deframed — a {@code Deframe} step ahead of this
+     *        schema id against (required); the member must arrive resolved — a {@code SchemaResolution} (+ read step) ahead of this
      *        one stripped the framing and tagged the payload
      * @param treeType optional tree-type token pinning the AVRO flavor to mask against (matched
      *        case-insensitively, e.g. {@code avro-generic}); absent: the single loaded AVRO compiler
@@ -466,13 +468,13 @@ public final class AvroMask implements PayloadTransformService<AvroMask.Config> 
                 return CompletableFuture.failedFuture(new SchemaConformanceException(List.of(
                         new ValidationProblem("parse", "/", "zero bytes is not an AVRO payload"))));
             }
-            // the member must arrive deframed — a Deframe step ahead of this one stripped the framing and
-            // tagged the payload with the schema identity; fail closed naming the missing step otherwise
+            // the member must arrive resolved — a resolving + read step ahead of this one attached the
+            // schema identity and decoded the member; fail closed naming the missing step otherwise
             io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
             if (carried == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "member carries no schema identity — a deframing step is not configured; "
-                                + "prepend Deframe (manipulation-frame) to the pipeline"));
+                        "member carries no schema identity — no resolving step is configured; "
+                                + "prepend SchemaResolution and ReadAvro to the pipeline"));
             }
             Long contentId = intContentId(carried);
             if (contentId == null) {

@@ -46,9 +46,10 @@ import static io.kroxylicious.testing.integration.tester.KroxyliciousTesters.kro
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * End to end, against a real (in-VM) Kafka cluster and a real in-process Kroxylicious proxy: the schema
- * registry validation step enforces Confluent wire framing and schema conformance on records in flight.
- * The plugin is payload-scope, nested in an {@code ApplyTo} step targeting the record's value (or key).
+ * End to end, against a real (in-VM) Kafka cluster and a real in-process Kroxylicious proxy: the validation
+ * pipeline — {@code SchemaResolution} (framing, schema resolution), a read step, then {@code SchemaValidation}
+ * (conformance) — enforces Confluent wire framing and schema conformance on records in flight. The steps are
+ * payload-scope, nested in an {@code ApplyTo} step targeting the record's value (or key).
  * Valid records are produced and readable; non-conforming records are short-circuited with a KIP-467
  * response and never reach the broker; a registry outage surfaces as a retriable
  * {@code UNKNOWN_SERVER_ERROR}.
@@ -62,11 +63,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <em>header</em> (Confluent's header framing) is rejected by <em>this</em> pipeline — it is configured
  * for the magic-byte envelope, under {@code respond} with {@code INVALID_RECORD}, under {@code fail}
  * with a dropped connection — never forwarded. Header-framed records are supported as a first-class
- * framing family via {@code Deframe} with {@code framing: header}; see {@code DeframeIT}.</p>
+ * framing family via {@code SchemaResolution} with {@code framing: header}; see {@code SchemaResolutionIT}.</p>
  *
- * <p>Tombstones (absent members) pass through by default; a {@code Chain[FailOnNull, Deframe, SchemaValidation]}
+ * <p>Tombstones (absent members) pass through by default; a
+ * {@code Chain[FailOnNull, SchemaResolution, ReadAvro, SchemaValidation]}
  * — the fail-closed spelling — rejects them under {@code respond} with {@code INVALID_RECORD}, before the
- * deframer (or its registry) ever sees the member.</p>
+ * resolver (or its registry) ever sees the member.</p>
  */
 @ExtendWith(KafkaClusterExtension.class)
 @Tag("integration")
@@ -134,10 +136,36 @@ class SchemaValidationIT extends BaseIT {
     }
 
     private NamedFilterDefinition validationFilter(String topic) {
-        return validationFilterWith(topic, List.of("recordValue"), "respond");
+        return validationFilterWith(topic, List.of("recordValue"), "respond", "avro");
+    }
+
+    private NamedFilterDefinition jsonValidationFilter(String topic) {
+        return validationFilterWith(topic, List.of("recordValue"), "respond", "json");
+    }
+
+    private static List<Map<String, Object>> pipelineSteps(String format) {
+        return switch (format) {
+            case "avro" -> List.of(
+                    Map.of("plugin", "SchemaResolution",
+                            "config", Map.of("service", "registry", "framing", "confluent")),
+                    Map.of("plugin", "ReadAvro", "config", Map.of()),
+                    Map.of("plugin", "SchemaValidation",
+                            "config", Map.of()));
+            case "json" -> List.of(
+                    Map.of("plugin", "SchemaResolution",
+                            "config", Map.of("service", "registry", "framing", "confluent")),
+                    Map.of("plugin", "ReadJson", "config", Map.of()),
+                    Map.of("plugin", "SchemaValidation",
+                            "config", Map.of()));
+            default -> throw new IllegalArgumentException("unknown format: " + format);
+        };
     }
 
     private NamedFilterDefinition validationFilterWith(String topic, List<String> recordMembers, String onErrorPolicy) {
+        return validationFilterWith(topic, recordMembers, onErrorPolicy, "avro");
+    }
+
+    private NamedFilterDefinition validationFilterWith(String topic, List<String> recordMembers, String onErrorPolicy, String format) {
         List<Map<String, Object>> steps = recordMembers.stream()
                 .map(member -> Map.<String, Object> of(
                         "plugin", "ApplyTo",
@@ -145,11 +173,7 @@ class SchemaValidationIT extends BaseIT {
                                 "recordMember", member,
                                 "via", Map.of(
                                         "plugin", "Chain",
-                                        "config", Map.of("steps", List.of(
-                                                Map.of("plugin", "Deframe",
-                                                        "config", Map.of("service", "registry", "framing", "confluent")),
-                                                Map.of("plugin", "SchemaValidation",
-                                                        "config", Map.of())))))))
+                                        "config", Map.of("steps", pipelineSteps(format))))))
                 .toList();
         return manipulationFilter(config(topic, steps, onErrorPolicy));
     }
@@ -164,8 +188,9 @@ class SchemaValidationIT extends BaseIT {
                                 "plugin", "Chain",
                                 "config", Map.of("steps", List.of(
                                         Map.of("plugin", "FailOnNull"),
-                                        Map.of("plugin", "Deframe",
+                                        Map.of("plugin", "SchemaResolution",
                                                 "config", Map.of("service", "registry", "framing", "confluent")),
+                                        Map.of("plugin", "ReadAvro", "config", Map.of()),
                                         Map.of("plugin", "SchemaValidation", "config", Map.of())))))));
         return manipulationFilter(config(topic, steps, onErrorPolicy));
     }
@@ -256,7 +281,7 @@ class SchemaValidationIT extends BaseIT {
 
     @Test
     void validJsonRecordIsProducedAndReadable(KafkaCluster cluster, Topic topic) {
-        var filter = validationFilter(topic.name());
+        var filter = jsonValidationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());
@@ -277,7 +302,7 @@ class SchemaValidationIT extends BaseIT {
 
     @Test
     void nonConformingJsonRecordIsRejectedWithInvalidRecord(KafkaCluster cluster, Topic topic) {
-        var filter = validationFilter(topic.name());
+        var filter = jsonValidationFilter(topic.name());
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
                 .addToDefaultFilters(filter.name());

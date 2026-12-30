@@ -1,5 +1,8 @@
 # Plan — Domain validation: JSON (`JsonDomainValidate`)
 
+> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the framed mode is `SchemaResolution → ReadJson → …`; the `Deframe` name is gone with the fused head. Failure-mode tables otherwise unchanged.
+
+
 **Status:** proposed 2026-12-21. Scheduled, for uniformity with the Avro/Protobuf plans (owner ruling,
 2026-12-21) — not demand-gated. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
 0026). **Amended 2026-12-24** (framing moves to the head — `Deframe` strips framing once and the payload carries

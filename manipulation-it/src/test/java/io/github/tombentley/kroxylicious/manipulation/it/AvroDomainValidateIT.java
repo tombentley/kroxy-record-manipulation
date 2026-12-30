@@ -134,8 +134,9 @@ class AvroDomainValidateIT extends BaseIT {
                 "via", Map.of(
                         "plugin", "Chain",
                         "config", Map.of("steps", List.of(
-                                Map.of("plugin", "Deframe",
+                                Map.of("plugin", "SchemaResolution",
                                         "config", Map.of("service", "registry", "framing", "confluent")),
+                                Map.of("plugin", "ReadAvro", "config", Map.of()),
                                 Map.of("plugin", "AvroDomainValidate",
                                         "config", Map.of(
                                                 "service", "registry",

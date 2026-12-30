@@ -74,7 +74,7 @@ class PayloadFramingTest {
     }
 
     @Test
-    void aDeframedPayloadCarriesItsIdentityAndFraming() {
+    void aResolvedPayloadCarriesItsIdentityAndFraming() {
         FramedTestCodec shell = new FramedTestCodec(42L);
         ByteBuffer original = ByteBuffer.wrap(member(42L, "olleh"));
         Object entry = new Object();
@@ -93,7 +93,7 @@ class PayloadFramingTest {
     }
 
     @Test
-    void anUneditedDeframedPayloadServesTheOriginalBytesVerbatim() {
+    void anUneditedResolvedPayloadServesTheOriginalBytesVerbatim() {
         FramedTestCodec shell = new FramedTestCodec(42L);
         byte[] member = member(42L, "olleh");
         Payload payload = context.writeFramed(shell, "hello", ByteBuffer.wrap(member));
@@ -102,7 +102,7 @@ class PayloadFramingTest {
     }
 
     @Test
-    void anUneditedDeframedPayloadSlicesThePrefixForUnframedBytes() {
+    void anUneditedResolvedPayloadSlicesThePrefixForUnframedBytes() {
         FramedTestCodec shell = new FramedTestCodec(42L);
         byte[] member = member(42L, "olleh");
         Payload payload = context.writeFramed(shell, "hello", ByteBuffer.wrap(member));
@@ -110,7 +110,7 @@ class PayloadFramingTest {
     }
 
     @Test
-    void anEditedDeframedPayloadReEncodesAndStillSlicesThePrefix() {
+    void anEditedResolvedPayloadReEncodesAndStillSlicesThePrefix() {
         FramedTestCodec shell = new FramedTestCodec(42L);
         Payload payload = context.writeFramed(shell, "hello",
                 ByteBuffer.wrap(member(42L, "olleh")));
@@ -179,7 +179,7 @@ class PayloadFramingTest {
     void aFramedPipelineParsesEachMemberExactlyOnce() {
         FramedTestCodec shell = new FramedTestCodec(42L);
         byte[] memberBytes = member(42L, "olleh");
-        // the head (Deframe): one parse — the only one the member ever pays for
+        // the read step: one parse — the only one the member ever pays for
         Payload payload = context.writeFramed(shell, shell.read(ByteBuffer.wrap(memberBytes)),
                 ByteBuffer.wrap(memberBytes));
         assertThat(shell.reads).isEqualTo(1);

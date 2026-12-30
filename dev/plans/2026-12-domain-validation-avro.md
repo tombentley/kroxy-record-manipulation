@@ -1,5 +1,8 @@
 # Plan — Domain validation: Avro (`AvroDomainValidate`)
 
+> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the parse-path plumbing reads `SchemaResolution → ReadAvro → …`; the `Present`-case references are now `SchemaTagged`/`Tree`. Failure-mode tables otherwise unchanged.
+
+
 **Status:** proposed 2026-12-21. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
 0026). **Amended 2026-12-24** (framing moves to the head — `Deframe` strips framing once and the payload carries
 the schema identity; `dev/plans/2026-12-framing-pipeline.md`, ADR 0027): the parse path below reads the deframed
@@ -25,7 +28,7 @@ losslessly into the neutral `CheckValue` model. Example: `$.card.number` on a `[
     - kind: string
       check: "value.matches('^[0-9]{12,19}$')"
       message: card number must be 12-19 digits
-    - kind: null
+    - kind: "null"
       check: "true"             # explicit: the member may carry no card number on the wire
 ```
 
@@ -141,8 +144,8 @@ Mirrors `AvroMask` plumbing minus mask pass:
 - `$.meta.total` vs `this` cross-field invariant (`this['a'] + this['b'] == this['total']`) evaluates correctly
   on a conforming datum and fails correctly on a violating one.
 - Union `["null","string"]` position selected by `$.card.number`: string branch checked, null branch covered by
-  an explicit `kind: null` sub-check (asserted); an entry covering only `string` fails artifact build with the
-  uncovered `null` candidate named (asserted); an entry with an unreachable `kind: null` against a bare `int`
+  an explicit `kind: "null"` sub-check (asserted); an entry covering only `string` fails artifact build with the
+  uncovered `null` candidate named (asserted); an entry with an unreachable `kind: "null"` against a bare `int`
   field fails artifact build with the unreachable sub-check named (asserted). Zero candidates poisoning does
   **not** fire for reachable-but-uncovered branches.
 - Enum position: `kind: [string]` checks symbols; open-enum numbers are a separate materialisation noted in

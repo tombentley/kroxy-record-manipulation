@@ -67,7 +67,7 @@ pristine `:9092` access; this pins `kroxylicious-runtime` **0.25.1** to the proj
   way out. Identity comes from `SaslInspection` (ahead of `RecordManipulation`): SASL *passthrough
   inspection* — the broker remains the authenticator; the proxy holds no credentials — yielding
   `User(<sasl authorized id>)`; the gateway's filter chain order does the ordering.
-- **Payload scope inside `ApplyTo`, composed in a `Chain`:** `Deframe` (head) → `AvroMask`. Deframe fails a
+- **Payload scope inside `ApplyTo`, composed in a `Chain`:** `SchemaResolution` (head) → `ReadAvro` → `AvroMask`. ReadAvro fails a
   non-conformant payload at the head (`SchemaConformanceException`, permanent); the conformance-then-destroy
   ordering lesson lives on in `demo/avro-domain-validate` (*See also*).
 - **Replacements coerced to the position's schema, never to the wire** (a string stand-in coerces into a
@@ -252,7 +252,7 @@ demo/rig/record consume --bootstrap localhost:9199 --registry-url "$REGISTRY_URL
   --sasl-mechanism SCRAM-SHA-512 --sasl-jaas-config "$ANA"
 ```
 
-The proxy does not police writes — the raw bytes are in the topic. The fetch fails at the Deframe head:
+The proxy does not police writes — the raw bytes are in the topic. The fetch fails at the resolving head:
 `SchemaConformanceException`, a conformance fault, **not a mask failure** — the mask never ran. For the
 matched subject this record bricks the partition for every later consume of `orders` — fail-closed at
 partition granularity, the fetch-path twin of the produce-side KIP-467 short-circuit (see *Error handling*

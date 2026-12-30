@@ -19,8 +19,8 @@
 
     <artifactId>manipulation-frame</artifactId>
 
-    <name>Record Manipulation — Frame (schema resolution, deframe/re-frame)</name>
-    <description>Built-in payload-scope head steps: SchemaResolution (resolve + attach the carried schema entry, no parse — framed or configured source), Deframe (the fused predecessor: frame strip + parse, kept until the readers land), and Reframe (the explicit format/schema change capability). The schema identity rides the payload between them; plugins behind the head are framing-free.</description>
+    <name>Record Manipulation — Frame (schema resolution / re-frame)</name>
+    <description>Built-in payload-scope head steps: SchemaResolution (resolve + attach the carried schema entry, no parse — framed or configured source) and Reframe (the slim re-targeting step: re-tag for a target registry content id, optional encoding change). The schema identity rides the payload between them; plugins behind the head are framing-free.</description>
 
     <dependencies>
         <dependency>
@@ -53,7 +53,7 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-registry-confluent</artifactId>
         </dependency>
-        <!-- The framed shells and the artifacts the deframer parses with at the head -->
+        <!-- The framed shells the re-framing step (Reframe) constructs -->
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>manipulation-format-avro-generic</artifactId>

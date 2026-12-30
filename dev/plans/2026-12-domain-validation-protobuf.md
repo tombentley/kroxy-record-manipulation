@@ -1,5 +1,8 @@
 # Plan — Domain validation: Protobuf (`ProtobufDomainValidate`)
 
+> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the framed mode is `SchemaResolution → ReadProtobuf → …` (the protobuf reader does not exist yet); the `Deframe` name is gone with the fused head. Failure-mode tables otherwise unchanged.
+
+
 **Status:** proposed 2026-12-21. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
 0026; the enum dual-type "warning" idiom is withdrawn — see Decision 7 below). **Amended 2026-12-24**
 (framing moves to the head — `Deframe` strips framing once and the payload carries the schema identity;

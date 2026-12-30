@@ -9,9 +9,9 @@ JSON record members in flight, as a payload-scope step.
 `recordValue`. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
 maxMatches?, checks: [{kind, check, message}]}` — over the positions the entry's path selects, and fails the
 member (permanently) if any sub-check does not hold. Two parse modes, discriminated by the presence of
-`service` and by nothing else: with `service` the member is a deframed JSON member — a `Deframe` step ahead of
+`service` and by nothing else: with `service` the member is a resolved JSON member — a `SchemaResolution` (+ `ReadJson`) step ahead of
 this one stripped the framing and tagged the payload (the tree is the carried one — no re-parse); without
-`service` the member is unframed strict JSON. A member that was not deframed fails permanently with a message
+`service` the member is unframed strict JSON. A member that was not resolved fails permanently with a message
 naming the missing step. It never edits a member — on success the member is returned reference-identical; on
 failure the member never forwards.
 
@@ -69,9 +69,9 @@ JSON has no artifact-build exhaustiveness, by design (see Architecture and decis
   plugin-init time, multiplicity accounting, problem assembly and the framed-mode plumbing. It never
   re-implements the path grammar or the engine.
 - **Two parse modes, one discriminator: `service`.** Presence declares the framed mode — and nothing else. In
-  the framed mode the member must arrive deframed (the tree is tag-reused from the head — zero parses in this
+  the framed mode the member must arrive resolved (the tree is tag-reused from the read step — zero parses in this
   step); absent `service`, the member is unframed strict JSON (framed bytes fail as malformed JSON, fail closed).
-  A member that was not deframed fails permanently naming the missing step. There is no half-framed ambiguity.
+  A member that was not resolved fails permanently naming the missing step. There is no half-framed ambiguity.
 - **Untyped compilation at plugin-init, deliberately.** JSON has no schema position types, so checks compile
   once at configuration time against a `dyn` environment (`value: dyn`, `this: dyn`). There is no artifact-build
   exhaustiveness and no zero-candidate poisoning — `minMatches` is the presence guard. Everything the checker

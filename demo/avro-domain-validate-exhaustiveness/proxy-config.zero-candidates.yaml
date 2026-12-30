@@ -50,13 +50,15 @@ filterDefinitions:
                     plugin: Chain
                     config:
                       steps:
-                        - plugin: Deframe          # 1. framing stripped once, at the head
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                        - plugin: ReadAvro   # 2. the member decoded once, at the read step
                           config: {}
-                        - plugin: AvroDomainValidate       # 2. the values satisfy the business rules
+                        - plugin: SchemaValidation   # 3. the payload conforms to its schema
+                          config: {}
+                        - plugin: AvroDomainValidate       # 4. the values satisfy the business rules
                           config:
                             service: registry
                             validations:
@@ -67,6 +69,6 @@ filterDefinitions:
                                   - kind: string
                                     check: "value.matches('^[0-9]{12,19}$')"
                                     message: card number must be 12-19 digits
-                                  - kind: null
+                                  - kind: "null"
                                     check: "true"
                                     message: card number may be absent on the wire

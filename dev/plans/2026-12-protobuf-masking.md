@@ -1,5 +1,8 @@
 # Plan — Protobuf data masking (path selection for dynamic protobuf trees)
 
+> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the head is `SchemaResolution → ReadProtobuf` (to be built; the `Deframe` name is gone with the fused head); `Reframe` references are slimmed; the shell/framing references read as the split plan's framing families (`confluent`, `header`).
+
+
 **Status:** proposed 2026-12-21. Amends `2026-12-avro-masking.md` (module split: the grammar/locator core
 is hoisted into a shared module; that plan's `manipulation-avro-path` becomes a binding). Amended by
 ADRs 0024/0025 (2026-12-21): the shared core is specified and ADRed there —

@@ -67,11 +67,13 @@ filterDefinitions:
                     plugin: Chain
                     config:
                       steps:
-                        - plugin: Deframe          # 1. framing stripped once, at the head
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: AvroMask         # 2. masks[0] can never match anything in this schema
+                        - plugin: ReadAvro   # 2. the member decoded once, at the read step
+                          config: {}
+                        - plugin: AvroMask         # 3. masks[0] can never match anything in this schema
                           config:
                             service: registry
                             masks:

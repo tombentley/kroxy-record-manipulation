@@ -100,7 +100,7 @@
             <artifactId>manipulation-format-avro-generic</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The built-in JSON Schema compiler, the JSON codec and the Avro/JSON deframer the pipeline
+        <!-- The built-in JSON Schema compiler, the JSON codec and the framed readers/resolvers the pipeline
              tests wire ahead of the validation step -->
         <dependency>
             <groupId>${project.groupId}</groupId>

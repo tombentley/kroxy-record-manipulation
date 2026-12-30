@@ -11,7 +11,11 @@ proxy-parser binding test moved into `manipulation-filter` to avoid an in-reacto
 `manipulation-core` as `validation.SchemaValidation`; PR 5 (`WriteAvro`, `WriteJson`, slim `Reframe` —
 `targetId` binds wide with non-negativity at binding and the signed-int32 range enforced at record time, `encoding`
 and the new `targetService` both optional, no registry I/O without `targetService`, `treeType` dropped) implemented
-2026-12-30. Nothing else implemented yet. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
+2026-12-30; PR 6 (delete `Deframe`, ITs + demos migrated — ITs green) implemented 2026-12-30 — the framed demo YAMLs
+compose `SchemaResolution → ReadAvro`/`ReadJson`, the flagship `schema-registry-validate` demo splits AVRO and JSON
+members across two topics (`orders`, `orders-json`; a pipeline names one read step, so one chain cannot read both),
+`DeframeIT` folded into `SchemaResolutionIT`, and `missing-deframe.yaml` renamed
+`missing-schema-resolution.yaml`; all framed demos re-walked end-to-end in the rig. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
 the configured `schema:` block was misplaced — the Avro wire encoding is a reader concern and now lives on
 `ReadAvro` (D8); the resolver carries no encoding. Supersedes the
 `Deframe` / `SchemaRegistryValidate` two-plugin core laid down by ADR 0027 (it amends 0027; it does not undo the
@@ -317,6 +321,18 @@ depend on all three. Core depends on nothing in-repo.
 9. **PR 6 — Delete `Deframe`, slim/remove dead code, migrate ITs + demos + configs.** `DeframeIT` →
    `SchemaResolutionIT`; framed demo YAMLs and READMEs re-walked; `missing-deframe.yaml` →
    `missing-schema-resolution.yaml`; `manipulation-it` green. ~1.5k lines (mostly YAML + test renames).
+   *(As implemented: `Deframe` and `DeframeTest` deleted along with the `FramingSupport` helpers only it used
+   (`treeTypeToken`, `selectTreeType`, `checkPinAtStartup`); the service registration drops the class; the filter
+   pipeline tests moved onto `Chain[FailOnNull, SchemaResolution, ReadAvro, SchemaValidation]` (the mixed
+   AVRO/JSON batch is homogeneous AVRO now — one Chain cannot run two readers). `SchemaValidationIT` gained a
+   format parameter on its chain builder (AVRO chains for everything except the JSON cases). The ITs carry
+   explicit `config: {}` for the readers (an absent `config:` binds `null`, which `ReadAvro.configure` rejects —
+   same convention as the other built-ins). The flagship demo splits AVRO and JSON members across two topics
+   (`orders`, `orders-json`) because one Chain names one read step; `demo/rig/up.sh` creates `orders-json`.
+   The demos were re-walked in the rig end to end (produce/consume, masked fetch path, the fail-closed
+   variant and the misconfiguration B4 case); two latent demo bugs surfaced and were fixed: an unquoted
+   `kind: null` in the AvroDomainValidate fixtures (YAML nulls it; the binding requires the string `null`,
+   quoted) and, in passing, the stale `missing-schema-resolution.yaml` narrative.)*
 10. **PR 7a — Docs: ADR 0029** (payload pipeline split; supersedes the `Deframe`/`SchemaRegistryValidate` core of
     ADR 0027, keeps 0027's head/carry/re-frame decisions) **+ plugin-developer-guide modules** (new
     `ref-plugin-schema-resolution.adoc`, `ref-plugin-read-json.adoc`, `ref-plugin-read-avro.adoc`,

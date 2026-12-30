@@ -16,7 +16,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 /**
  * Builds the Avro framing shell for a framing descriptor: the one place the family → shell-class mapping for
  * the Avro encoding lives. The deframing step uses it to wrap its work; the validation steps use it to build a
- * codec whose tag matches the deframed payload's (tag reuse, one parse per member).
+ * codec whose tag matches the resolved payload's (tag reuse, one parse per member).
  */
 public final class AvroFramedShells {
 

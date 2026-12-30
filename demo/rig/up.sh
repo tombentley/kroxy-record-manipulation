@@ -170,7 +170,11 @@ done
 note "SCRAM-SHA-512 users '$DEMO_ANALYTICS_USER' and '$DEMO_FRAUD_INVESTIGATOR_USER' bootstrapped (PLAINTEXT bootstrap, SASL port :${KAFKA_SASL_PORT})"
 podman exec "$DEMO_KAFKA" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:${KAFKA_PORT} \
     --create --if-not-exists --topic orders --partitions 1 --replication-factor 1
-note "topic 'orders' ready"
+# the JSON-Schema sibling of orders — the flagship demo routes its JSON-Schema members here because a
+# pipeline names one read step, and the AVRO and JSON readers cannot both read one member
+podman exec "$DEMO_KAFKA" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:${KAFKA_PORT} \
+    --create --if-not-exists --topic orders-json --partitions 1 --replication-factor 1
+note "topic 'orders' and 'orders-json' ready"
 
 # --- 3. registry (only if the config asks for one) ------------------------------
 NEEDS_REGISTRY=0

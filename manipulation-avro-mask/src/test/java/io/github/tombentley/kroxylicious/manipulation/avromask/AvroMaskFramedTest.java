@@ -174,8 +174,8 @@ class AvroMaskFramedTest {
         }
     }
 
-    /** Builds a payload in the shape Deframe's head produces: tree-backed, tagged (ShellCodec, id), carrying the identity triple. */
-    private static Payload deframedRecord(int schemaId, String schema, GenericRecord record) {
+    /** Builds a payload in the shape the resolving head and the read step produce: tree-backed, tagged (ShellCodec, id), carrying the identity triple. */
+    private static Payload resolvedRecord(int schemaId, String schema, GenericRecord record) {
         Schema parsed = parse(schema);
         return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
@@ -295,7 +295,7 @@ class AvroMaskFramedTest {
         Throwable t = failure(transform, Payload.ofBytes(ByteBuffer.wrap(encode(PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)))));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
-        Assertions.assertThat(t.getMessage()).contains("Deframe");
+        Assertions.assertThat(t.getMessage()).contains("SchemaResolution");
     }
 
     @Test
@@ -405,11 +405,11 @@ class AvroMaskFramedTest {
     void unknownSchemaIdFailsPermanentlyAndRegistry5xxFailsTemporarily() {
         registry.register(1, PRIM_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-        Throwable notFound = failure(transform, deframedRecord(404, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+        Throwable notFound = failure(transform, resolvedRecord(404, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
         Assertions.assertThat(notFound).isInstanceOf(PermanentTransformException.class);
 
         registry.registerRaw(5, 500, "{}");
-        Throwable unavailable = failure(transform, deframedRecord(5, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+        Throwable unavailable = failure(transform, resolvedRecord(5, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
         Assertions.assertThat(unavailable).isInstanceOf(TemporaryTransformException.class);
     }
 
@@ -418,7 +418,7 @@ class AvroMaskFramedTest {
         registry.register(1, PRIM_SCHEMA, "JSON");
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
 
-        Throwable t = failure(transform, deframedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+        Throwable t = failure(transform, resolvedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage()).contains("AVRO");
@@ -429,7 +429,7 @@ class AvroMaskFramedTest {
         registry.registerRaw(6, 200, "this is not json{{{");
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
 
-        Throwable t = failure(transform, deframedRecord(6, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+        Throwable t = failure(transform, resolvedRecord(6, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
     }
@@ -448,7 +448,7 @@ class AvroMaskFramedTest {
         GenericRecord record = new GenericData.Record(schema);
         record.put("items", new GenericData.Array<>(0, schema.getField("items").schema()));
         record.put("attrs", Map.of());
-        Payload member = deframedRecord(1, COLL_SCHEMA, record);
+        Payload member = resolvedRecord(1, COLL_SCHEMA, record);
         Result<Payload> result = outcome(transform, member);
 
         Assertions.assertThat(result).isInstanceOf(Result.Value.class);
@@ -460,7 +460,7 @@ class AvroMaskFramedTest {
         registry.register(1, CARD_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.card.number", "\"0000-0000-0000-0000\""));
 
-        Payload member = deframedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "123", 1));
+        Payload member = resolvedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "123", 1));
         Result<Payload> result = outcome(transform, member);
 
         Assertions.assertThat(result).isInstanceOf(Result.Value.class);
@@ -483,7 +483,7 @@ class AvroMaskFramedTest {
         registry.register(1, CARD_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.card.number", "\"0000-0000-0000-0000\""));
 
-        Payload member = deframedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "123", 1));
+        Payload member = resolvedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "123", 1));
         Result<Payload> result = outcome(transform, member);
 
         Payload out = ((Result.Value<Payload>) result).root();
@@ -503,7 +503,7 @@ class AvroMaskFramedTest {
         registry.register(1, CARD_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$..cvv", "\"000\""));
 
-        Payload member = deframedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "999", 1));
+        Payload member = resolvedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "999", 1));
         Result<Payload> result = outcome(transform, member);
 
         GenericRecord readBack = readBack(toByteArray(((Result.Value<Payload>) result).root().bytes()), CARD_SCHEMA);
@@ -535,7 +535,7 @@ class AvroMaskFramedTest {
         }
         record.put("attrs", attrs);
 
-        Result<Payload> result = outcome(transform, deframedRecord(1, COLL_SCHEMA, record));
+        Result<Payload> result = outcome(transform, resolvedRecord(1, COLL_SCHEMA, record));
 
         GenericRecord readBack = readBack(toByteArray(((Result.Value<Payload>) result).root().bytes()), COLL_SCHEMA);
         @SuppressWarnings("unchecked")
@@ -556,7 +556,7 @@ class AvroMaskFramedTest {
                  "count": 0,
                  "note": null}"""));
 
-        Payload member = deframedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "999", 7));
+        Payload member = resolvedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "999", 7));
         Result<Payload> result = outcome(transform, member);
 
         GenericRecord readBack = readBack(toByteArray(((Result.Value<Payload>) result).root().bytes()), CARD_SCHEMA);
@@ -571,8 +571,8 @@ class AvroMaskFramedTest {
         PayloadTransform first = masked(mask("$.card.number", "\"aaa\""), mask("$.card.number", "\"bbb\""));
         PayloadTransform second = masked(mask("$.card.number", "\"bbb\""), mask("$.card.number", "\"aaa\""));
 
-        Result<Payload> one = outcome(first, deframedRecord(1, CARD_SCHEMA, card("4111", "123", "123", 1)));
-        Result<Payload> two = outcome(second, deframedRecord(1, CARD_SCHEMA, card("4111", "123", "123", 1)));
+        Result<Payload> one = outcome(first, resolvedRecord(1, CARD_SCHEMA, card("4111", "123", "123", 1)));
+        Result<Payload> two = outcome(second, resolvedRecord(1, CARD_SCHEMA, card("4111", "123", "123", 1)));
         GenericRecord oneRead = readBack(toByteArray(((Result.Value<Payload>) one).root().bytes()), CARD_SCHEMA);
         GenericRecord twoRead = readBack(toByteArray(((Result.Value<Payload>) two).root().bytes()), CARD_SCHEMA);
 
@@ -585,7 +585,7 @@ class AvroMaskFramedTest {
         registry.register(1, CARD_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.card", "{\"number\":\"masked\",\"cvv\":\"000\"}"));
 
-        Payload member = deframedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "999", 1));
+        Payload member = resolvedRecord(1, CARD_SCHEMA, card("4111111111111111", "123", "999", 1));
         Result<Payload> result = outcome(transform, member);
 
         GenericRecord readBack = readBack(toByteArray(((Result.Value<Payload>) result).root().bytes()), CARD_SCHEMA);
@@ -598,7 +598,7 @@ class AvroMaskFramedTest {
         registry.register(1, PRIM_SCHEMA, "AVRO");
         PayloadTransform transform = masked(base64Mask("$.blob", "AAECAw=="));
 
-        Payload member = deframedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 9, 9, 9 }, true));
+        Payload member = resolvedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 9, 9, 9 }, true));
         Result<Payload> result = outcome(transform, member);
 
         GenericRecord readBack = readBack(toByteArray(((Result.Value<Payload>) result).root().bytes()), PRIM_SCHEMA);
@@ -613,7 +613,7 @@ class AvroMaskFramedTest {
         registry.register(1, FIXED_SCHEMA, "AVRO");
         PayloadTransform transform = masked(base64Mask("$.fxd", "AAEC")); // 3 bytes, fixed(4) wants 4
 
-        Throwable t = failure(transform, deframedRecord(1, FIXED_SCHEMA, fixRecord()));
+        Throwable t = failure(transform, resolvedRecord(1, FIXED_SCHEMA, fixRecord()));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage()).contains("fixed(4)");
@@ -631,7 +631,7 @@ class AvroMaskFramedTest {
         registry.register(1, FIXED_SCHEMA, "AVRO");
         PayloadTransform transform = masked(base64Mask("$.fxd", "AAECAw=="));
 
-        Result<Payload> result = outcome(transform, deframedRecord(1, FIXED_SCHEMA, fixRecord()));
+        Result<Payload> result = outcome(transform, resolvedRecord(1, FIXED_SCHEMA, fixRecord()));
 
         GenericRecord readBack = readBack(toByteArray(((Result.Value<Payload>) result).root().bytes()), FIXED_SCHEMA);
         Assertions.assertThat(((GenericData.Fixed) readBack.get("fxd")).bytes()).containsExactly(0, 1, 2, 3);
@@ -645,7 +645,7 @@ class AvroMaskFramedTest {
         Schema schema = parse(CARD_SCHEMA);
         GenericRecord record = card("4111", "123", "123", 1);
         record.put("note", "left at the gate");
-        Result<Payload> result = outcome(transform, deframedRecord(1, CARD_SCHEMA, record));
+        Result<Payload> result = outcome(transform, resolvedRecord(1, CARD_SCHEMA, record));
 
         GenericRecord readBack = readBack(toByteArray(((Result.Value<Payload>) result).root().bytes()), CARD_SCHEMA);
         Assertions.assertThat(readBack.get("note")).isNull();
@@ -656,7 +656,7 @@ class AvroMaskFramedTest {
         registry.register(1, PRIM_SCHEMA, "AVRO");
         PayloadTransform transform = masked(nullMask("$.s"));
 
-        Throwable t = failure(transform, deframedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+        Throwable t = failure(transform, resolvedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage()).contains("/s");
@@ -668,7 +668,7 @@ class AvroMaskFramedTest {
         registry.register(1, PRIM_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.n", "\"not-a-number\""));
 
-        Throwable t = failure(transform, deframedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+        Throwable t = failure(transform, resolvedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage()).contains("$.n").contains("/n").contains("int");
@@ -686,19 +686,19 @@ class AvroMaskFramedTest {
         registry.register(2, NOPE_SCHEMA, "AVRO"); // has 'nope'
         PayloadTransform transform = masked(mask("$.nope", "\"x\""));
 
-        Throwable first = failure(transform, deframedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+        Throwable first = failure(transform, resolvedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
         Assertions.assertThat(first).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(first.getMessage()).contains("$.nope");
         Assertions.assertThat(first.getMessage()).contains("schema id");
 
-        Throwable second = failure(transform, deframedRecord(1, PRIM_SCHEMA, prim(2, "s", new byte[]{ 1 }, false)));
+        Throwable second = failure(transform, resolvedRecord(1, PRIM_SCHEMA, prim(2, "s", new byte[]{ 1 }, false)));
         // the poison is cached: every later record under this artifact fails identically
         Assertions.assertThat(second.getMessage()).isEqualTo(first.getMessage());
 
         // a different artifact — the same config against a schema that has the position — is unaffected
         GenericRecord withNope = new GenericData.Record(parse(NOPE_SCHEMA));
         withNope.put("nope", "x");
-        Assertions.assertThatCode(() -> outcome(transform, deframedRecord(2, NOPE_SCHEMA, withNope)))
+        Assertions.assertThatCode(() -> outcome(transform, resolvedRecord(2, NOPE_SCHEMA, withNope)))
                 .doesNotThrowAnyException();
     }
 
@@ -708,7 +708,7 @@ class AvroMaskFramedTest {
         // 'note' is nullable; this record carries an explicit null — the position exists, so it matches
         PayloadTransform transform = masked(mask("$.note", "\"masked\""));
 
-        Payload member = deframedRecord(1, CARD_SCHEMA, card("4111", "123", "123", 1));
+        Payload member = resolvedRecord(1, CARD_SCHEMA, card("4111", "123", "123", 1));
         Result<Payload> result = outcome(transform, member);
 
         Assertions.assertThat(((Result.Value<Payload>) result).root()).isNotSameAs(member);
@@ -726,7 +726,7 @@ class AvroMaskFramedTest {
         GenericRecord record = new GenericData.Record(schema);
         record.put("items", new GenericData.Array<>(0, schema.getField("items").schema()));
         record.put("attrs", Map.of());
-        Payload member = deframedRecord(1, COLL_SCHEMA, record);
+        Payload member = resolvedRecord(1, COLL_SCHEMA, record);
         Result<Payload> result = outcome(transform, member);
 
         Assertions.assertThat(((Result.Value<Payload>) result).root()).isSameAs(member);
@@ -743,7 +743,7 @@ class AvroMaskFramedTest {
         record.put("items", new GenericData.Array<>(0, schema.getField("items").schema()));
         record.put("attrs", Map.of());
 
-        Payload member = deframedRecord(1, COLL_SCHEMA, record);
+        Payload member = resolvedRecord(1, COLL_SCHEMA, record);
         Result<Payload> result = outcome(transform, member);
 
         Assertions.assertThat(result).isInstanceOf(Result.Value.class);
@@ -760,7 +760,7 @@ class AvroMaskFramedTest {
         record.put("items", new GenericData.Array<>(0, schema.getField("items").schema()));
         record.put("attrs", Map.of());
 
-        Payload member = deframedRecord(1, COLL_SCHEMA, record);
+        Payload member = resolvedRecord(1, COLL_SCHEMA, record);
         Result<Payload> result = outcome(transform, member);
 
         Assertions.assertThat(((Result.Value<Payload>) result).root()).isSameAs(member);
@@ -808,7 +808,7 @@ class AvroMaskFramedTest {
         GenericRecord record = new GenericData.Record(schema);
         record.put("amount", ByteBuffer.wrap(BigDecimal.valueOf(411, 2).unscaledValue().toByteArray()));
 
-        Result<Payload> result = outcome(transform, deframedRecord(1,
+        Result<Payload> result = outcome(transform, resolvedRecord(1,
                 """
                         {"type":"record","name":"Price","fields":[
                           {"name":"amount","type":{"type":"bytes","logicalType":"decimal","precision":9,"scale":2}}

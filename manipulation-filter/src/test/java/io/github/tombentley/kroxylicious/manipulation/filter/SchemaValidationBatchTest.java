@@ -60,7 +60,6 @@ class SchemaValidationBatchTest {
         client = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
                 java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), SchemaValidationSupport.compilers());
         registry.register(1, SchemaValidationSupport.AVRO_SCHEMA, "AVRO");
-        registry.register(2, SchemaValidationSupport.JSON_SCHEMA, "JSON");
     }
 
     @AfterEach
@@ -76,14 +75,16 @@ class SchemaValidationBatchTest {
     private RecordTransform configureGatedValidatingValueStep() {
         RecordInitializationContext context = gatedContext();
         Chain.Step gate = new Chain.Step("FailOnNull", null);
-        Chain.Step deframer = new Chain.Step("Deframe",
-                new io.github.tombentley.kroxylicious.manipulation.frame.Deframe.Config(
-                        "registry", "confluent", null, null, null, null));
+        Chain.Step resolver = new Chain.Step("SchemaResolution",
+                new io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution.Config(
+                        "confluent", "registry", null, null, null));
+        Chain.Step reader = new Chain.Step("ReadAvro",
+                new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro.Config(null, null));
         Chain.Step validator = new Chain.Step("SchemaValidation",
                 new SchemaValidation.Config(null));
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
-                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, deframer, validator))));
+                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, resolver, reader, validator))));
         return new ApplyTo().configure(config, context);
     }
 
@@ -95,7 +96,8 @@ class SchemaValidationBatchTest {
                 if (pluginClass == PayloadTransformService.class) {
                     return switch (implementationName) {
                         case "Chain" -> (P) new Chain();
-                        case "Deframe" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.Deframe();
+                        case "SchemaResolution" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution();
+                        case "ReadAvro" -> (P) new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro();
                         case "SchemaValidation" -> (P) new SchemaValidation();
                         default -> throw new IllegalStateException("not used in these tests");
                     };
@@ -115,8 +117,12 @@ class SchemaValidationBatchTest {
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
                 new ApplyToConfig.Via("Chain", new Chain.Config(List.of(
-                        new Chain.Step("Deframe", new io.github.tombentley.kroxylicious.manipulation.frame.Deframe.Config(
-                                "registry", "confluent", null, null, null, null)),
+                        new Chain.Step("SchemaResolution",
+                                new io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution.Config(
+                                        "confluent", "registry", null, null, null)),
+                        new Chain.Step("ReadAvro",
+                                new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro.Config(
+                                        null, null)),
                         new Chain.Step("SchemaValidation",
                                 new SchemaValidation.Config(null))))));
         return new ApplyTo().configure(config, context);
@@ -131,7 +137,8 @@ class SchemaValidationBatchTest {
                     return switch (implementationName) {
                         case "Chain" -> (P) new Chain();
                         case "FailOnNull" -> (P) new FailOnNull();
-                        case "Deframe" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.Deframe();
+                        case "SchemaResolution" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution();
+                        case "ReadAvro" -> (P) new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro();
                         case "SchemaValidation" -> (P) new SchemaValidation();
                         default -> throw new PluginConfigurationException("no plugin named '" + implementationName + "'");
                     };
@@ -158,7 +165,7 @@ class SchemaValidationBatchTest {
                 RecordTestUtils.record(1, RecordTestUtils.DEFAULT_TIMESTAMP, (byte[]) null,
                         (byte[]) null, NO_HEADERS),
                 RecordTestUtils.record(2, RecordTestUtils.DEFAULT_TIMESTAMP, null,
-                        SchemaValidationSupport.framed(2, SchemaValidationSupport.json("{\"name\":\"gadget\"}")), NO_HEADERS));
+                        SchemaValidationSupport.framed(1, SchemaValidationSupport.avroWidget("gadget", 3)), NO_HEADERS));
         MemoryRecords batch = RecordTestUtils.memoryRecords(records);
         var request = new ProduceRequestData();
         request.topicData().add(new ProduceRequestData.TopicProduceData()
@@ -198,7 +205,7 @@ class SchemaValidationBatchTest {
                 RecordTestUtils.record(1, RecordTestUtils.DEFAULT_TIMESTAMP, null,
                         new byte[]{ 1, 2, 3 }, NO_HEADERS),
                 RecordTestUtils.record(2, RecordTestUtils.DEFAULT_TIMESTAMP, null,
-                        SchemaValidationSupport.framed(2, SchemaValidationSupport.json("{\"name\":\"gadget\"}")), NO_HEADERS));
+                        SchemaValidationSupport.framed(1, SchemaValidationSupport.avroWidget("gadget", 3)), NO_HEADERS));
         MemoryRecords batch = RecordTestUtils.memoryRecords(records);
         var request = new ProduceRequestData();
         request.topicData().add(new ProduceRequestData.TopicProduceData()

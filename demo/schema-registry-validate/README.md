@@ -1,8 +1,14 @@
 # demo/schema-registry-validate
 
-Guided, interactive walkthrough: the payload-scope `SchemaValidation` step rejecting records whose
+Guided, interactive walkthrough: the payload-scope pipeline rejecting records whose
 values don't conform to a registry schema — while conforming records, tombstones and out-of-scope members
 pass through. This is the flagship demo of the set; the other scenarios reuse the same rig.
+
+Two topics, one pipeline each — a pipeline names one read step, and the AVRO and JSON readers cannot both
+read the same member:
+
+- `orders` — AVRO members: `SchemaResolution` (framing stripped once, at the head) → `ReadAvro` → `SchemaValidation`
+- `orders-json` — JSON members: `SchemaResolution` → `ReadJson` → `SchemaValidation`
 
 Run everything below from the repository root. You need: podman, curl, jq, JDK 21+, Maven — and
 `mvn install -DskipTests` once in the repository root (so the plugin jars are in `~/.m2`). The default
@@ -16,14 +22,15 @@ replaced with `--registry confluent` to run the same walkthrough against Conflue
 - Which failures are caught at *startup* vs at *record time* (the latter here; the startup cases are in
   `demo/proxy-misconfiguration`).
 - The default presence behaviour (tombstones pass) and the one-line change that fail-closes them.
-- That validation is by *schema id* (in the frame, before deframing; in the payload tag, after), not by
-  subject or topic — and that producing directly to the broker bypasses it entirely.
+- That validation is by *schema id* (in the frame, at the resolving head; in the carried identity, from there
+  on), not by subject or topic — and that producing directly to the broker bypasses it entirely.
 
 ## Public API
 
-**None.** Nothing here is an API; the configuration is deliberately hard-wired (a single virtual cluster, a
-single manipulation INTO_CLUSTER, one `ApplyTo` targeting `recordValue`). The plugin's configuration contract
-is documented in the Proxy User reference (see *See also*) — that document, not this README, is the contract.
+**None.** Nothing here is an API; the configuration is deliberately hard-wired (a single virtual cluster,
+two manipulations INTO_CLUSTER selected by topic, one `ApplyTo` targeting `recordValue` each). The plugin's
+configuration contract is documented in the Proxy User reference (see *See also*) — that document, not this
+README, is the contract.
 
 ## Requirements
 
@@ -31,7 +38,7 @@ This demo owns no requirements; it demonstrates, end to end, the schema-conforma
 
 | ID | What it demonstrates | Evidence |
 |---|---|---|
-| UC-3 / FR-SR-01…03 | Schema-conformant records pass; unframed and non-conformant payloads are rejected with `INVALID_RECORD` naming the guilty step | Parts 2–4; `proxy-config.yaml` |
+| UC-3 / FR-SR-01…03 | Schema-conformant records pass; unframed and non-conformant payloads are rejected with `INVALID_RECORD` naming the guilty step | Parts 2–4; `proxy-config.yaml` (the `orders` and `orders-json` manipulations) |
 | FR-SR-02 | Tombstone passes through — the default; reached by composition, no gate configured | Part 5; `proxy-config.fail-closed-tombstones.yaml` shows the explicit fail-closed form |
 | FR-SR-04 | `SchemaRegistryClientFactory` as a named service | `proxy-config.yaml`; `url` carries either registry base path |
 | FR-ERR-03 | `onError: respond` short-circuits; guilty partition carries `INVALID_RECORD` | Parts 2–4; `proxy-config.yaml` |
@@ -56,10 +63,12 @@ conformance — the ordering story — is the Proxy User's to compose.
 
 ## Architecture and decisions
 
-- **Framing is deframed once, at the head of the pipeline.** `ApplyTo` (member target `recordValue`) nests a
-  `Chain`: `Deframe` (strips the framing once — the schema identity rides the payload from there) then
-  `SchemaValidation` (conformance, against the id the payload now carries). The plugin never edits the
-  record — on success the member passes through reference-identical.
+- **Framing is resolved once, at the head of the pipeline.** `ApplyTo` (member target `recordValue`) nests a
+  `Chain`: `SchemaResolution` (strips the framing once — the schema identity rides the payload from there)
+  then a read step (`ReadAvro` on `orders`, `ReadJson` on `orders-json` — one read step per pipeline, the
+  member is decoded exactly once) then `SchemaValidation` (conformance, against the entry the payload now
+  carries — no registry call, no re-parse). No plugin edits the record — on success the member passes through
+  reference-identical.
 - **Presence is the member's own case.** No gate configured ⇒ the tombstone transits untouched. The
   fail-closed form nests FailOnNull in a Chain (`proxy-config.fail-closed-tombstones.yaml`).
 - **Format modules are co-installed** (`manipulation-format-avro-generic`, `manipulation-format-json-jackson2`)
@@ -116,7 +125,8 @@ curl -s "$REGISTRY_URL/schemas/ids/$AVRO_ID" | jq '{schemaType, schema}'
 
 ### Part 2 — framed Avro: valid, and crafted rejections
 
-Produce the valid order (encode to Avro binary, wrap in Confluent framing, send through the proxy):
+All the AVRO sends go to `orders` (the AVRO chain). Encode the valid order (Avro binary, wrap in Confluent
+framing, send through the proxy):
 
 ```shell
 demo/rig/record encode-avro --schema demo/schema-registry-validate/schemas/order.avsc \
@@ -168,38 +178,39 @@ both.
 
 ### Part 3 — framed JSON Schema: valid, and invalid in specific ways
 
+All the JSON sends go to `orders-json` (the JSON chain — the same proxy, the other manipulation).
 The JSON Schema path frames the document text itself — no encoder involved:
 
 ```shell
 # valid order
-demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-1 \
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key ord-1 \
   --schema-id "$JSON_ID" --value-file demo/schema-registry-validate/records/order-valid.json
 
 # amount as a string — schema requires number
-demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-2 \
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key ord-2 \
   --schema-id "$JSON_ID" --value-file demo/schema-registry-validate/records/order-amount-as-string.json
 
 # missing required property
-demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-3 \
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key ord-3 \
   --schema-id "$JSON_ID" --value-file demo/schema-registry-validate/records/order-missing-amount.json
 
 # negative amount — violates minimum: 0 in the JSON schema (the AVRO schema cannot say this — see the asymmetry table in Part 4)
-demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-4 \
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key ord-4 \
   --schema-id "$JSON_ID" --value-file demo/schema-registry-validate/records/order-negative-amount.json
 
 # extra property — additionalProperties: false
-demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-5 \
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key ord-5 \
   --schema-id "$JSON_ID" --value-file demo/schema-registry-validate/records/order-extra-property.json
 ```
 
 And the customer schema, for a second, unrelated document shape:
 
 ```shell
-demo/rig/record send --bootstrap localhost:9199 --topic orders --key cust-1 \
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key cust-1 \
   --schema-id "$CUST_ID" --value-file demo/schema-registry-validate/records/customer-valid.json
-demo/rig/record send --bootstrap localhost:9199 --topic orders --key cust-2 \
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key cust-2 \
   --schema-id "$CUST_ID" --value-file demo/schema-registry-validate/records/customer-missing-email.json
-demo/rig/record send --bootstrap localhost:9199 --topic orders --key cust-3 \
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key cust-3 \
   --schema-id "$CUST_ID" --value-file demo/schema-registry-validate/records/customer-bad-email.json
 ```
 
@@ -218,23 +229,40 @@ Which outcomes which document gets — the point of the fixture library:
 
 ### Part 4 — what actually landed
 
-Read the topic straight from the broker (bypassing the proxy):
+Read both topics straight from the broker (bypassing the proxy):
 
 ```shell
 podman exec demo-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --bootstrap-server localhost:9092 --topic orders --from-beginning --timeout-ms 5000 \
   --property print.key=true
+podman exec demo-kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic orders-json --from-beginning --timeout-ms 5000 \
+  --property print.key=true
 ```
 
-You should see exactly the keys that were ACCEPTED so far: `ord-1` twice (once in Part 2, once in Part 3)
-and `cust-1` (Part 3). Values print as raw bytes — binary Avro looks like mojibake;
+You should see exactly the keys that were ACCEPTED so far: `ord-1` on both (once in Part 2 — AVRO, once in
+Part 3 — JSON) and `cust-1` (Part 3, on `orders-json`). Values print as raw bytes — binary Avro looks like mojibake;
 that is expected. (With Confluent tooling installed, `kafka-json-schema-console-consumer` decodes the JSON
 ones if pointed at the same registry; nothing in this demo depends on it. Repeat Part 4 after Parts 5–6 to
 see `ord-tombstone` and `ord-direct`.)
 
-The Avro-vs-JSON asymmetry, learned by doing (if you send these via each id in turn):
+The Avro-vs-JSON asymmetry, learned by doing. The JSON column sends the raw document framed; the AVRO
+column encodes with the Avro encoder first (the AVRO chain expects Avro binary — raw JSON documents fail
+at the read step with `payload failed to decode`):
 
-| Record | via AVRO id | via JSON id |
+```shell
+# AVRO side — the JSON-only rules vanish at encode time:
+demo/rig/record encode-avro --schema demo/schema-registry-validate/schemas/order.avsc \
+  --value-json demo/schema-registry-validate/records/order-negative-amount.json > /tmp/order-negative.bin
+demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-neg-avro \
+  --schema-id "$AVRO_ID" --value-file /tmp/order-negative.bin
+demo/rig/record encode-avro --schema demo/schema-registry-validate/schemas/order.avsc \
+  --value-json demo/schema-registry-validate/records/order-extra-property.json > /tmp/order-extra.bin
+demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-extra-avro \
+  --schema-id "$AVRO_ID" --value-file /tmp/order-extra.bin
+```
+
+| Record | to `orders` (AVRO chain) | to `orders-json` (JSON chain) |
 |---|---|---|
 | `order-valid.json` | ACCEPTED | ACCEPTED |
 | `order-negative-amount.json` | ACCEPTED — Avro can't express `minimum: 0` | REJECTED |
@@ -245,6 +273,7 @@ The Avro-vs-JSON asymmetry, learned by doing (if you send these via each id in t
 
 ```shell
 demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-tombstone --tombstone
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key ord-tombstone --tombstone
 ```
 
 ```text
@@ -258,6 +287,7 @@ with the fail-closed configuration, which nests `FailOnNull` ahead of `SchemaVal
 demo/rig/down.sh
 demo/rig/up.sh --registry apicurio --config demo/schema-registry-validate/proxy-config.fail-closed-tombstones.yaml
 demo/rig/record send --bootstrap localhost:9199 --topic orders --key ord-tombstone --tombstone
+demo/rig/record send --bootstrap localhost:9199 --topic orders-json --key ord-tombstone --tombstone
 ```
 
 ```text
@@ -285,7 +315,9 @@ Ideas, roughly in order of increasing weirdness — all of them *work*, which is
 - Edit any `records/*.json`, re-produce, see what the proxy says. Try `amount: 1e400` in the JSON path.
 - `--schema-id 999` (Part 2) twice: the second time fails instantly — unknown ids are negative-cached.
 - `--empty` vs `--tombstone` vs `--value-file /dev/null` — three different "no payload" shapes, three outcomes.
-- Send the *customers* documents against `$AVRO_ID` (id in frame is all the proxy checks) and vice versa.
+- Send the *customers* documents to `orders` (the AVRO chain, framed with `$AVRO_ID`) and the AVRO bytes to
+  `orders-json` — the id in the frame is all the resolving step checks; the read step is what rejects bytes
+  that don't decode against the schema.
 - Run the whole walkthrough against Confluent Schema Registry: `--registry confluent` everywhere (and
   `source demo/rig/work/registry.env` again — the URL and suffix differ).
 - `podman logs demo-registry`, `curl "$REGISTRY_URL/subjects"`, `curl "$REGISTRY_URL/schemas/ids/$AVRO_ID"` —

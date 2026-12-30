@@ -32,6 +32,11 @@
   - PR #31 was re-pointed at the ADRs; the plan set was substantially reworked on
     `plan-format-modules` (presence plan, `service-factory-context` revision, format-extraction
     rework). The branch was the record.
+- **Amended 2026-12-30:** module renames from the payload-pipeline-split (see
+  `2026-12-payload-pipeline-split.md`): `manipulation-core` is introduced (records, SPIs, schema model,
+  `SchemaValidation`); `manipulation-framing-confluent` → `manipulation-registry-confluent`;
+  `manipulation-frame` is reduced to `SchemaResolution` + `Reframe`; `manipulation-schema-registry` is
+  dissolved; `Deframe` is deleted — the module-rename checklist should read as the split plan's D7 map.
 - **Amended 2026-12-24:** framing moves to the head — `Deframe` strips framing once and the payload carries
   the schema identity (`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). The "header framing is unsupported /
   fails closed" statements in §2 above are the 0.1.0 release notes **as shipped** — they stay as the record of

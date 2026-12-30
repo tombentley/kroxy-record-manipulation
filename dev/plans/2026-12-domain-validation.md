@@ -1,5 +1,8 @@
 # Plan — Domain validation for Avro/Protobuf/JSON payloads (`{path, checks}`)
 
+> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the "parse at the head" plumbing this plan assumes is now `SchemaResolution → ReadAvro/ReadJson → …` (the fused `Deframe` head was removed); the payload cases it references (`Present` ⇒ resolved by the head) are now `SchemaTagged`/`Tree` as in the split plan. Failure-mode tables otherwise unchanged.
+
+
 **Status:** proposed 2026-12-21; owner rulings of 2026-12-21 applied (see "Owner rulings"). **Revised 2026-12-23:
 the entry grammar is the kind-discriminated nested form** (owner ruling; ADR 0026 filed; see "Settled
 decisions" — the flat `{path, check, message}` shape is superseded). Companion plans:
@@ -58,7 +61,7 @@ And the shape that motivates the nesting — an explicit, exhaustive declaration
     - kind: string
       check: "value.matches('^[0-9]{3,4}$')"
       message: cvv must be 3 or 4 digits
-    - kind: null
+    - kind: "null"
       check: "true"            # explicit: the member may carry no cvv — allowed
 ```
 
@@ -206,7 +209,7 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
      uncheckable branches under the nested form — every admitted candidate resolves to exactly one sub-check
      (disjointness), and artifact-build exhaustiveness guarantees one exists (unreachable/uncovered is a
      configuration failure). Presence vs absence remains entirely governed by `minMatches`; present-but-null is
-     an ordinary match that `kind: null` (or `any`) covers explicitly.
+     an ordinary match that `kind: "null"` (or `any`) covers explicitly.
 8. **Ordering: conformance first, domain validation second, masking/encryption last.** Business checks run on
    conforming data (post-`SchemaRegistryValidate`), before anything destroys the values being checked
    (`AvroMask`/`ProtobufMask`, `FieldEncrypt`). The plugins cannot enforce ordering across steps; the developer
@@ -272,7 +275,7 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
 - **Presence model.** Present-positions only (Avro: parsed tree; Protobuf: `getAllFields` + repeated/map
   elements + explicit-optional defaults) — an absent position cannot be checked (it is not there);
   `minMatches`/`maxMatches` (Decision 7) govern the match-set cardinality per entry. An explicit `null`/default
-  *present on the wire* **is** checked — it matches `kind: null` (or `any`) and counts toward multiplicity
+  *present on the wire* **is** checked — it matches `kind: "null"` (or `any`) and counts toward multiplicity
   (ADR 0026 §Decision.9). To accept a null branch the author says so explicitly in `checks:`; to forbid it,
   exhaustiveness is simply not satisfiable without a null sub-check whose predicate rejects, e.g.
   `check: "false"` with message — both directions are one line of config.
@@ -429,7 +432,7 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
   + schema id; later records under the same id fail identically; a *different* artifact is unaffected.
 - **Exhaustiveness (2026-12-23 ruling): an entry whose `checks:` do not cover a candidate the schema can
   produce fails config binding / artifact build — asserted with one uncovered candidate (e.g. schema admits
-  `int`, entry covers only `string`) and with one unreachable sub-check (e.g. `kind: null` against a bare
+  `int`, entry covers only `string`) and with one unreachable sub-check (e.g. `kind: "null"` against a bare
   `int` field); both failure classes are reported in the same pass. A `kind: any` catch-all is accepted and
   exercised; the artifact build logs a warning (asserted).**
 - **An entry whose sub-check kinds are pairwise disjoint per entry passes; an overlap fails config binding

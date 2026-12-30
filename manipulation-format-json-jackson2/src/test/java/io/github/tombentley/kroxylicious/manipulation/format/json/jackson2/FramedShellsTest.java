@@ -168,7 +168,7 @@ class FramedShellsTest {
     }
 
     @Test
-    void deframedUneditedMemberServesItsOriginalBytes() throws Exception {
+    void resolvedUneditedMemberServesItsOriginalBytes() throws Exception {
         ConfluentJsonCodec shell = new ConfluentJsonCodec(42L);
         PayloadContext context = PayloadContext.simple();
         byte[] member = member(42L, "{ \"name\" : \"tofu\" }");

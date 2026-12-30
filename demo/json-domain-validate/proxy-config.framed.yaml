@@ -69,13 +69,15 @@ filterDefinitions:
                     plugin: Chain
                     config:
                       steps:
-                        - plugin: Deframe          # 1. framing stripped once, at the head
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                        - plugin: ReadJson   # 2. the member decoded once, at the read step
                           config: {}
-                        - plugin: JsonDomainValidate     # 2. the values satisfy the business rules
+                        - plugin: SchemaValidation   # 3. the payload conforms to its schema
+                          config: {}
+                        - plugin: JsonDomainValidate     # 4. the values satisfy the business rules
                           config:
                             # `service` present ⇒ framed mode: the plugin unwraps the Confluent frame
                             # itself (magic byte + 32-bit schema id) and resolves the id against this

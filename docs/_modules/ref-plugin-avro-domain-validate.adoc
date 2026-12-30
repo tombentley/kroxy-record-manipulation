@@ -55,7 +55,7 @@ manipulations:
                             - kind: string             # the closed CEL-name set: bool, int, uint, double, string, bytes,
                               check: "value.matches('^[0-9]{12,19}$')"
                               message: card number must be 12-19 digits
-                            - kind: null               # every branch the schema can produce must be covered, or kind: any
+                            - kind: "null"               # every branch the schema can produce must be covered, or kind: any
                               check: "true"
                               message: card number may be absent on the wire
 ----
@@ -218,7 +218,7 @@ order:
   matched position actually needs checking.
 * `minMatches: 1` on a path selecting into a map/array rejects a record whose map key or
   array index matches nothing; a nullable field always matches (the reader materialises it),
-  which is what `kind: null` sub-checks are for.
+  which is what `kind: "null"` sub-checks are for.
 * Enum symbols are checked as strings. (Open-enum numeric materialisations do not arise: the
   strict parse rejects an out-of-range ordinal before the checks run.)
 * Failure messages never carry payload content; the locator names the position only.

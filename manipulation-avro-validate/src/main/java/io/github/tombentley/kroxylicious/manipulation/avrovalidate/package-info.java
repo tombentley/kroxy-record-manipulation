@@ -20,10 +20,10 @@
  * the per-artifact compilation is cached.</p>
  *
  * <h2>The parse path</h2>
- * <p>{@code Deframe} (at the head) → {@code schemaForIdAsync} → the carried tree, reached through the member's
- * own codec tag (zero parses in this step) → walk → convert
+ * <p>{@code SchemaResolution} + {@code ReadAvro} (at the head) → the carried entry → the carried tree, reached
+ * through the member's own codec tag (zero parses in this step) → walk → convert
  * (see {@link io.github.tombentley.kroxylicious.manipulation.validation.check.CheckValue CheckValue}) → evaluate.
- * Conformance is the previous steps' job; a payload that does not conform fails at {@code Deframe} or at
+ * Conformance is the previous steps' job; a payload that does not conform fails at the read step or at
  * {@code SchemaValidation}, never reaches the checks. A payload that is not ours (no tag match) falls back
  * to the strict artifact parse.</p>
  *

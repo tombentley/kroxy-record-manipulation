@@ -57,7 +57,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * prefix, which the framing-aware carried codec re-emits unchanged at the boundary). Steps that want
  * the unframed bytes specifically (the schema-conformance artifact parse) use {@link #unframedBytes()}; steps
  * that want the member as it appears on the wire use {@link #bytes()} — for an
- * unedited deframed member the original buffer comes straight back.</p>
+ * unedited resolved member the original buffer comes straight back.</p>
  *
  * <p>The identity a resolving step attaches — the id, the raw schema type, and the resolved schema — is carried
  * as one unit ({@link #schemaId()}, {@link #rawSchemaType()}, {@link #resolvedSchema()}): a step that replaces
