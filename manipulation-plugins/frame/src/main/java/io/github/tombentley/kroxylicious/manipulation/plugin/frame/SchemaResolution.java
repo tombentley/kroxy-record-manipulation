@@ -1,0 +1,498 @@
+/*
+ * Copyright Record Manipulation Contributors.
+ *
+ * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+ */
+
+package io.github.tombentley.kroxylicious.manipulation.plugin.frame;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeUnit;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import io.kroxylicious.proxy.plugin.Plugin;
+import io.kroxylicious.proxy.plugin.PluginConfigurationException;
+
+import io.github.tombentley.kroxylicious.manipulation.confluent.framing.ConfluentFraming;
+import io.github.tombentley.kroxylicious.manipulation.confluent.framing.HeaderFraming;
+import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.plugin.frame.config.SchemaResolutionConfig;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
+/**
+ * The resolve head of a payload pipeline: attaches the schema identity to every member, once, at the head —
+ * and does <em>no</em> parsing. The member bytes pass through verbatim (framed mode: stripped of the framing
+ * prefix); the fetched (or configure-time-compiled) entry rides the payload as its resolved schema, so every
+ * step behind this one — the readers, the validators, the writers — never touches the registry.
+ *
+ * <p>Two configuration shapes, exactly one required:</p>
+ * <ul>
+ *   <li><b>Framed/registry</b> — {@code framing: confluent | header} (+ {@code service:} and, for
+ *   {@code header}, {@code idHeader}/{@code idBytes}). Per member: read the id from the frame (magic byte) or
+ *   the header (first occurrence wins), fetch the compiled entry (coalesced, compile at fetch, poison- and
+ *   negative-cached, exactly as before), attach it. A malformed/absent frame ⇒ permanent, the same
+ *   {@code PermanentTransformException} semantics as before; an unknown id ⇒ permanent (negative-cached); a
+ *   registry transport failure ⇒ temporary (retriable).</li>
+ *   <li><b>Configured schema</b> — {@code schema:} block, no framing anywhere. Two sources, exactly one:
+ *     <ul>
+ *       <li>{@code file:} (+ {@code rawType:} + {@code compiler:}) — the file is read and compiled at
+ *       <em>configure time</em>; identity is {@link FileSchemaId} (a content hash of the document, never the
+ *       path). Any fault — missing, unreadable, oversize, unknown compiler, raw-type/compiler mismatch,
+ *       uncompilable — fails startup; local files admit no excuse.</li>
+ *       <li>{@code service:} (+ {@code contentId:}) — a registry reference, probed at configure time: a
+ *       permanent fault (unknown id, broken or uncompilable schema) fails configuration; a transport fault
+ *       (unreachable, 5xx, probe timeout) degrades to record-time fetch with a warning, so a registry outage
+ *       at proxy startup never stops the proxy. At record time the entry is resolved by id, coalesced and
+ *       cached by the shared client — one fetch per id per cache lifetime, like every framed member.</li>
+ *     </ul>
+ *   Members produce a pre-parse {@code Payload.SchemaTagged} with the configured schema attached; the wire
+ *   bytes pass through verbatim. No registry is named anywhere in the file mode; in the reference mode the
+ *   registry is named once, here, at the head — never on any downstream step.</li>
+ * </ul>
+ *
+ * <p>Both shapes case-split {@link Payload.Null} through reference-identical and fail {@link Payload.Empty}
+ * permanently. A member that already carries an identity (a {@code SchemaTagged} or {@code Tree} — a resolving
+ * step configured ahead of this one) fails permanently naming the case: this step belongs at the head of the
+ * pipeline. The step only ever accepts the member as it arrives from the wire — {@code Payload.Bytes}.</p>
+ *
+ * <p>For the in-band ({@code confluent}) framing the framing re-emits through the carried codec at the boundary
+ * and no descriptor rides the payload ({@code framing() == null}). For the out-of-band ({@code header}) framing a
+ * descriptor rides the payload — the header name, the identity width and the wire encoding — so the boundary's
+ * header rewrite re-emits the carried id uniformly across duplicate occurrences, never re-injecting a removed
+ * header; the header itself is left on the wire untouched by this step.</p>
+ *
+ * <p>A member's wire encoding (Avro binary vs Avro JSON, above all) is a reader concern — configure it on the
+ * reader step (e.g. {@code ReadAvro{encoding}}), not here; members pass through verbatim. Framed members carry
+ * their encoding from the framing family (Avro binary, JSON strict), as before.</p>
+ *
+ * <p>Failure semantics are unchanged from the fused head: framing absent/malformed ⇒ permanent; an id the
+ * registry does not know ⇒ permanent; a registry transport failure ⇒ temporary; an empty member ⇒ permanent
+ * (not conformant for any schema); a member that already carries an identity ⇒ permanent (mis-wired pipeline).
+ * File-mode conformance is the compiler's compile verdict, not a parse — there is nothing to parse yet. Failure
+ * messages carry code + locator only, never payload content or schema text.</p>
+ *
+ * <p>Configuration (framed — the common case):</p>
+ * <pre>{@code
+ * - plugin: SchemaResolution
+ *   config:
+ *     framing: confluent           # required; confluent | header
+ *     service: registry            # required; name of the SchemaRegistryClientFactory named service
+ *     idHeader: __value_schema_id  # required for framing: header; rejected for framing: confluent
+ *     idBytes: 4                   # optional; 4 (default) | 8 (Apicurio-native header ids); header only
+ * }</pre>
+ * <p>Configuration (configured schema — no framing anywhere):</p>
+ * <pre>{@code
+ * # schema from a file — compiled at configure time, a registryless pipeline:
+ *     schema: { file: /etc/kroxylicious/orders.avsc, rawType: AVRO, compiler: AvroSchemaCompiler, encoding: binary }
+ * # schema by registry reference — probed at configure time, resolved by id at record time:
+ *     schema: { service: registry, contentId: 1234 }
+ * }</pre>
+ * <p>Ids carried in a header are signed big-endian integers of {@code idBytes} width and are sign-extended
+ * where narrower than a long; they must fit a signed 32-bit int to be resolvable by the registry client — an
+ * 8-byte id beyond int32 fails permanently naming the header. The file-mode schema document is bounded
+ * (at most {@value #MAX_SCHEMA_FILE_BYTES} bytes, read once at configure time).</p>
+ *
+ * <p>The configured transform is thread-safe.</p>
+ */
+@Plugin(configType = SchemaResolutionConfig.class)
+public final class SchemaResolution implements PayloadTransformService<SchemaResolutionConfig> {
+
+    /** Bound on the size of a configured schema file — read once, at configure time; local files admit no excuse. */
+    static final long MAX_SCHEMA_FILE_BYTES = 8L * 1024 * 1024;
+
+    /** Bound on the wait for the configure-time probe of a registry reference. */
+    private static final long PROBE_TIMEOUT_SECONDS = 60;
+
+    private static final Logger LOG = LoggerFactory.getLogger(SchemaResolution.class);
+
+    /**
+     * Creates the plugin.
+     */
+    public SchemaResolution() {
+        // created by the plugin framework
+    }
+
+    @Override
+    public PayloadTransform configure(SchemaResolutionConfig config, PayloadInitializationContext context) {
+        Objects.requireNonNull(config, "config must not be null");
+        Objects.requireNonNull(context, "context must not be null");
+        if (config.schema() != null) {
+            return configureConfiguredShape(config.schema(), context);
+        }
+        String family = FramingSupport.framingToken(config.framing());
+        String idHeader = FramingSupport.requireIdHeader(family, config.idHeader());
+        int idBytes = FramingSupport.requireIdBytes(family, config.idBytes());
+        SchemaRegistryClient client = obtainClient(context, config.service(),
+                "the framed configuration resolves ids against it");
+        FramingSupport.requireAnyCompilers(client.compilers().all());
+        return new FramedTransform(client, family, idHeader, idBytes);
+    }
+
+    private static SchemaRegistryClient obtainClient(PayloadInitializationContext context,
+                                                     @edu.umd.cs.findbugs.annotations.Nullable String service,
+                                                     String why) {
+        if (service == null) {
+            throw new PluginConfigurationException(
+                    "service must be configured, naming the SchemaRegistryClientFactory service " + why);
+        }
+        final SchemaRegistryClient client;
+        try {
+            client = context.serviceClient(SchemaRegistryClient.class, service);
+        }
+        catch (PluginConfigurationException e) {
+            throw e;
+        }
+        catch (RuntimeException e) {
+            throw new PluginConfigurationException(
+                    "could not obtain the schema registry service '" + service + "': " + e, e);
+        }
+        if (client == null) {
+            throw new PluginConfigurationException(
+                    "the schema registry service '" + service + "' resolved to null");
+        }
+        return client;
+    }
+
+    // --- the configured-schema shape ---
+
+    private static PayloadTransform configureConfiguredShape(SchemaResolutionConfig.Schema schema, PayloadInitializationContext context) {
+        if (schema.file() != null) {
+            return configureFileShape(schema, context);
+        }
+        return configureRegistryRefShape(schema, context);
+    }
+
+    @SuppressFBWarnings("RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE") // compilers can and do return null at runtime; fail with a legible message, not an NPE deep inside configure
+    private static PayloadTransform configureFileShape(SchemaResolutionConfig.Schema schema, PayloadInitializationContext context) {
+        String path = schema.file();
+        byte[] document = readSchemaFile(path);
+        String sha256Hex = sha256Hex(document);
+        String rawType = schema.rawType();
+        SchemaId id = new FileSchemaId(rawType, sha256Hex);
+        String compilerName = schema.compiler();
+        final SchemaCompiler compiler;
+        try {
+            compiler = context.pluginInstance(SchemaCompiler.class, compilerName);
+        }
+        catch (PluginConfigurationException e) {
+            throw e;
+        }
+        catch (RuntimeException e) {
+            throw new PluginConfigurationException(
+                    "schema: unknown compiler '" + compilerName + "' — name a loaded schema compiler's plugin "
+                            + "implementation (e.g. AvroSchemaCompiler, JsonSchemaCompiler)",
+                    e);
+        }
+        if (compiler == null) {
+            throw new PluginConfigurationException(
+                    "schema: unknown compiler '" + compilerName + "' — name a loaded schema compiler's plugin "
+                            + "implementation (e.g. AvroSchemaCompiler, JsonSchemaCompiler)");
+        }
+        String compilerType = compiler.rawSchemaType();
+        if (compilerType == null || !compilerType.trim().equalsIgnoreCase(rawType)) {
+            throw new PluginConfigurationException(
+                    "schema: compiler '" + compilerName + "' is of raw type '" + compilerType
+                            + "', not '" + rawType + "' — the file and its compiler must agree on the raw type");
+        }
+        final Object artifact;
+        String schemaText = new String(document, StandardCharsets.UTF_8);
+        try {
+            artifact = compiler.compile(id, schemaText);
+        }
+        catch (RuntimeException | StackOverflowError e) {
+            // a local file the Proxy User named is trusted, but it must still compile — fail startup, never the first record
+            throw new PluginConfigurationException(
+                    "schema: file '" + path + "' is not compilable as raw type " + rawType + " by compiler '"
+                            + compilerName + "': " + e.getMessage(),
+                    e);
+        }
+        Objects.requireNonNull(artifact, "the schema compiler returned a null artifact");
+        SchemaEntry entry = SchemaEntry.of(id, rawType, Map.of(compiler.treeType(), artifact), Map.of());
+        return new ConfiguredTransform(entry);
+    }
+
+    private static PayloadTransform configureRegistryRefShape(SchemaResolutionConfig.Schema schema, PayloadInitializationContext context) {
+        String service = schema.service();
+        int contentId = schema.contentId();
+        SchemaRegistryClient client = obtainClient(context, service,
+                "the configured registry reference resolves contentId " + contentId + " against it");
+        FramingSupport.requireAnyCompilers(client.compilers().all());
+        // configure-time probe: a permanent fault fails startup; a transport fault degrades to record-time fetch
+        probe(client, service, contentId);
+        return new RegistryRefTransform(client, contentId);
+    }
+
+    private static void probe(SchemaRegistryClient client, String service, int contentId) {
+        final CompletableFuture<SchemaEntry> stage;
+        try {
+            stage = client.schemaForIdAsync(contentId);
+        }
+        catch (RuntimeException e) {
+            // the client itself refused — treat as transport: the registry may be blipping at startup
+            LOG.warn("schema: registry reference contentId {} in service '{}' could not be probed at configure time "
+                    + "({}); degrading to record-time fetch", contentId, service, e.toString());
+            return;
+        }
+        try {
+            stage.toCompletableFuture().get(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+        catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof TemporaryTransformException) {
+                LOG.warn("schema: registry reference contentId {} in service '{}' is not resolvable at configure time "
+                        + "({}); degrading to record-time fetch — the registry may be unavailable at startup",
+                        contentId, service, cause.toString());
+                return;
+            }
+            // permanent (unknown id, uncompilable schema, …) or typeless — either way the proxy must not start half-configured
+            String detail = cause == null ? String.valueOf(e) : cause.getMessage();
+            throw new PluginConfigurationException(
+                    "schema: registry reference contentId " + contentId + " in service '" + service
+                            + "' is not resolvable: " + detail,
+                    cause instanceof RuntimeException runtime ? runtime : e);
+        }
+        catch (java.util.concurrent.TimeoutException e) {
+            LOG.warn("schema: registry reference contentId {} in service '{}' did not answer the configure-time "
+                    + "probe within {}s; degrading to record-time fetch",
+                    contentId, service, PROBE_TIMEOUT_SECONDS);
+        }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new PluginConfigurationException(
+                    "schema: interrupted while probing registry reference contentId " + contentId
+                            + " in service '" + service + "'",
+                    e);
+        }
+    }
+
+    private static byte[] readSchemaFile(String path) {
+        final Path file;
+        final BasicFileAttributes attrs;
+        try {
+            file = Path.of(path);
+            attrs = Files.readAttributes(file, BasicFileAttributes.class);
+        }
+        catch (java.io.IOException | RuntimeException e) {
+            throw new PluginConfigurationException(
+                    "schema: file '" + path + "' is not readable: " + e.getMessage(), e);
+        }
+        if (!attrs.isRegularFile()) {
+            throw new PluginConfigurationException(
+                    "schema: file '" + path + "' is not a regular file");
+        }
+        if (attrs.size() > MAX_SCHEMA_FILE_BYTES) {
+            throw new PluginConfigurationException(
+                    "schema: file '" + path + "' is larger than the " + MAX_SCHEMA_FILE_BYTES
+                            + "-byte bound for a configured schema document");
+        }
+        final byte[] bytes;
+        try (var in = Files.newInputStream(file)) {
+            bytes = in.readNBytes((int) MAX_SCHEMA_FILE_BYTES + 1);
+        }
+        catch (java.io.IOException | RuntimeException e) {
+            throw new PluginConfigurationException(
+                    "schema: file '" + path + "' is not readable: " + e.getMessage(), e);
+        }
+        if (bytes.length > MAX_SCHEMA_FILE_BYTES) {
+            throw new PluginConfigurationException(
+                    "schema: file '" + path + "' is larger than the " + MAX_SCHEMA_FILE_BYTES
+                            + "-byte bound for a configured schema document");
+        }
+        if (bytes.length == 0) {
+            throw new PluginConfigurationException(
+                    "schema: file '" + path + "' is empty — a zero-byte schema document compiles to nothing");
+        }
+        return bytes;
+    }
+
+    private static String sha256Hex(byte[] bytes) {
+        final MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        }
+        catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("the JVM provides SHA-256", e);
+        }
+        byte[] hash = digest.digest(bytes);
+        StringBuilder hex = new StringBuilder(hash.length * 2);
+        for (byte b : hash) {
+            // Character.forDigit with radix 16 yields lower-case hex
+            hex.append(Character.forDigit((b >>> 4) & 0xF, 16));
+            hex.append(Character.forDigit(b & 0xF, 16));
+        }
+        return hex.toString();
+    }
+
+    // --- the transforms ---
+
+    /**
+     * The shared case-split: {@code Null} passes reference-identical; {@code Empty} fails permanently;
+     * anything already carrying an identity — a {@code SchemaTagged} or a {@code Tree} — fails permanently
+     * naming the case, because this step belongs at the head of the pipeline. Returns {@code null} for a
+     * wire-shape member ({@code Payload.Bytes}) that should proceed.
+     */
+    private static @edu.umd.cs.findbugs.annotations.Nullable CompletionStage<Result<Payload>> nonWireMember(Payload member) {
+        if (member instanceof Payload.Null) {
+            return CompletableFuture.completedFuture(Result.value(member));
+        }
+        if (member instanceof Payload.Empty) {
+            return CompletableFuture.failedFuture(new SchemaConformanceException(List.of(
+                    new ValidationProblem("empty", "/", "zero bytes is not a conformant payload"))));
+        }
+        if (member instanceof Payload.Bytes) {
+            return null;
+        }
+        return CompletableFuture.failedFuture(new PermanentTransformException(
+                "member arrives as a resolved payload (" + member.getClass().getSimpleName()
+                        + ") — SchemaResolution attaches the identity and belongs at the head of the pipeline; "
+                        + "an already-resolved member means another resolving step is configured ahead of this one"));
+    }
+
+    /** Shared tail every shape funnels through — attach, never parse. */
+    private static Result<Payload> tagged(SchemaEntry entry, ByteBuffer payloadBytes, ByteBuffer memberBytes,
+                                          @edu.umd.cs.findbugs.annotations.Nullable Framing framing) {
+        return Result.value(Payload.SchemaTagged.of(entry.schemaId(), entry.rawSchemaType(), entry,
+                payloadBytes, memberBytes, framing));
+    }
+
+    private static final class FramedTransform implements PayloadTransform {
+
+        private final SchemaRegistryClient client;
+        private final String family;
+        @edu.umd.cs.findbugs.annotations.Nullable
+        private final String idHeader;
+        private final int idBytes;
+
+        private FramedTransform(SchemaRegistryClient client, String family,
+                                @edu.umd.cs.findbugs.annotations.Nullable String idHeader, int idBytes) {
+            this.client = client;
+            this.family = family;
+            this.idHeader = idHeader;
+            this.idBytes = idBytes;
+        }
+
+        @Override
+        public CompletionStage<Result<Payload>> apply(Payload member, PayloadContext context) {
+            CompletionStage<Result<Payload>> nonWire = nonWireMember(member);
+            if (nonWire != null) {
+                return nonWire;
+            }
+            // wire-shape member: read the frame synchronously (the bytes are valid for the duration of this
+            // invocation only), then the fetch is awaited on the returned stage
+            final long schemaId;
+            final int prefix;
+            if (FramingSupport.CONFLUENT.equals(family)) {
+                final ConfluentFraming.Frame frame;
+                try {
+                    frame = ConfluentFraming.require(member.bytes());
+                }
+                catch (PermanentTransformException e) {
+                    // framing absence is a payload problem, not a registry problem
+                    return CompletableFuture.failedFuture(e);
+                }
+                schemaId = frame.schemaId();
+                prefix = ConfluentFraming.HEADER_BYTES;
+            }
+            else {
+                String headerName = Objects.requireNonNull(idHeader); // non-null for the header family by configuration check
+                HeaderView header = FramingSupport.firstOccurrence(context.headers(), headerName);
+                if (header == null) {
+                    return CompletableFuture.failedFuture(new PermanentTransformException(
+                            "header '" + headerName + "' is absent; the framing carries the record's schema id in it"));
+                }
+                try {
+                    schemaId = HeaderFraming.read(header.value(), headerName, idBytes);
+                }
+                catch (PermanentTransformException e) {
+                    return CompletableFuture.failedFuture(e);
+                }
+                prefix = 0;
+            }
+            if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
+                return CompletableFuture.failedFuture(new PermanentTransformException(
+                        "schema id " + schemaId + " does not fit a signed 32-bit content id; the registry client "
+                                + "resolves int ids"));
+            }
+            ByteBuffer memberBytes = member.bytes();
+            ByteBuffer unframed = FramingSupport.unframed(memberBytes, prefix);
+            long id = schemaId;
+            return client.schemaForIdAsync((int) id).thenApply(entry -> tagged(entry, unframed, memberBytes,
+                    FramingSupport.HEADER.equals(family)
+                            ? new HeaderFrameDescriptor(Objects.requireNonNull(idHeader), idBytes,
+                                    FramingSupport.defaultEncoding(entry.rawSchemaType()))
+                            : null));
+        }
+    }
+
+    private static final class ConfiguredTransform implements PayloadTransform {
+
+        private final SchemaEntry entry;
+
+        private ConfiguredTransform(SchemaEntry entry) {
+            this.entry = entry;
+        }
+
+        @Override
+        public CompletionStage<Result<Payload>> apply(Payload member, PayloadContext context) {
+            CompletionStage<Result<Payload>> nonWire = nonWireMember(member);
+            if (nonWire != null) {
+                return nonWire;
+            }
+            ByteBuffer memberBytes = member.bytes();
+            // configured wire bytes pass through verbatim — payloadBytes == memberBytes, no framing, ever
+            return CompletableFuture.completedFuture(tagged(entry, memberBytes, memberBytes, null));
+        }
+    }
+
+    private static final class RegistryRefTransform implements PayloadTransform {
+
+        private final SchemaRegistryClient client;
+        private final int contentId;
+
+        private RegistryRefTransform(SchemaRegistryClient client, int contentId) {
+            this.client = client;
+            this.contentId = contentId;
+        }
+
+        @Override
+        public CompletionStage<Result<Payload>> apply(Payload member, PayloadContext context) {
+            CompletionStage<Result<Payload>> nonWire = nonWireMember(member);
+            if (nonWire != null) {
+                return nonWire;
+            }
+            ByteBuffer memberBytes = member.bytes();
+            return client.schemaForIdAsync(contentId).thenApply(
+                    entry -> tagged(entry, memberBytes, memberBytes, null));
+        }
+    }
+}

@@ -40,7 +40,7 @@ import io.kroxylicious.testing.kafka.api.KafkaCluster;
 import io.kroxylicious.testing.kafka.junit5ext.KafkaClusterExtension;
 import io.kroxylicious.testing.kafka.junit5ext.Topic;
 
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
+import io.github.tombentley.kroxylicious.manipulation.confluent.framing.ConfluentFraming;
 
 import static io.kroxylicious.testing.integration.tester.KroxyliciousConfigUtils.proxy;
 import static io.kroxylicious.testing.integration.tester.KroxyliciousTesters.kroxyliciousTester;

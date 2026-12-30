@@ -20,10 +20,10 @@
  * every completion path.</p>
  *
  * <p>Packages: {@code config} carries the configuration model; {@code service} carries the plugin interface for
- * shared named services. The record-axis pipeline, the per-step step input and the ApplyTo bridge (the
- * record-scope-to-payload-scope device) live in this package; the pipeline construction classes are package-private, while
- * {@link ConfiguredStep} and {@link ApplyTo} are public by design — the former is part of the compiled
- * manipulation, the latter is the bridge plugin.</p>
+ * shared named services. The record-axis pipeline, the per-step step input and the budget live in this module;
+ * the pipeline construction classes are package-private, while {@link ConfiguredStep} is public by design — it is
+ * part of the compiled manipulation. The {@code ApplyTo} bridge plugin (the record-scope-to-payload-scope device)
+ * lives in the steps module ({@code manipulation-steps}).</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)

@@ -2,14 +2,16 @@
 
 The Kroxylicious filter plugin itself: intercepts produce requests and fetch/share-fetch responses, selects which
 partitions each manipulation applies to, runs the record-axis pipeline, and owns selection, the block-scoped error policy, the
-inflight budget, services, metrics and the `ApplyTo` bridge.
+inflight budget, services and metrics.
 
 ## What this module does
 
 `RecordManipulation` is a Kroxylicious `FilterFactory` plugin. At startup it parses the YAML configuration
 (`manipulations`, `services`, `resourceControl`, `onError`, `windowSize`), compiles each manipulation into an
 immutable `CompiledManipulation`, creates the named services, resolves every configured step by implementation name
-through the proxy's plugin framework, and wires their close order (steps, then services, reverse creation order).
+through the proxy's plugin framework (the general-purpose built-ins — `ApplyTo`, the presence gates, `Chain` —
+live in `manipulation-steps` under the plugin aggregator), and wires their close order (steps, then services,
+reverse creation order).
 At run time it intercepts produce requests (`INTO_CLUSTER`) and fetch/share-fetch responses (`OUT_OF_CLUSTER`),
 resolves topic ids to names where needed, applies **all** matching manipulations in order (batch edits compose
 last-writer-wins per axis; step lists concatenate into one pipeline, one implicit failure block per manipulation),
@@ -20,11 +22,11 @@ transforms records through the engine, and writes back / forwards per the failin
 **Internal to this project.** Not covered by the SPI-compatibility policy; may change in any release. The
 Proxy User-facing identifier is the Kroxylicious plugin type name (`RecordManipulation`) — Proxy Users reference it
 by implementation name in the proxy configuration, so renaming the class is a compatibility break.
-`ApplyTo` and `ConfiguredStep` are public by design (the former is a plugin Proxy Users configure, the latter is
-part of the compiled manipulation); everything in `...filter.config` is the Proxy User-facing config model as
-records — binding rules are the proxy's strict parser, cross-field validation happens at startup.
+`ConfiguredStep` is public by design (it is part of the compiled manipulation); everything in `...filter.config`
+is the Proxy User-facing config model as records — binding rules are the proxy's strict parser, cross-field
+validation happens at startup. The `ApplyTo` bridge plugin and `RecordMemberTarget` live in `manipulation-steps`.
 
-Javadoc is the contract for the handful of public types (`ApplyTo`, `RecordManipulation`, `Init`); the pipeline and
+Javadoc is the contract for the handful of public types (`RecordManipulation`, `Init`, `ConfiguredStep`); the pipeline and
 the wiring are internal and carry comments, not API commitments.
 
 ## Requirements
@@ -50,14 +52,19 @@ the wiring are internal and carry comments, not API commitments.
 | FR-ERR-03 | Produce `respond` short-circuits the request: guilty partitions get `INVALID_RECORD` + `recordErrors` (permanent) or `UNKNOWN_SERVER_ERROR` (temporary); non-guilty partitions get `INVALID_RECORD` if any failure was permanent, else `UNKNOWN_SERVER_ERROR`. | `ProduceShortCircuit#build` |
 | FR-ERR-04 | Fetch/share-fetch `respond` rewrites only failed partitions (`records=null`, category error code); `drop` (fetch only) excises the record; `passthrough` discards the failing manipulation's edits only (other manipulations still apply); with a single matching manipulation the untouched record is forwarded. | `RecordManipulationFilter#finishFetchStyleResponse`; `FetchSideIT`, `MultiManipulationIT` |
 | FR-ERR-05 | Failures not attributable to a step (decode caps, engine errors) always behave as `fail`. | `terminalPolicyOf` |
-| FR-ERR-06 | The permanent/temporary category survives step boundaries, `ApplyTo` and `Chain`, including subclasses. | `ApplyToTest`, `ChainTest` |
-| FR-RES-01 | An estimated charge per matched message (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating) is reserved from the filter definition's `InflightBudget` before processing and released after forwarding, on every path — a reservation, not a heap quota; unmatched messages are never charged. | `withBudget`, `MessageCharge`; `unmatchedMessageIsNotCharged` |
-| FR-PLG-01 | `ApplyTo` (record scope) applies one payload-scope `via` step to a `recordMember`; every targeted member transits the pipeline in all presence cases — absent (tombstone, keyless record, null-valued header occurrence) as `Payload.Null`, zero-byte as `Payload.Empty` — and the outcome is mapped kind-aware at the write-back: `Value` sets bytes (byte-identical re-encodes downgrade to `keep()`; for members produced by an out-of-band framing step, the captured header is rewritten with the carried id — or left absent if a step removed it — while the member itself stays `keep()` when its bytes did not change), `Value(Empty)` sets a zero-byte member, `Value(Null)` leaves the member absent (drops the occurrence), `Clear` ensures the member is absent (`clearKey()`/`clearValue()`, `removeAll(name)` for a header target), `Problems` fails permanently, attributed to the nested plugin. | `ApplyTo`, `ApplyToConfig`; `ApplyToTest`, `ApplyToFramingTest` |
+| FR-ERR-06 | The permanent/temporary category survives step boundaries, `ApplyTo` and `Chain`, including subclasses. | `ApplyToTest` (`manipulation-steps`), `ChainTest` (`manipulation-steps`) |
+| FR-RES-01 | An estimated charge per matched message (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating) is reserved from the filter definition's `InflightBudget` before processing and released after forwarding, on every path — a reservation, not a heap quota; unmatched messages are never charged. The permit is byte-denominated and covers the estimated reservation of the work. | `withBudget`, `MessageCharge`, `filter.budget.InflightBudget.acquire`, `filter.budget.BudgetPermit.close`; `unmatchedMessageIsNotCharged`, `BudgetThrottleIT` (`manipulation-it`) |
+| FR-RES-02 | An exhausted pool queues acquisitions in strict FIFO; a request larger than the pool is admitted only when the pool is genuinely idle; partial grants do not exist. | `filter.budget.InflightBudget`; `waitersAreGrantedInFifoOrder` |
+| UC-9 | When the budget is exhausted, clients are throttled (reads paused via the proxy's deferred-stage machinery) rather than the proxy exhausting memory. | `manipulation.budget.waiters`, `.acquire_wait`; `BudgetThrottleIT` (`manipulation-it`) |
 | NFR-SAFE-01 | Fail closed: nothing partly processed is emitted. | `RecordManipulationFilter`; `FailClosedIT` |
 | NFR-SAFE-02 | `passthrough` is opt-in, never default; configuration errors fail startup. | `ErrorPolicy` (`config`); `proxy-user-reference.adoc#startup-validation` |
 | NFR-PERF-01 | Steps do not block the assembly thread; stages may complete on any thread and are marshalled back to the assembly executor. | `RecordManipulationFilter`; `TransformOptions#executor` |
-| NFR-OBS-01 | Publishes `manipulation.records`, `manipulation.errors{policy,category}`, `manipulation.absorbed{absorber,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags. | `ManipulationMetrics` |
+| NFR-RES-01 | Record-processing memory is bounded by `resourceControl.inflightBudgetBytes` (default 128 MiB) by admission, never by dropping records — the reservation is an *estimate* (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating), not a heap quota, and `available()` may read negative while an oversized acquisition is outstanding; waiters never time out (the proxy's ~20 s deferred-stage timeout is the enclosing design's backstop, not this module's); decode caps (`decompressedBatchLimitBytes`, `maxRecordsPerBatch`) are the decompression-bomb backstop. | `ResourceControl`, `MessageCharge` (`manipulation-filter`), `filter.budget.InflightBudget`, `RecordStreamDecoder` (`manipulation-core`) |
+| NFR-OBS-01 | Publishes `manipulation.records`, `manipulation.errors{policy,category}`, `manipulation.absorbed{absorber,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags — and the budget meters `manipulation.budget.permits_held`, `.waiters`, `.acquire_wait`, `.releases` on the Micrometer global registry (no per-tenant/per-topic tags — cardinality is bounded). | `ManipulationMetrics`, `filter.budget.BudgetMetrics` |
 | NFR-OBS-02 | Every failure is logged at WARN with topic, partition, direction, policy, category, stepIndex and plugin; every absorption is logged at WARN (once per failed block) with the origin attribution (stepIndex, plugin) and the absorber's attribution (policy, or absorber and absorberStepIndex). | `reportFailure`, the `FailureReporter` in `recordTransformFor` |
+
+Collaborates on: FR-PLG-01 (`ApplyTo` and its YAML binding `ApplyToConfig` live in `manipulation-steps`),
+FR-PIPE-07 (the window lives in the engine; the filter drives it).
 
 ## Threat model
 
@@ -99,9 +106,10 @@ failures (`UNKNOWN_SERVER_ERROR`) — the filter does not hide them.
   steps see the accumulated outcome of everything before them. Each manipulation is an implicit failure block:
   a failure skips only that block's remaining steps, and the block's `passthrough` catch discards only that
   block's edits, so one manipulation's redaction survives another's failure (#25).
-- **`ApplyTo` is the one seam between scopes.** A record-scope step applies one payload-scope plugin to one member;
-  nested failures keep their permanent/temporary category (`ApplyTo.viaFailure` preserves the case; anything else
-  is permanent). Keeps configuration flat; chains nest one level (`Chain` refuses nesting at startup).
+- **`ApplyTo` is the one seam between scopes** (it lives in `manipulation-steps`). A record-scope step applies
+  one payload-scope plugin to one member; nested failures keep their permanent/temporary category
+  (`ApplyTo.viaFailure` preserves the case; anything else is permanent). Keeps configuration flat; chains nest
+  one level (`Chain` refuses nesting at startup).
 - **Two scopes of error policy deliberately asymmetric.** `drop` exists only fetch-side; produce-side drops are
   rejected at startup *and* at the pipeline. `respond` short-circuits produce (broker never sees the request → no
   broker-side duplicates on client retry) and error-codes only guilty partitions fetch-side.
@@ -130,5 +138,4 @@ module is not an API surface for them. This repo's own plugins (`manipulation-pl
 - [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the Proxy User's reference
 - [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — plugin development
 - `manipulation-core` — the engine this module drives
-- `manipulation-core` — the plugin contracts
-- `manipulation-budget` — the permit pool charged in `withBudget`
+- `manipulation-plugin-parent` / `manipulation-steps` — the general-purpose plugins (`ApplyTo`, gates, `Chain`, …) this filter hosts

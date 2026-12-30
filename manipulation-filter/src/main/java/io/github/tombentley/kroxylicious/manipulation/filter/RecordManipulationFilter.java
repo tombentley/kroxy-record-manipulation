@@ -42,7 +42,7 @@ import io.kroxylicious.proxy.filter.ResponseFilterResult;
 import io.kroxylicious.proxy.filter.ShareFetchResponseFilter;
 import io.kroxylicious.proxy.filter.metadata.TopicNameMapping;
 
-import io.github.tombentley.kroxylicious.manipulation.budget.InflightBudget;
+import io.github.tombentley.kroxylicious.manipulation.filter.budget.InflightBudget;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchEdit;

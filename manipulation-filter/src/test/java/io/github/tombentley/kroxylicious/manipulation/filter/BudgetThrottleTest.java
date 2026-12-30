@@ -25,7 +25,7 @@ import io.kroxylicious.testing.filter.assertj.MockFilterContextAssert;
 import io.kroxylicious.testing.filter.context.MockFilterContext;
 import io.kroxylicious.testing.filter.record.RecordTestUtils;
 
-import io.github.tombentley.kroxylicious.manipulation.budget.InflightBudget;
+import io.github.tombentley.kroxylicious.manipulation.filter.budget.InflightBudget;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ResourceControl;

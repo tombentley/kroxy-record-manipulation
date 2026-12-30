@@ -40,7 +40,7 @@
     </dependency>
     <dependency>
       <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-      <artifactId>manipulation-plugins</artifactId>
+      <artifactId>manipulation-steps</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
     <!-- The built-in compilers are discovered by the proxy runtime through its plugin registry, so the
@@ -56,18 +56,8 @@
       <artifactId>manipulation-format-json-jackson2</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
-    <!-- JsonDomainValidate and its dependencies (the check engine, the JSON path binding). -->
-    <dependency>
-      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-      <artifactId>manipulation-json-validate</artifactId>
-      <version>0.1.0-SNAPSHOT</version>
-    </dependency>
-    <!-- AvroDomainValidate and its dependencies (the check engine, the AVRO path binding). -->
-    <dependency>
-      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-      <artifactId>manipulation-avro-validate</artifactId>
-      <version>0.1.0-SNAPSHOT</version>
-    </dependency>
+    <!-- JsonDomainValidate ships inside manipulation-format-json-jackson2 (with the check engine and the JSON path binding). -->
+    <!-- AvroDomainValidate ships inside manipulation-format-avro-generic (the check engine and the AVRO path binding ride with it). -->
     <!-- manipulation-frame — the SchemaResolution (and Reframe) steps. Required ahead of every framed step:
          without it on the proxy classpath every framed scenario dies at startup with
          "Unknown plugin instance for name 'SchemaResolution'". -->
@@ -85,12 +75,7 @@
       <artifactId>kroxylicious-sasl-inspection</artifactId>
       <version>0.25.1</version>
     </dependency>
-    <!-- AvroMask and its dependencies (the AVRO path binding, the coercion engine). -->
-    <dependency>
-      <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-      <artifactId>manipulation-avro-mask</artifactId>
-      <version>0.1.0-SNAPSHOT</version>
-    </dependency>
+    <!-- AvroMask ships inside manipulation-format-avro-generic (the AVRO path binding and the coercion engine ride with it). -->
     <!-- Needed by the record tool (SendRecord) to produce records; also on the proxy classpath
          so the demo runs one classpath for everything. -->
     <dependency>

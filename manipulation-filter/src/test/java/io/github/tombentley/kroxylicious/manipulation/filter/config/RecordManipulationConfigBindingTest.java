@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.proxy.config.ConfigParser;
 
-import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.TestServiceFactory;
-import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.RecordMemberTarget;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
 
 import static org.assertj.core.api.Assertions.assertThat;

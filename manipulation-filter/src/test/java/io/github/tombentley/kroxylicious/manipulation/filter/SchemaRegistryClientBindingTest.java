@@ -13,10 +13,10 @@ import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.proxy.config.ConfigParser;
 
+import io.github.tombentley.kroxylicious.manipulation.confluent.config.SchemaRegistryClientFactoryConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.NamedService;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.RecordManipulationConfig;
-import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompilerConfig;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClientFactory;
+import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroSchemaCompilerConfig;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -48,17 +48,17 @@ class SchemaRegistryClientBindingTest {
         return messages;
     }
 
-    private static SchemaRegistryClientFactory.Config serviceConfig(String yaml) throws IOException {
+    private static SchemaRegistryClientFactoryConfig serviceConfig(String yaml) throws IOException {
         RecordManipulationConfig config = bind(yaml);
         NamedService service = config.services().get(0);
         assertThat(service.type()).isEqualTo("SchemaRegistryClientFactory");
-        assertThat(service.config()).isInstanceOf(SchemaRegistryClientFactory.Config.class);
-        return (SchemaRegistryClientFactory.Config) service.config();
+        assertThat(service.config()).isInstanceOf(SchemaRegistryClientFactoryConfig.class);
+        return (SchemaRegistryClientFactoryConfig) service.config();
     }
 
     @Test
     void bindsTheWiredAvroCompiler() throws IOException {
-        SchemaRegistryClientFactory.Config config = serviceConfig("""
+        SchemaRegistryClientFactoryConfig config = serviceConfig("""
                 services:
                   - name: registry
                     type: SchemaRegistryClientFactory
@@ -70,7 +70,7 @@ class SchemaRegistryClientBindingTest {
                 manipulations: []
                 """);
         assertThat(config.compilerDefaults()).hasSize(1);
-        SchemaRegistryClientFactory.CompilerDefault wiring = config.compilerDefaults().get(0);
+        SchemaRegistryClientFactoryConfig.CompilerDefault wiring = config.compilerDefaults().get(0);
         assertThat(wiring.plugin()).isEqualTo("AvroSchemaCompiler");
         // the proxy's parser bound the block against the plugin's typed configuration at parse time
         assertThat(wiring.config()).isInstanceOf(AvroSchemaCompilerConfig.class);
@@ -78,7 +78,7 @@ class SchemaRegistryClientBindingTest {
 
     @Test
     void absentCompilerDefaultsBindsNull() throws IOException {
-        SchemaRegistryClientFactory.Config config = serviceConfig("""
+        SchemaRegistryClientFactoryConfig config = serviceConfig("""
                 services:
                   - name: registry
                     type: SchemaRegistryClientFactory

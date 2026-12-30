@@ -1,0 +1,5 @@
+io.github.tombentley.kroxylicious.manipulation.plugin.steps.Chain
+io.github.tombentley.kroxylicious.manipulation.plugin.steps.FailOnNull
+io.github.tombentley.kroxylicious.manipulation.plugin.steps.RemoveMemberOnNull
+io.github.tombentley.kroxylicious.manipulation.plugin.steps.SynthesizeIfNull
+io.github.tombentley.kroxylicious.manipulation.plugin.steps.SchemaValidation

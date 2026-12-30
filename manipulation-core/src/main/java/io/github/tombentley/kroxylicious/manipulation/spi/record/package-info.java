@@ -86,12 +86,10 @@
  * <p>Minimal shape of a step:</p>
  *
  * <pre>{@code
- * public final class InjectHeader implements RecordTransformService<InjectHeader.Config> {
- *
- *     public record Config(String key, String value) { }
+ * public final class InjectHeader implements RecordTransformService<InjectHeaderConfig> {
  *
  *     @Override
- *     public RecordTransform configure(Config config, RecordInitializationContext context)
+ *     public RecordTransform configure(InjectHeaderConfig config, RecordInitializationContext context)
  *             throws PluginConfigurationException {
  *         if (config.key() == null || config.key().isEmpty()) {
  *             throw new PluginConfigurationException("key must not be empty");

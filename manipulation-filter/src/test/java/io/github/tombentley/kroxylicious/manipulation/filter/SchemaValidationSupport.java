@@ -22,9 +22,9 @@ import org.apache.avro.io.EncoderFactory;
 
 import io.kroxylicious.identity.Subject;
 
-import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.ConfluentFraming;
+import io.github.tombentley.kroxylicious.manipulation.confluent.framing.ConfluentFraming;
+import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;

@@ -17,16 +17,20 @@ import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.plugins.Chain;
-import io.github.tombentley.kroxylicious.manipulation.plugins.FailOnNull;
-import io.github.tombentley.kroxylicious.manipulation.sdk.RecordMemberTarget;
+import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.ApplyTo;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.Chain;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.FailOnNull;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.RecordMemberTarget;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.SchemaValidation;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ChainConfig;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.SchemaValidationConfig;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
-import io.github.tombentley.kroxylicious.manipulation.validation.SchemaValidation;
 
 /**
  * The composition the presence model exists for: {@code Chain[FailOnNull, SchemaResolution, ReadAvro, SchemaValidation, …]}
@@ -62,8 +66,8 @@ class SchemaValidationGateTest {
                     return switch (implementationName) {
                         case "Chain" -> (P) new Chain();
                         case "FailOnNull" -> (P) new FailOnNull();
-                        case "SchemaResolution" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution();
-                        case "ReadAvro" -> (P) new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro();
+                        case "SchemaResolution" -> (P) new io.github.tombentley.kroxylicious.manipulation.plugin.frame.SchemaResolution();
+                        case "ReadAvro" -> (P) new io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ReadAvro();
                         case "SchemaValidation" -> (P) new SchemaValidation();
                         default -> throw new PluginConfigurationException("no plugin named '" + implementationName + "'");
                     };
@@ -79,17 +83,17 @@ class SchemaValidationGateTest {
                 return serviceClass.cast(client);
             }
         };
-        Chain.Step gate = new Chain.Step("FailOnNull", null);
-        Chain.Step resolver = new Chain.Step("SchemaResolution",
-                new io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution.Config(
+        ChainConfig.Step gate = new ChainConfig.Step("FailOnNull", null);
+        ChainConfig.Step resolver = new ChainConfig.Step("SchemaResolution",
+                new io.github.tombentley.kroxylicious.manipulation.plugin.frame.config.SchemaResolutionConfig(
                         "confluent", "registry", null, null, null));
-        Chain.Step reader = new Chain.Step("ReadAvro",
-                new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro.Config(null, null));
-        Chain.Step validator = new Chain.Step("SchemaValidation",
-                new SchemaValidation.Config(null));
+        ChainConfig.Step reader = new ChainConfig.Step("ReadAvro",
+                new io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.ReadAvroConfig(null, null));
+        ChainConfig.Step validator = new ChainConfig.Step("SchemaValidation",
+                new SchemaValidationConfig(null));
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
-                new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, resolver, reader, validator))));
+                new ApplyToConfig.Via("Chain", new ChainConfig(List.of(gate, resolver, reader, validator))));
         return new ApplyTo().configure(config, context);
     }
 

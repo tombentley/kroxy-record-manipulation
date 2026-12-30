@@ -1,0 +1,5 @@
+io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.ReadJson
+io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.WriteJson
+io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.applypatch.JsonApplyPatch
+io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.removeproperties.JsonRemoveProperties
+io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.validate.JsonDomainValidate

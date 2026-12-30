@@ -29,7 +29,7 @@
         </dependency>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-plugins</artifactId>
+            <artifactId>manipulation-steps</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
@@ -46,18 +46,6 @@
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-frame</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-avro-validate</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-avro-mask</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-json-validate</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>

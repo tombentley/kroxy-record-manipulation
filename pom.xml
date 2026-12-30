@@ -45,21 +45,11 @@
 
     <modules>
         <module>manipulation-core</module>
-        <module>manipulation-sdk</module>
-        <module>manipulation-budget</module>
         <module>manipulation-filter</module>
         <module>manipulation-plugins</module>
         <module>manipulation-path-core</module>
-        <module>manipulation-json-path</module>
-        <module>manipulation-avro-path</module>
         <module>manipulation-validation-check</module>
-        <module>manipulation-json-validate</module>
-        <module>manipulation-avro-validate</module>
-        <module>manipulation-avro-mask</module>
-        <module>manipulation-format-json-jackson2</module>
-        <module>manipulation-format-avro-generic</module>
         <module>manipulation-registry-confluent</module>
-        <module>manipulation-frame</module>
         <module>manipulation-test-plugins</module>
         <module>manipulation-it</module>
         <module>docs</module>
@@ -278,16 +268,6 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-sdk</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-budget</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-filter</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -298,7 +278,7 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-plugins</artifactId>
+                <artifactId>manipulation-steps</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -308,32 +288,7 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-json-path</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-avro-path</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-validation-check</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-json-validate</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-avro-validate</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-avro-mask</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

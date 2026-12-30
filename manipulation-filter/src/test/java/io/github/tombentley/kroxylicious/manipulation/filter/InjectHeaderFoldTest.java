@@ -28,7 +28,8 @@ import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
-import io.github.tombentley.kroxylicious.manipulation.plugins.InjectHeader;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.InjectHeader;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.InjectHeaderConfig;
 import io.github.tombentley.kroxylicious.manipulation.records.BatchTransform;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
@@ -82,7 +83,7 @@ class InjectHeaderFoldTest {
 
     private static RecordTransform injectHeaderStep(String key, String value, String replace, String whenAbsent) {
         InjectHeader plugin = new InjectHeader();
-        return plugin.configure(new InjectHeader.Config(key, value, replace, whenAbsent), null);
+        return plugin.configure(new InjectHeaderConfig(key, value, replace, whenAbsent), null);
     }
 
     private static List<String> headerLines(MemoryRecords records) {

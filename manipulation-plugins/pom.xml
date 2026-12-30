@@ -17,61 +17,71 @@
         <version>0.1.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>manipulation-plugins</artifactId>
+    <artifactId>manipulation-plugin-parent</artifactId>
+    <packaging>pom</packaging>
 
-    <name>Record Manipulation — Built-in L1 Plugins</name>
-    <description>Small, genuinely useful L1 plugins shipped with the filter (e.g. InjectHeader, OnError).</description>
+    <name>Record Manipulation — Plugins (aggregator)</name>
+    <description>Aggregator for the plugin modules: every module here packages plugin implementations discovered by the proxy. Enforces the plugin boundary — plugins do not compile against manipulation-core internals and do not depend on the filter (the host).</description>
 
-    <dependencies>
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-core</artifactId>
-        </dependency>
-        <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
-        <dependency>
-            <groupId>io.kroxylicious</groupId>
-            <artifactId>kroxylicious-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-annotations</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.github.spotbugs</groupId>
-            <artifactId>spotbugs-annotations</artifactId>
-        </dependency>
+    <modules>
+        <module>steps</module>
+        <module>frame</module>
+        <module>format-json-jackson2</module>
+        <module>format-avro-generic</module>
+    </modules>
 
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.assertj</groupId>
-            <artifactId>assertj-core</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- For the YAML binding tests (the same ConfigParser the deployed proxy uses) -->
-        <dependency>
-            <groupId>io.kroxylicious</groupId>
-            <artifactId>kroxylicious-runtime</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- For the tag-compatible JSON reuse tests (JsonCodec) and the realistic two-link chain -->
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-format-json-jackson2</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- For the gates' integration-through-a-shipped-plugin test (UpperCasePayload) -->
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-test-plugins</artifactId>
-            <scope>test</scope>
-        </dependency>
-    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-checkstyle-plugin</artifactId>
+                <executions>
+                    <!-- W1: plugins must not compile against the manipulation-core internals package.
+                         Test sources are deliberately not banned (white-box tests exercise internals). -->
+                    <execution>
+                        <id>plugin-import-control</id>
+                        <phase>process-sources</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <consoleOutput>true</consoleOutput>
+                            <failOnViolation>true</failOnViolation>
+                            <failsOnError>true</failsOnError>
+                            <logViolationsToConsole>true</logViolationsToConsole>
+                            <includeTestSourceDirectory>false</includeTestSourceDirectory>
+                            <!--suppress MavenModelInspection -->
+                            <configLocation>${maven.multiModuleProjectDirectory}/etc/checkstyle-plugins.xml</configLocation>
+                            <!--suppress MavenModelInspection -->
+                            <propertyExpansion>importControlFile=${maven.multiModuleProjectDirectory}/etc/checkstyle-importcontrol-plugins.xml</propertyExpansion>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <!-- W2: plugins must not depend on the host (manipulation-filter), at compile or runtime scope -->
+                    <execution>
+                        <id>ban-host-dependency</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>io.github.tombentley.kroxylicious.manipulation:manipulation-filter:*:*:compile</exclude>
+                                        <exclude>io.github.tombentley.kroxylicious.manipulation:manipulation-filter:*:*:runtime</exclude>
+                                    </excludes>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
 </project>

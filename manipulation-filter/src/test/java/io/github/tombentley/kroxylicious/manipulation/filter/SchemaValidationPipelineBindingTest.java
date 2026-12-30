@@ -15,7 +15,8 @@ import io.kroxylicious.proxy.config.ConfigParser;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.config.RecordManipulationConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.StepConfig;
-import io.github.tombentley.kroxylicious.manipulation.validation.SchemaValidation;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
+import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.SchemaValidationConfig;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,14 +52,14 @@ class SchemaValidationPipelineBindingTest {
         return messages;
     }
 
-    private static SchemaValidation.Config stepConfig(String yaml) throws IOException {
+    private static SchemaValidationConfig stepConfig(String yaml) throws IOException {
         RecordManipulationConfig config = bind(yaml);
         List<StepConfig> steps = config.manipulations().get(0).then().steps();
         assertThat(steps).hasSize(1);
         assertThat(steps.get(0).config()).isInstanceOf(ApplyToConfig.class);
         Object via = ((ApplyToConfig) steps.get(0).config()).via().config();
-        assertThat(via).isInstanceOf(SchemaValidation.Config.class);
-        return (SchemaValidation.Config) via;
+        assertThat(via).isInstanceOf(SchemaValidationConfig.class);
+        return (SchemaValidationConfig) via;
     }
 
     private static String stepYaml(String configBody) {
@@ -78,14 +79,14 @@ class SchemaValidationPipelineBindingTest {
 
     @Test
     void bindsTheFullyPopulatedConfig() throws IOException {
-        SchemaValidation.Config config = stepConfig(stepYaml("treeType: AVRO-Generic"));
+        SchemaValidationConfig config = stepConfig(stepYaml("treeType: AVRO-Generic"));
         // the token is normalised at binding time
         assertThat(config.treeType()).isEqualTo("avro-generic");
     }
 
     @Test
     void bindsTheDocumentedDefaults() throws IOException {
-        SchemaValidation.Config config = stepConfig(stepYaml("{}"));
+        SchemaValidationConfig config = stepConfig(stepYaml("{}"));
         assertThat(config.treeType()).isNull();
     }
 

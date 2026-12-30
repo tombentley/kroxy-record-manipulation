@@ -11,10 +11,7 @@ defines what a plugin is: record-scope (`RecordTransformService`, invoked once p
 (`PayloadTransformService`, once per member) steps, both returning sealed outcome types and both signalling
 failure the same way, plus the named-service contract (`ServiceFactory`) for filter-scoped resources. It also
 carries the schema model a registry serves — `TreeType`, `SchemaCompiler`, `SchemaEntry`, `SchemaCompilers` and
-the shared failure types (`schema.model.exception`). It also ships one built-in plugin: `SchemaValidation`, the
-payload-scope conformance step (carried-entry authoritative; the tree the pipeline carries is validated against
-the entry's artifact for the selected flavor — never edits a member; on success the member is returned
-reference-identical). It is usable directly as a library, independent of the filter. It is ported from
+the shared failure types (`schema.model.exception`). It is usable directly as a library, independent of the filter. It is ported from
 Kroxylicious; the ported files retain the Kroxylicious Authors copyright headers
 (see `CONTRIBUTING.md` and `etc/license-kroxylicious.txt`).
 
@@ -58,7 +55,7 @@ Requirements localised from the requirements document (IDs stable). Evidence cit
 | FR-SPI-04 | `PayloadContext` exposes topic, partition (boxed), subject and accumulated headers in a managed pipeline; null/empty out-of-band (`PayloadContext.simple()`). | `PayloadContext`; `nestedStepSeesHeadersAsFoldedAsOfItsPositionInThePipeline` |
 | FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`; `SchemaConformanceException` is a permanent, payload-fault outcome of the parse-and-check channel; `ValidationException` is its sibling for business-domain rule violations — same capped, defensive-copied `ValidationProblem` list, distinguished by type, never by message text. | `spi.error` |
 | FR-SPI-06 | Initialization contexts offer `pluginInstance` and `serviceClient`; the service creation context offers `pluginInstance` and `pluginImplementationNames` instead — a service is not a step, so no `serviceClient`. | `RecordInitializationContext`, `PayloadInitializationContext`, `ServiceInitializationContext` |
-| FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-sdk` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` |
+| FR-SPI-07 | The test-jar ships `PayloadCodecConformanceTest`; `manipulation-steps` ships the shared `RecordMemberTarget` grammar. | `pom.xml`; `RecordMemberTarget` (`manipulation-steps`) |
 | FR-SR-07 | Schema types plug in as `SchemaCompiler` plugins discovered by the proxy runtime's plugin registry; duplicate (raw type, tree type) capability fails configuration naming both classes and code sources; token names unique across loaded compilers (enforced separately). | `SchemaCompiler`, `SchemaCompilers`; `SchemaCompilersTest` |
 | FR-SR-03 | Content failures are permanent (`RegistryContentException`), transport failures temporary (`RegistryUnavailableException`), 404 permanent-but-own-type (`SchemaNotFoundException`); categorisation never diverges between client, plugin and consumers. | `schema.model.exception` package; `SchemaExceptionsTest` |
 | NFR-PERF-03 | Views are zero-copy and valid only during one invocation; unchanged members are not re-encoded. | `BatchView`, `RecordView`, `ResolvedRecord` |
@@ -68,11 +65,7 @@ Requirements localised from the requirements document (IDs stable). Evidence cit
 | NFR-DEP-02 | `kroxylicious-identity-api` `provided`; `kroxylicious-api` re-exposed at normal scope. | `pom.xml`; `dev/upgrading-kroxylicious.md#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `spi.payload.package-info` ("Shading") |
 | NFR-SEC-01 (collaborates) | Compilers perform no I/O and resolve nothing outside the supplied schema document — a compiler that fetches a remote `$ref` is broken, not helpful. Contract obligation; enforcement lives in the format modules. | `SchemaCompiler` javadoc |
-| UC-3 (collaborates) | Registry-framed, schema-conformant validation; end-to-end evidence lives in `manipulation-it`. | `SchemaValidationIT` (`manipulation-it`) |
-| FR-SR-01 | A member targeted by the enclosing `ApplyTo` step must arrive as a `Payload.Tree` produced by a resolving step and a read step, carrying the entry; the carried tree is validated against the entry's artifact (tree-typed conformance); never edits the member. Key and value are checked by separate `ApplyTo` steps.[^sr01] | `validation.SchemaValidation`; `SchemaValidationTest` |
-| FR-SR-02 | Absent members transit unchanged by default (pass-through, reached by composition); failing them is opt-in by composing a `FailOnNull` gate in the pipeline; zero-byte members fail with `SchemaConformanceException`. | `SchemaValidationTest` (`nullMemberIsReturnedReferenceIdentical`, `emptyMemberFailsWithSchemaConformanceException`); `SchemaValidationIT` |
-| FR-SR-03 (as built on this step)[^sr01] | Non-conformance, a missing/foreign carried schema and a fetch-time flavor failure are permanent (`SchemaConformanceException` / `PermanentTransformException` / `RegistryContentException`); the step performs no registry I/O, so no temporary case exists on it. Temporary (transport) failures exist only on the resolving step and its client. | `SchemaValidation` javadoc; `SchemaValidationTest` failure-arms |
-| FR-PLG-05-adjacent | Tombstone (absent member) handling is per member; a record whose **value** is a tombstone can still fail on its **key**. | `SchemaValidation` javadoc; `SchemaValidationIT` (`keyAndValueAreValidatedIndependentlyThroughSeparateApplyToSteps`) |
+| UC-3 (collaborates) | Registry-framed, schema-conformant validation; end-to-end evidence lives in `manipulation-it`. | `manipulation-steps` owns the step; `SchemaValidationIT` (`manipulation-it`) |
 
 Collaborates on: FR-PIPE-01…06 (the engine executes the pipeline; the record-axis pipeline lives in
 `manipulation-filter`), FR-ERR-05 (decode/engine failures surface as unattributable failures → `fail`), NFR-SAFE-01
@@ -83,11 +76,6 @@ Collaborates on: FR-PIPE-01…06 (the engine executes the pipeline; the record-a
     the freezing release is published (`dev/adrs/0008-spi-compatibility-gate-and-freezing-release.md`). The gate
     can still be run locally with `-Dapi.compat.reference.version`.
 
-[^sr01]: Corrected wording: the pre-split requirement (recorded in the retired `manipulation-schema-registry`
-    README) spoke of the member being "deframed" and the id being "registered". Under the carried-entry pipeline
-    the validation step does not look at the wire and never talks to a registry — a member arrives as the tree a
-    read step produced, with the resolved entry riding it; the carried entry is authoritative (resolve once at
-    the head; zero downstream registry I/O).
 
 ## Threat model
 
@@ -115,7 +103,7 @@ the schema registry produces, including the schema documents, until parsed and b
 | Cross-registry `ContentId` confusion (two Confluent-family registries mint the same id values) | **No mitigation** — typed ids namespace the id *kind*, not the registry instance |
 | Two loaded compilers claim the same (raw type, tree type), or share a token name | Fail closed at configuration: startup fails naming both classes and code sources |
 | A consumer reads the wrong artifact from an entry (wrong type, or a flavor recorded as failed) | Fail closed: permanent `RegistryContentException` naming the raw type and flavor — never a `ClassCastException`, never a silent pass |
-| Oversized compressed batch exhausting retained memory | Bounded by `windowSize` reads-ahead plus the currently open batch; pair with the `manipulation-budget` reservation for a process-wide bound |
+| Oversized compressed batch exhausting retained memory | Bounded by `windowSize` reads-ahead plus the currently open batch; pair with the `InflightBudget` reservation in the filter for a process-wide bound |
 
 **Not a boundary:** no CPU accounting (compression work is unbounded; the budget bounds memory, not cycles).
 **Not a boundary:** a registry-served schema that *compiles* is trusted to mean what it says — a valid but
@@ -159,12 +147,10 @@ discovered.
   depend on this one; it depends on nothing in-repo.
 - **Fetch-time compilation, never record time.** Entries are immutable; compilation happens once per loaded
   compiler; the per-flavor outcomes ride inside the entry (a flavor that fails to compile is recorded as failed).
-- **One built-in step lives here, deliberately.** `SchemaValidation` needs nothing outside core under the
-  carried-entry model — the entry rides the payload, and the tree-typed check
-  (`PayloadValidatingParser#validate`) is all that runs; core must not depend on formats or registries, so the
-  plugin cannot live anywhere else without breaking the dependency direction. Everything format-knowledgeable
-  stays in the format modules; everything registry-knowledgeable in `manipulation-registry-confluent`; this
-  module speaks only the carried entry.
+- **No plugins live here.** The `SchemaValidation` conformance step lives in `manipulation-steps` under the
+  plugin aggregator; core must not depend on formats or registries, and plugins must not depend on core
+  internals. Everything format-knowledgeable stays in the format modules; everything
+  registry-knowledgeable in `manipulation-registry-confluent`; this module speaks only the carried entry.
 - **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted (see the
   threat model); vetting and distribution are deployment concerns.
 - **`HeaderView` lives here**, unified as the one header type for engine, record scope and payload scope — so
@@ -188,6 +174,5 @@ kit from the test-jar, never shade the module. See the plugin-developer guide.
 - [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the freeze policy and the japicmp gate
 - [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — how to build a step
 - [dev/upgrading-kroxylicious.md](../dev/upgrading-kroxylicious.md) — the `kroxylicious.version` pin
-- `manipulation-sdk` — the member-target grammar plugins share
+- `manipulation-steps` — the general-purpose plugins (including `SchemaValidation` and `RecordMemberTarget`)
 - `manipulation-registry-confluent` — the Confluent framing family: wire envelope, registry client and cache
-- `manipulation-budget` — the byte-permit pool the filter uses with it

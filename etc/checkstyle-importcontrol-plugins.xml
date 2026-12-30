@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright Record Manipulation Contributors.
+
+    Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+
+-->
+<!-- Plugins loaded by the proxy must not compile against the manipulation-core internals package (W1).
+     The disallow is the only restriction; everything else is allowed. The disallow comes first:
+     the first matching rule wins. -->
+<!DOCTYPE import-control PUBLIC
+        "-//Checkstyle//DTD ImportControl Configuration 1.4//EN"
+        "https://checkstyle.org/dtds/import_control_1_4.dtd">
+
+<import-control pkg="io.github.tombentley.kroxylicious.manipulation">
+    <disallow pkg="io.github.tombentley.kroxylicious.manipulation.core.internal"/>
+    <allow pkg=".*" regex="true"/>
+</import-control>

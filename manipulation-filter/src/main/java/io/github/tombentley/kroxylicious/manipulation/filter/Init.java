@@ -9,7 +9,7 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 import java.util.List;
 import java.util.Map;
 
-import io.github.tombentley.kroxylicious.manipulation.budget.InflightBudget;
+import io.github.tombentley.kroxylicious.manipulation.filter.budget.InflightBudget;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ResourceControl;
 

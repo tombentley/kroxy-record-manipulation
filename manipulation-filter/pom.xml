@@ -28,14 +28,6 @@
             <artifactId>manipulation-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-sdk</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-budget</artifactId>
-        </dependency>
-        <dependency>
             <groupId>io.kroxylicious</groupId>
             <artifactId>kroxylicious-api</artifactId>
         </dependency>
@@ -115,7 +107,7 @@
         <!-- The shipped InjectHeader plugin, under test in the pipeline -->
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-plugins</artifactId>
+            <artifactId>manipulation-steps</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Scripted/recording plugins for the pipeline and bridge tests; never on the proxy classpath -->
