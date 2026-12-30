@@ -8,7 +8,10 @@ migration) and PR 1c (old case removed) implemented 2026-12-29; PR 2 (`SchemaRes
 `manipulation-framing-confluent` → `manipulation-registry-confluent`; `manipulation-schema-registry` dissolved —
 `SchemaRegistryClientFactory` + `CompilerWirings` moved into registry-confluent with the client, the factory's
 proxy-parser binding test moved into `manipulation-filter` to avoid an in-reactor cycle), then the plugin reworked in
-`manipulation-core` as `validation.SchemaValidation`. Nothing else implemented yet. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
+`manipulation-core` as `validation.SchemaValidation`; PR 5 (`WriteAvro`, `WriteJson`, slim `Reframe` —
+`targetId` binds wide with non-negativity at binding and the signed-int32 range enforced at record time, `encoding`
+and the new `targetService` both optional, no registry I/O without `targetService`, `treeType` dropped) implemented
+2026-12-30. Nothing else implemented yet. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
 the configured `schema:` block was misplaced — the Avro wire encoding is a reader concern and now lives on
 `ReadAvro` (D8); the resolver carries no encoding. Supersedes the
 `Deframe` / `SchemaRegistryValidate` two-plugin core laid down by ADR 0027 (it amends 0027; it does not undo the
@@ -302,7 +305,15 @@ depend on all three. Core depends on nothing in-repo.
    the batch attribution test and the full-pipeline YAML binding test) moved into `manipulation-filter`.)*
 8. **PR 5 — Writes.** `WriteAvro` (`encoding: binary|json`), `WriteJson` (default strict; no knobs v1) in format
    modules; slim `Reframe` stays in `manipulation-frame` (`targetId: <int>`, `encoding`, `targetService`);
-   `ReframeTest` ported/slimmed. ~1.2k lines.
+   `ReframeTest` ported/slimmed. ~1.2k lines. *(As implemented: `WriteAvro`'s `encoding` is optional, defaulting
+   to `binary` (the carried encoding is kept only where it is observable — framed members; unframed members are
+   always re-tagged). `WriteJson` binds an empty config and rejects unknown keys at binding. `Reframe`'s
+   `targetId` binds as a wide JSON number — non-negative at binding, the signed-int32 range enforced at record
+   time against the member's framing — and `treeType` was dropped. Without `targetService` `Reframe` performs no
+   registry I/O: the carried entry rides under the new id; with it, the target entry is fetched at record time
+   and carried in its place (the sanctioned exception to naming the registry only on the head). The stale
+   `service` key is gone — no shim. A pre-parse member is refused by the writers and by `Reframe` naming the
+   missing read step, and an unframed member is refused by `Reframe` naming encoding changes as the writers' job.)*
 9. **PR 6 — Delete `Deframe`, slim/remove dead code, migrate ITs + demos + configs.** `DeframeIT` →
    `SchemaResolutionIT`; framed demo YAMLs and READMEs re-walked; `missing-deframe.yaml` →
    `missing-schema-resolution.yaml`; `manipulation-it` green. ~1.5k lines (mostly YAML + test renames).

@@ -27,6 +27,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
@@ -36,10 +37,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The {@link Reframe} step: re-tagging a deframed member for a target schema id, with and without an encoding
- * change, against an in-process registry.
+ * The {@link Reframe} step: re-tagging a resolved member for a target schema id, with and without an encoding
+ * change, with and without a target registry — against an in-process registry.
+ *
+ * <p>The two modes are exercised separately: with {@code targetService} the target entry is fetched and carried;
+ * without it no registry is named anywhere and no fetch may happen — those cases run against a context whose
+ * {@code serviceClient} blows up, proving the no-registry-I/O mode performs none. Members are minted as deframed
+ * trees, exactly as the read stage produces them.</p>
  */
 class ReframeTest {
+
+    /** A context in which naming any registry service fails — proves a pipeline names no registry anywhere. */
+    private static final PayloadInitializationContext NO_SERVICES = new PayloadInitializationContext() {
+        @Override
+        public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
+            throw new PluginConfigurationException("no plugins in this test");
+        }
+
+        @Override
+        public <S> S serviceClient(Class<S> serviceClass, String instanceName) {
+            throw new PluginConfigurationException("no registry in this test");
+        }
+    };
 
     private MockRegistry registry;
     private SchemaRegistryClient client;
@@ -68,7 +87,12 @@ class ReframeTest {
 
     private PayloadTransform reframe(Long targetId, String encoding) {
         return new Reframe().configure(
-                new Reframe.Config("registry", targetId, encoding, null),
+                new Reframe.Config(targetId, encoding, null), NO_SERVICES);
+    }
+
+    private PayloadTransform reframeAdopting(Long targetId, String encoding) {
+        return new Reframe().configure(
+                new Reframe.Config(targetId, encoding, "registry"),
                 FrameTestSupport.serviceContext(client));
     }
 
@@ -117,6 +141,34 @@ class ReframeTest {
     }
 
     @Test
+    void aTargetIdReTagWithoutATargetServicePerformsNoRegistryIO() {
+        // reframe(null-encoding, no service) against a context whose serviceClient blows up — the migration
+        // case: the carried entry rides under the new id, no registry is consulted
+        PayloadTransform deframer = deframer("confluent", null);
+        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        PayloadTransform reframe = reframe(43L, null);
+        Result<Payload> result = reframe.apply(member, PayloadContext.simple()).toCompletableFuture().join();
+        Payload reTagged = ((Result.Value<Payload>) result).root();
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(43));
+        // the carried entry rides on — the identity triple is replaced as one unit
+        assertThat(reTagged.resolvedSchema()).isSameAs(member.resolvedSchema());
+    }
+
+    @Test
+    void anAdoptingTargetIdFetchesAndCarriesTheTargetEntry() {
+        PayloadTransform deframer = deframer("confluent", null);
+        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        PayloadTransform reframe = reframeAdopting(43L, null);
+        Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
+                .toCompletableFuture().join()).root();
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(43));
+        // the fetched target entry rides the payload — not the carried one
+        assertThat(reTagged.resolvedSchema()).isNotSameAs(member.resolvedSchema());
+        assertThat(copy(reTagged.bytes()))
+                .containsExactly(FrameTestSupport.frame(43L, FrameTestSupport.avroBinary(STRING_SCHEMA, "s", "tofu")));
+    }
+
+    @Test
     void anEncodingChangeReEncodesWithoutTouchingTheDatum() {
         PayloadTransform deframer = deframer("confluent", null);
         Payload member = deframeAvroMember(deframer, 42L, "tofu");
@@ -131,12 +183,23 @@ class ReframeTest {
     }
 
     @Test
-    void anUnknownTargetIdFailsPermanently() {
+    void anUnknownTargetIdFailsPermanentlyWhenAnAdoptingServiceIsNamed() {
+        PayloadTransform deframer = deframer("confluent", null);
+        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        PayloadTransform reframe = reframeAdopting(404L, null);
+        Throwable error = await(reframe.apply(member, PayloadContext.simple()));
+        assertThat(error).isInstanceOf(PermanentTransformException.class);
+    }
+
+    @Test
+    void anUnknownTargetIdPassesWithoutAServiceBecauseNoneIsConsulted() {
+        // without targetService there is no fetch to fail — the operator asserted content-identity
         PayloadTransform deframer = deframer("confluent", null);
         Payload member = deframeAvroMember(deframer, 42L, "tofu");
         PayloadTransform reframe = reframe(404L, null);
-        Throwable error = await(reframe.apply(member, PayloadContext.simple()));
-        assertThat(error).isInstanceOf(PermanentTransformException.class);
+        Result<Payload> result = reframe.apply(member, PayloadContext.simple()).toCompletableFuture().join();
+        assertThat(((Result.Value<Payload>) result).root().schemaId())
+                .isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(404));
     }
 
     @Test
@@ -144,20 +207,36 @@ class ReframeTest {
         registry.registerRaw(500, 500, "{\"error_code\":50001,\"message\":\"boom\"}");
         PayloadTransform deframer = deframer("confluent", null);
         Payload member = deframeAvroMember(deframer, 42L, "tofu");
-        PayloadTransform reframe = reframe(500L, null);
+        PayloadTransform reframe = reframeAdopting(500L, null);
         Throwable error = await(reframe.apply(member, PayloadContext.simple()));
         assertThat(error).isInstanceOf(TemporaryTransformException.class);
     }
 
     @Test
-    void aNonDeframedMemberFailsPermanentlyNamingTheMissingStep() {
+    void aMemberWithoutAResolvingStepFailsPermanentlyNamingTheMissingStep() {
         Payload member = Payload.ofBytes(ByteBuffer.wrap(
                 FrameTestSupport.frame(42L, FrameTestSupport.avroBinary(STRING_SCHEMA, "s", "tofu"))));
         PayloadTransform reframe = reframe(null, null);
         Throwable error = await(reframe.apply(member, PayloadContext.simple()));
         assertThat(error).isInstanceOf(PermanentTransformException.class)
-                .hasMessageContaining("deframed")
-                .hasMessageContaining("Deframe");
+                .hasMessageContaining("schema identity")
+                .hasMessageContaining("SchemaResolution");
+    }
+
+    @Test
+    void aPreParseMemberFailsPermanentlyNamingTheMissingReadStep() {
+        // a SchemaResolution member ahead of the read step — this step never parses
+        io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry entry = io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry.of(
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42),
+                "AVRO", java.util.Map.of(), java.util.Map.of());
+        byte[] payload = FrameTestSupport.avroBinary(STRING_SCHEMA, "s", "tofu");
+        Payload tagged = Payload.SchemaTagged.of(entry.schemaId(), "AVRO", entry,
+                ByteBuffer.wrap(payload), ByteBuffer.wrap(FrameTestSupport.frame(42L, payload)), null);
+        PayloadTransform reframe = reframe(null, null);
+        Throwable error = await(reframe.apply(tagged, PayloadContext.simple()));
+        assertThat(error).isInstanceOf(PermanentTransformException.class)
+                .hasMessageContaining("no tree")
+                .hasMessageContaining("ReadAvro");
     }
 
     @Test
@@ -174,7 +253,7 @@ class ReframeTest {
     void reFramingAcrossFormatsFailsPermanently() {
         PayloadTransform deframer = deframer("confluent", null);
         Payload member = deframeAvroMember(deframer, 42L, "tofu");
-        PayloadTransform reframe = reframe(44L, null); // a JSON schema
+        PayloadTransform reframe = reframeAdopting(44L, null); // a JSON schema
         Throwable error = await(reframe.apply(member, PayloadContext.simple()));
         assertThat(error).isInstanceOf(PermanentTransformException.class)
                 .hasMessageContaining("AVRO to JSON");
@@ -183,26 +262,44 @@ class ReframeTest {
     @Test
     void aNegativeTargetIdIsRefusedAtBinding() {
         assertThatThrownBy(() -> new Reframe().configure(
-                new Reframe.Config("registry", -1L, null, null),
-                FrameTestSupport.serviceContext(client)))
+                new Reframe.Config(-1L, null, null), NO_SERVICES))
                 .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("targetId");
+    }
+
+    @Test
+    void aTargetIdBeyondTheSignedIntRangeFailsPermanentlyAtRecordTime() {
+        // the binding is wide on purpose — the range rule lives at record time, against the member's framing
+        PayloadTransform deframer = deframer("confluent", null);
+        Payload member = deframeAvroMember(deframer, 42L, "tofu");
+        long tooWide = 1L << 32;
+        PayloadTransform reframe = reframe(tooWide, null);
+        Throwable error = await(reframe.apply(member, PayloadContext.simple()));
+        assertThat(error).isInstanceOf(PermanentTransformException.class)
                 .hasMessageContaining("targetId");
     }
 
     @Test
     void anUnknownEncodingTokenIsRefusedAtBinding() {
         assertThatThrownBy(() -> new Reframe().configure(
-                new Reframe.Config("registry", null, "xml", null),
-                FrameTestSupport.serviceContext(client)))
+                new Reframe.Config(null, "xml", null), NO_SERVICES))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("encoding");
+    }
+
+    @Test
+    void aBlankTargetServiceIsRefusedAtBinding() {
+        assertThatThrownBy(() -> new Reframe().configure(
+                new Reframe.Config(null, null, "   "), NO_SERVICES))
+                .isInstanceOf(PluginConfigurationException.class)
+                .hasMessageContaining("targetService");
     }
 
     @Test
     void theCarriedDatumSurvivesATargetIdRewriteByteIdentically() {
         PayloadTransform deframer = deframer("confluent", null);
         Payload member = deframeAvroMember(deframer, 42L, "tofu");
-        PayloadTransform reframe = reframe(43L, null);
+        PayloadTransform reframe = reframeAdopting(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
         // the re-encoded member decodes to an equal datum under the target schema

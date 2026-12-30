@@ -20,7 +20,11 @@
  * express) or a {@code Payload.SchemaTagged} of raw type JSON with the resolved schema riding it (the
  * validating artifact is never read — validation belongs to {@code SchemaValidation}) — and produces a
  * {@code Payload.Tree} tagged for the member's framing, retaining the original member bytes verbatim.
- * The transformations ship in
+ * {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.WriteJson WriteJson} is the JSON
+ * arm of the write stage (the plugin type name is {@code WriteJson}): no knobs in v1 — the canonical strict
+ * encoder re-tags an unframed member (the boundary re-encodes canonically), a framed member transits
+ * reference-identical, the identity rides verbatim, and no registry is named anywhere. Both are configured
+ * payload-scope plugins — typically nested under an {@code ApplyTo}/{@code Chain}. The transformations ship in
  * their own packages alongside this one —
  * {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.removeproperties.JsonRemoveProperties}
  * removes the properties named by configured JSONPaths, and

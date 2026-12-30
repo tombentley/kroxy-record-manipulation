@@ -10,9 +10,10 @@
  * or attaching a schema by configuration (a file compiled at configure time, or a registry reference probed
  * at configure time) — and does <em>no</em> parsing: the framing prefix is stripped, the entry rides the payload,
  * and every step behind the head sees a pre-parse member. {@link io.github.tombentley.kroxylicious.manipulation.frame.Deframe}
- * is the fused predecessor (frame strip + parse), kept until the readers land. {@code Reframe} is the explicit
- * format/schema change capability: it re-tags the payload for a target schema id under the same (or another)
- * encoding.
+ * is the fused predecessor (frame strip + parse), kept until the readers land. {@code Reframe} is the slim
+ * re-targeting step: it re-tags a member a resolving step has seen for a target registry content id under the
+ * same framing family and (optionally) a different encoding; with no {@code targetService} it performs no
+ * registry I/O at all.
  *
  * <h2>What this is for</h2>
  * <p>Framing used to be re-implemented inside every framed plugin (framing {@code require} → fetch → parse).

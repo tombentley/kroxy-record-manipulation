@@ -373,7 +373,7 @@ class DeframeIT extends BaseIT {
                 manipulation(topic.name(), List.of(applyTo("recordValue",
                         chain(deframe("confluent"),
                                 Map.of("plugin", "Reframe",
-                                        "config", Map.of("service", "registry", "targetId", 5)),
+                                        "config", Map.of("targetService", "registry", "targetId", 5)),
                                 VALIDATE))))),
                 "respond"));
         var config = proxy(cluster)

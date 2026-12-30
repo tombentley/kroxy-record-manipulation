@@ -2,8 +2,10 @@
 
 The framing pipeline for payload-scope steps: `SchemaResolution` resolves the schema identity at the head of the
 pipeline — and parses nothing — `Deframe` is the fused predecessor (frame strip + parse, kept until the readers
-land), and `Reframe` is the explicit format/schema change capability. Everything behind the head is framing-free;
-the schema identity rides the payload; the carried codec re-frames at the boundary.
+land), and `Reframe` is the slim re-targeting step: a new target registry content id (and optionally another
+encoding) for a member a resolving step has seen, with no registry I/O of its own unless it is told to adopt a
+target entry. Everything behind the head is framing-free; the schema identity rides the payload; the carried codec
+re-frames at the boundary.
 
 ## What this module does
 
@@ -14,10 +16,13 @@ configure time, or probe a registry reference at configure time), and hand down 
 `Payload.SchemaTagged` payload carrying the entry as its resolved schema. The readers downstream decode through the
 carried entry — the registry is named only at the head, never again. `SchemaResolution` is the resolve step; two
 configuration shapes (framed/registry, and configured schema) are documented in its class javadoc. `Deframe` is the
-fused frame-strip-plus-parse step, kept while the readers land. `Reframe` is the one step that changes the
-member's target — a different schema id under the same family and encoding, or the same id under another encoding.
-Nothing else in this module implements plugins; it is the home of the framing pipeline's head and of its opt-in
-re-targeting step.
+fused frame-strip-plus-parse step, kept while the readers land. `Reframe` is the one step that changes what a
+member is *targeting*: a different (pre-existing, pre-registered) registry content id under the same framing
+family and (optionally) a different encoding. With no `targetService` it performs no registry I/O at all — the
+carried entry rides on under the new id; with `targetService` it fetches the target entry at record time and
+carries it in place of the carried one. It never converts the datum and never re-registers anything. Nothing else
+in this module implements plugins; it is the home of the framing pipeline's head and of its opt-in re-targeting
+step.
 
 ## Public API
 
@@ -62,6 +67,8 @@ project's accepted top-level risk). **Untrusted:** Kafka clients, the schema reg
 | A registry reference whose registry is down at startup stops the proxy from starting | The configure-time probe degrades on transport faults (and probe timeouts) to record-time fetch with a warning — the registry being unreachable at startup must not stop the proxy; a *permanent* probe fault (unknown id, uncompilable schema) fails configuration instead |
 | A Proxy User configures both `framing:` and `schema:`, or names a compiler that does not match the configured raw type | Mutually exclusive shapes refused at binding time; the compiler's raw type is checked against the configured `rawType` at configure time — naming mismatch fails startup, never the first record |
 | A record flows through a pipeline with a resolving step ahead of this one, silently re-tagged with the configured schema | An already-resolved member (a `SchemaTagged` or a `Tree`) fails permanently naming the case — the step only ever accepts the member as it arrives from the wire; mis-wired pipelines fail closed, loudly |
+| A pre-registered target id whose content differs from the source schema (registry migration gone wrong) | In the default mode the proxy takes the operator's content-identity assertion on trust — a mismatched target surfaces downstream as decode/validation failures. In the `targetService` mode the target entry is fetched and carried, so the re-encoded bytes are consistent with the target's schema; a target that cannot encode the carried datum fails permanently at the boundary. Unknown target ids are permanent, and the check needs a named `targetService` — without one there is no fetch to fail |
+| `targetService` names a registry at a non-head step — the one deliberate exception to "the registry is only named on the head" | Explicit in the configuration; opt-in; the client is the shared, coalesced, cache-bounded one; fetch failures keep the permanent/temporary split (unknown id permanent, transport temporary); registration is never performed. Absent `targetService` the step names no registry at all and works in a registryless pipeline |
 | A malicious producer relies on the proxy to decode what a consumer would reject | `Deframe` decodes independently of downstream consumers; a payload that does not conform fails permanently (and with the readers, the reader steps fail closed before any operating step sees non-conformant bytes); failure messages carry code + locator only |
 | Steps behind the head are wrong about what they are looking at (wrong schema id in a tag, wrong tree) | Tag identity is codec-class-`==` + tag-key `equals` (the registry content id); a mismatch deopts to re-encode+parse — always correct, never corruption; a tree that does not fit the codec's `treeType` never enters this step's output |
 | An edited member re-encodes into bytes a conforming reader cannot decode (a step corrupts the tree) | Re-encoding goes through the same shells the framing descriptor was written for; downstream `SchemaValidation` validates the carried Avro tree structurally (tree-typed conformance, `AvroSchemaParser#validate`) as a fail-closed backstop |
@@ -104,9 +111,18 @@ are trusted only to be an id the boundary can re-encode.
   `manipulation-framing-glue` module would bring its own shells, not modes here.
 - **`Deframe` decodes with the registry's artifact, not with the shell codec.** The artifact owns the bound
   (pre-flight walk, `avroMaxDecodedItems`); the shell owns the wire shape. The two never trade places.
-- **`Reframe` is the one identity-changing step.** It is explicit in the pipeline (it appears in the config as a
-  plugin), re-tags the payload (`(ShellClass, targetId)`), and changes nothing else — no byte-level rewriting of
-  the datum; cross-format conversion is out of scope by design.
+- **`Reframe` is the one identity-changing step — slim.** It is explicit in the pipeline (it appears in the config
+  as a plugin), re-tags the payload (same family, new target id), and changes nothing else — no byte-level
+  rewriting of the datum; cross-format conversion is out of scope by design. With no `targetService` it performs
+  no registry I/O: the carried entry rides under the new id (the operator asserts the pre-registered id refers to
+  the same schema document), which is the registry-migration shape for a pre-registered, content-identical
+  schema. With `targetService: <name>` it fetches the target entry at record time and carries it in place of the
+  carried one (the sanctioned exception to naming the registry only on the head; registration is never
+  performed). `targetId` binds as a wide JSON number — non-negative at binding; the signed-int32 range is
+  enforced at record time, because the SPI mints signed-int32 `ContentId`/`GlobalId32` identities and every
+  in-scope framing carries them. An unframed member has no framing to re-emit and is refused (encoding changes on
+  unframed members are the writers' job — `WriteAvro`/`WriteJson`); a pre-parse member is refused naming the
+  missing read step (this step never parses).
 - **Failure mapping lives in one place.** Registry categorisation is unchanged from the inline version (fetch
   failures keep their permanent/temporary split; non-conformance is permanent; framing absence is permanent
   `PermanentTransformException`).
@@ -121,10 +137,11 @@ are trusted only to be an id the boundary can re-encode.
 ## Using it
 
 Configure by implementation name in the proxy YAML — see the class javadocs for the exact `config` blocks of
-`SchemaResolution`, `Deframe` and `Reframe`, and [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc)
-for the wiring (`SchemaResolution → Read → …` or, today, `Deframe → SchemaValidation → …` inside an
-`ApplyTo`'s `via:`). `manipulation-frame` is unfrozen: configuration keys may gain additions; nothing here is a
-stable API surface for plugins to link against.
+`SchemaResolution`, `Deframe` and `Reframe` (slim: optional `targetId`, `encoding`, `targetService` — no
+`service`, no `treeType`), and [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) for the
+wiring (`SchemaResolution → Read → …` or, today, `Deframe → SchemaValidation → …` inside an `ApplyTo`'s `via:`).
+`manipulation-frame` is unfrozen: configuration keys may gain additions; nothing here is a stable API surface for
+plugins to link against.
 
 ## See also
 

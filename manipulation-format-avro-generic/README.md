@@ -1,9 +1,10 @@
 # manipulation-format-avro-generic
 
 The Avro (generic datum tree) format module for the schema registry: the built-in compiler for `AVRO` documents
-and its strict `PayloadParser<Object>` artifact — the pre-flight walk and the materialising read — and `ReadAvro`,
-the Avro arm of the payload pipeline's read stage. A library and two plugins — the compiler is discovered by the
-proxy runtime, the reader is configured by the Proxy User.
+and its strict `PayloadParser<Object>` artifact — the pre-flight walk and the materialising read — `ReadAvro`,
+the Avro arm of the payload pipeline's read stage, and `WriteAvro`, the Avro arm of the write stage. A library
+and three plugins — the compiler is discovered by the proxy runtime, the reader and the writer are configured
+by the Proxy User.
 
 ## What this module does
 
@@ -27,6 +28,19 @@ byte-identically. The wire encoding is a reader concern (`encoding: binary` defa
 this step's job. `Null` passes through reference-identical; `Empty`, `Bytes`, foreign raw types and id-only
 members fail permanently, the first naming the zero-byte rule and the others naming what is missing.
 
+`WriteAvro` (`@Plugin`, same registration point; the plugin type name is `WriteAvro`) is the write stage for
+Avro members. It re-tags the tree an AVRO member was read into with the writer codec selected by its
+configuration — `encoding: binary` (the default) or `json` (`WriteAvro{encoding: json}` is the Avro binary→Avro-JSON
+encoding migration, id unchanged) — never retargeting the identity: the id, raw type and entry ride verbatim.
+The re-tag preserves the member's framing (an in-band member re-frames magic-byte-first; a header-framed member
+keeps its header descriptor and width), so the boundary re-emits the framing exactly as for a member this step
+never saw; an unframed member is always re-tagged (its carried encoding is not observable) and the boundary
+re-encodes at most once. Where the carried encoding can be observed (a framed member) and already equals the
+configured one, the member transits reference-identical and its retained original bytes re-emit verbatim. It
+touches no registry; `ReadAvro` must have run first. `Null` passes through reference-identical; `Empty`,
+`Bytes`, pre-parse (`SchemaTagged`) members, foreign raw types and id-only members fail permanently, the first
+naming the zero-byte rule and the others naming what is missing.
+
 Also in it: the codecs. `AvroGenericCodec` (Avro binary, framing-free) and `AvroJsonCodec` (Avro JSON) —
 the inner encodings the framed shells wrap — and the shells themselves, one final class per
 (framing × encoding): `ConfluentAvroGenericCodec`, `HeaderAvroGenericCodec`, `ConfluentAvroJsonCodec`,
@@ -39,9 +53,10 @@ validation for other formats is not here.
 
 **Internal to this project.** Not covered by the SPI-compatibility policy; may change in any release. Two plugin
 registrations: the compiler is an enumerated plugin (`SchemaCompiler` plugin type) the proxy's registry discovers
-at startup (unconfigured, it runs as-is on its built-in defaults); `ReadAvro` is a **configured** payload-scope
-plugin — the Proxy User names it by plugin type `ReadAvro` inside an `ApplyTo`/`Chain` (e.g. with `encoding` and
-`avroMaxDecodedItems`), and its configuration surface is part of the Proxy User's reference documentation.
+at startup (unconfigured, it runs as-is on its built-in defaults); `ReadAvro` and `WriteAvro` are **configured**
+payload-scope plugins — the Proxy User names them by plugin type `ReadAvro` / `WriteAvro` inside an
+`ApplyTo`/`Chain` (e.g. ReadAvro with `encoding` and `avroMaxDecodedItems`, WriteAvro with `encoding`), and their
+configuration surfaces are part of the Proxy User's reference documentation.
 Javadoc is the contract — read the package documentation.
 
 ## Requirements
@@ -55,9 +70,9 @@ Javadoc is the contract — read the package documentation.
 Collaborates on: FR-SR-05/06 (the validation steps consume the artifact), NFR-DEP-01. The codecs and shells are
 exercised by `AvroFramedShellsTest` — one final class per (framing × encoding), tagged `(ShellClass, id)`, carrying the `Framing` descriptor the
 record-scope bridge consults at the write-back (out-of-band family: the id header is rewritten when the carried
-id changed, or left absent if a step removed it). The `ReadAvro` step itself owns no requirement IDs — no
-requirement-document entry covers the read stage yet; it ships under the payload-pipeline split (see
-`dev/plans/2026-12-payload-pipeline-split.md`) and is listed here rather than given a minted ID.
+id changed, or left absent if a step removed it). The `ReadAvro` and `WriteAvro` steps themselves own no requirement IDs — no
+requirement-document entry covers the read/write stages yet; they ship under the payload-pipeline split (see
+`dev/plans/2026-12-payload-pipeline-split.md`) and are listed here rather than given a minted ID.
 
 ## Threat model
 
@@ -71,6 +86,7 @@ every schema document and response byte is hostile until parsed — and the reco
 | Unbounded nesting driving stack exhaustion | `MAX_AVRO_DEPTH` (1024) in the walk; the schema parser's own nesting constraint bounds text-parsed documents; `StackOverflowError` maps to a static problem on the record path and to a permanent, recorded per-flavor failure at fetch time |
 | Trailing garbage smuggled past a partial decoder | The decode must consume the buffer exactly — leftover bytes are a `trailing-garbage` problem, checked with the walk on **and** off |
 | Attacker-declared repetitions in **Avro JSON** mode driving heap allocation (`avroMaxDecodedItems` cannot apply — the JSON encoding has no block-count prefix to bound) | **No mitigation** — values are materialised as the `jsonDecoder` encounters them; the bound protects the binary encoding only. Accepted: Avro JSON is an opt-in reader configuration (`encoding: json`), the default is `binary`, and heap is the ultimate backstop. Deployments reading untrusted Avro JSON should re-frame to binary at the edge or refuse the topic |
+| Re-encoding an attacker-shaped tree at the write stage drives allocation proportional to the tree | The tree was already materialised under the read-side bounds (walk-capped binary, or the strict JSON constraints) — the writer walks it once, allocates once, and never touches bytes it did not validate |
 | Decoder/validator text embedding lifted payload bytes in failure messages | Message content is **static** — `"payload failed to decode"`, the `trailing byte(s)` count, and `violates '<code>'` (tree path) — never `e.getMessage()` from Avro's decoder or reader; codes are tokens (`decode`, `trailing-garbage`, `type`, `enum`, `union`), locators stay `/`; the residual RFC 6901-style leak class does not apply here |
 | Credentials | HTTP Basic to the configured registry host only, plaintext in config — *no mitigation beyond file permissions*; TLS via JVM `javax.net.ssl.*` properties |
 
@@ -119,6 +135,14 @@ duplicate capabilities fail configuration).
   codec. The original member bytes (framing included) are retained, so an unedited member re-emits
   byte-identically with no re-encode. The identity triple rides the tree exactly as it rode the input; tag
   equality is what makes one parse per member hold across the whole chain (`ReadAvroTest#aFramedAvroMemberIsParsedExactlyOnceAcrossSteps`).
+- **The writer re-tags, it never retargets.** `WriteAvro` builds the writer shell from the member's framing
+  descriptor and the plugin's `encoding` — the carried (id, entry) ride verbatim, and the shell class matches
+  the family, so the boundary re-frames exactly as the reader's shell would. A framed member whose observable
+  encoding equals the configured one transits reference-identical; an unframed member is always re-tagged
+  (its carried encoding is not observable) and its retained original is dropped, because keeping it would
+  serve bytes of the wrong encoding for a configured change. The writer touches no registry — the identity
+  needs one only for a framed shell's tag key (a signed int32 content id); an unframed member carries no
+  registry-typed obligation at all.
 - **Configuration is trusted; configuration is also fail-closed.** `avroMaxDecodedItems` with `encoding: json`
   fails configuration (no bound exists to apply); a negative bound fails configuration; encoding tokens are
   matched case-insensitively and anything else fails configuration.
@@ -137,9 +161,13 @@ duplicate capabilities fail configuration).
 
 Declare a normal-scope dependency on this module (it is co-installed with deployments that handle Avro). The
 `ReadAvro` payload-scope plugin (plugin type name `ReadAvro`) is configured inside an `ApplyTo`/`Chain` after a
-resolving step — e.g. `SchemaResolution` (manipulation-frame) → `ReadAvro` → operating steps; the framed demo
-configurations show the shape. The compiler is an enumerated plugin needing no configuration. The javadoc —
-`AvroSchemaCompiler`, `AvroSchemaParser`, `ReadAvro`, and the package documentation — is the contract.
+resolving step — e.g. `SchemaResolution` (manipulation-frame) → `ReadAvro` → operating steps; `WriteAvro`
+(plugin type name `WriteAvro`) slots in after the operating steps when an encoding migration is wanted —
+`WriteAvro{encoding: json}` migrates Avro binary to Avro JSON, id unchanged. An unconfigured boundary encodes
+via the carried codec and an unedited member ships its original bytes verbatim — no terminal write step is
+required. The framed demo configurations show the shapes. The compiler is an enumerated plugin needing no
+configuration. The javadoc — `AvroSchemaCompiler`, `AvroSchemaParser`, `ReadAvro`, `WriteAvro`, and the package
+documentation — is the contract.
 
 ## See also
 

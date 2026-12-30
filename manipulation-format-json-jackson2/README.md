@@ -1,9 +1,9 @@
 # manipulation-format-json-jackson2
 
 JSON (RFC 8259) payload codec and JSON manipulations for the payload-scope SPI: a Jackson 2 `JsonCodec`,
-`ReadJson` (the JSON arm of the payload pipeline's read stage), `JsonRemoveProperties` and `JsonApplyPatch` — the
-reference format module. Also home of the built-in `JSON` schema compiler and its `PayloadParser<JsonNode>`
-artifact (`JsonSchemaParser`).
+`ReadJson` (the JSON arm of the payload pipeline's read stage), `WriteJson` (the JSON arm of the write stage),
+`JsonRemoveProperties` and `JsonApplyPatch` — the reference format module. Also home of the built-in `JSON`
+schema compiler and its `PayloadParser<JsonNode>` artifact (`JsonSchemaParser`).
 
 ## What this module does
 
@@ -32,15 +32,26 @@ the original member bytes verbatim. `Null` passes through reference-identical; `
 id-only members and `Tree` members fail permanently, the first naming the zero-byte rule and the others naming
 what is missing.
 
+`WriteJson` (`@Plugin`, same registration point; the plugin type name is `WriteJson`) is the write stage for
+JSON members. JSON has one encoding, so v1 carries no knobs — it is the canonical re-encoder: an unframed
+member is re-tagged with the shared bare codec and the boundary re-encodes it (whitespace and layout are
+normalised, and an unedited unframed member no longer re-emits verbatim once this step is configured); a
+framed member whose framing reports the canonical `strict` encoding transits reference-identical and re-emits
+byte-for-byte. The identity rides verbatim, never retargeted; no registry is named anywhere. `Null` passes
+through reference-identical; `Empty` fails permanently as for a reader; `Bytes`, pre-parse (`SchemaTagged`)
+members, trees of a raw type other than `JSON` (a schemaless tree — no identity at all — is accepted) and
+framed members whose re-tag path needs an id they cannot produce (a non-registry identity) fail permanently,
+naming what is missing.
+
 ## Public API
 
 **Internal to this project.** Not covered by the SPI-compatibility policy; may change in any release. Proxy Users
 configure this module's plugins by implementation name; nothing outside this repository consumes its Java types.
 A third-party format plugin may depend on this module for its codec — that is the supported path (public codec
-surface, conformance kit from `manipulation-core`'s test-jar) and must stay easy. Two plugin registrations:
-`ReadJson` is a **configured** payload-scope plugin — the Proxy User names it by plugin type `ReadJson` inside an
-`ApplyTo`/`Chain` (e.g. with `readFeatures`/`deserializationFeatures`), and its configuration surface is part of
-the Proxy User's reference documentation.
+surface, conformance kit from `manipulation-core`'s test-jar) and must stay easy. Three plugin registrations:
+`ReadJson` and `WriteJson` are **configured** payload-scope plugins — the Proxy User names them by plugin type
+`ReadJson` / `WriteJson` inside an `ApplyTo`/`Chain` (e.g. ReadJson with `readFeatures`/`deserializationFeatures`;
+WriteJson with no keys), and their configuration surfaces are part of the Proxy User's reference documentation.
 
 One flavour of a format per deployment: `jackson2` is *the* Jackson 2 JSON flavour; flavours of one encoding must
 never coexist on one classpath, and trees are not portable across flavours.
@@ -62,9 +73,10 @@ Javadoc is the contract.
 
 Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The framed shells and
 `JsonFramedShells` are exercised by `FramedShellsTest`; they land with the framing-pipeline work
-(ADR 0027) — one final class per (framing × encoding), never shaded or relocated. The `ReadJson` step owns no
-requirement IDs — no requirement-document entry covers the read stage yet; it ships under the payload-pipeline
-split (see `dev/plans/2026-12-payload-pipeline-split.md`) and is listed here rather than given a minted ID.
+(ADR 0027) — one final class per (framing × encoding), never shaded or relocated. The `ReadJson` and `WriteJson`
+steps own no requirement IDs — no requirement-document entry covers the read/write stages yet; they ship under
+the payload-pipeline split (see `dev/plans/2026-12-payload-pipeline-split.md`) and are listed here rather than
+given a minted ID.
 
 ## Threat model
 
@@ -80,6 +92,7 @@ and the schema documents the registry serves.
 | Patch document that is not what it claims (wrong ops, bad pointers, missing members) | Validated once at startup — the six RFC 6902 operations, RFC 6901 pointer syntax, required members per op; violations fail startup naming the operation's index |
 | Application-time failure midway through a patch leaving a half-patched tree visible | Patch is applied to a **copy** of the document; a failing `test`/pointer application fails the step with the operation and pointer named — the carried tree is never mutated in place |
 | Codec copied into a downstream artifact (shading) | Tag identity is `Class`; a shaded duplicate silently deopts every tree-reuse check (never corruption, always slower) — documented as a hard packaging rule, not checked by the build |
+| Re-encoding an attacker-shaped tree at the write stage drives allocation proportional to the tree | The tree was already materialised under the parse-side constraints — the writer walks it once, allocates once, and never re-reads bytes |
 | Out-of-range array index in a JSONPath silently "succeeding" on write | `TolerantJacksonJsonNodeJsonProvider` absorbs out-of-range *writes* (documented Jayway asymmetry: read yields no-match, write would otherwise throw) — an over-reach there would hide a real edit, so it is deliberately narrow: only indices beyond the array (never legitimate operations) |
 | `FeatureConfigurations` overrides used to silently disable strictness | Overrides are explicit, by fully-qualified feature enum name, at configuration time; unknown names fail configuration |
 | Registry serves a hostile JSON Schema at compile time (compiler CPU/memory blowup) | Compilation happens at fetch time only, once per (id, flavor), on the client's daemon executor; a failing flavor is recorded on the entry (fail closed, other flavors unaffected); `StackOverflowError` maps to a permanent, recorded failure. Bounding compiler *CPU/memory* beyond that has **no mitigation** — accepted (compile is at most once per id+flavor per cache lifetime; classpath ownership is the Proxy User's) |
@@ -132,13 +145,22 @@ pipeline.
   re-encode; the identity triple rides the tree exactly as it rode the input. The validating artifact is never
   read by `ReadJson` — validation belongs to `SchemaValidation` — and a schemaless member is parsed on the same
   strict mapper (`ReadJsonTest#aSchemalessMemberIsParsedExactlyOnceAcrossSteps`).
+- **The writer is a re-tag, never a retarget — and v1 is the canonical encoder.** `WriteJson` builds the writer
+  for the member's framing and re-tags the carried tree with it; the identity triple rides verbatim and no
+  registry is named anywhere. JSON has one encoding (`strict`), which every framing descriptor reports — an
+  observable, equal encoding, so framed members transit reference-identical. An unframed member's carried
+  encoding is not observable; it is always re-tagged with the shared bare codec (tag-equal to the reader's, so
+  no downstream step re-parses), the boundary re-encodes once (whitespace and layout normalise), and the
+  retained original is dropped deliberately — keeping it would serve bytes of a layout the writer does not
+  produce. Configuring `WriteJson` is opt-in; an unconfigured boundary is the verbatim path.
 
 ## Using it
 
 Read the package documentation — it carries the caller contract (tag identity, no-change signal, strict parse,
 overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonRemoveProperties` / `JsonApplyPatch`, or inside a
-`Chain` (schemaless, at the head, or behind `SchemaResolution` for a schemaful topic); see
-[docs/proxy-user-reference.adoc#steps](../docs/proxy-user-reference.adoc#steps) and
+`Chain` (schemaless, at the head, or behind `SchemaResolution` for a schemaful topic); `WriteJson` slots in
+after the operating steps when a canonical re-encode at a chosen point is wanted (an unconfigured boundary is
+the verbatim path); see [docs/proxy-user-reference.adoc#steps](../docs/proxy-user-reference.adoc#steps) and
 [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) (zero-marshalling, codec use). The
 `JsonSchemaCompiler` is wired through the registry's named service — its artifact parses and checks
 registry-framed members in payload-scope validation; see `manipulation-core`. To prove a codec:

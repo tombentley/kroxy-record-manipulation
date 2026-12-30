@@ -33,6 +33,14 @@
  * the member's framing, retaining the original member bytes verbatim. The wire encoding is a reader concern;
  * it is configured here, never on the resolver.</p>
  *
+ * <p>{@link io.github.tombentley.kroxylicious.manipulation.format.avro.generic.WriteAvro WriteAvro} is the
+ * Avro arm of the write stage, discovered by the proxy runtime as a {@code @Plugin} of the same plugin type
+ * (the plugin type name is {@code WriteAvro}). It re-tags a tree an AVRO member was read into with the writer
+ * codec selected by its configuration — {@code encoding: binary} (the default) or {@code json}; the member's
+ * identity (id and entry) is never retargeted. Where the carried encoding is observable (a framed member) and
+ * already equals the configured one, the member transits reference-identical; an unframed member is always
+ * re-tagged, and the boundary re-encodes at most once. It touches no registry.</p>
+ *
  * <p>Also here: the codecs — {@code AvroGenericCodec} (Avro binary, framing-free) and {@code AvroJsonCodec}
  * (Avro JSON) — and the framing shells, one final class per (framing × encoding): {@code
  * ConfluentAvroGenericCodec}, {@code HeaderAvroGenericCodec}, {@code ConfluentAvroJsonCodec}, {@code

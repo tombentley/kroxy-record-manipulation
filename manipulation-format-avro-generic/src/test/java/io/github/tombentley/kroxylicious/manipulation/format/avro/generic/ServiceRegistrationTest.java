@@ -43,6 +43,6 @@ class ServiceRegistrationTest {
                 .map(service -> service.getClass().getName())
                 .filter(name -> name.startsWith("io.github.tombentley.kroxylicious.manipulation.format.avro.generic."))
                 .collect(Collectors.toSet()))
-                .containsExactlyInAnyOrder(ReadAvro.class.getName());
+                .containsExactlyInAnyOrder(ReadAvro.class.getName(), WriteAvro.class.getName());
     }
 }
