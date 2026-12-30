@@ -23,9 +23,7 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec;
-import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonFramedShells;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaParser;
-import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
 import io.github.tombentley.kroxylicious.manipulation.path.core.PathCompileException;
 import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
@@ -37,7 +35,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanc
 import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
@@ -84,23 +81,30 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       {@code Payload.Tree}) is checked as below.</li>
  * </ul>
  *
- * <p>Two parse modes, discriminated by the presence of {@code service} — and by nothing else:</p>
+ * <p>The member decides how it is read — never the configuration:</p>
  * <ul>
- *   <li><strong>{@code service} configured</strong> — the member is a resolved JSON member: a {@code SchemaResolution}
- *       step ahead of this one stripped the framing and tagged the payload with the schema identity. The schema
- *       id is resolved against the named registry (fetch-coalesced, cached per id); the tree is the one the
- *       member already carries — no re-parse. A member that was not resolved fails permanently with a message
- *       naming the missing step. The registry schema is used <em>only</em> for a best-effort warning: when it pins a position the entry's
- *       path can select to a CEL-mappable set of types
+ *   <li><strong>a resolved member</strong> ({@code Payload.Tree} carrying the identity a
+ *       {@code SchemaResolution} + {@code ReadJson} head attached) — the tree the read step produced is the one
+ *       checked, through {@code Payload#tree()}; no re-parse, no registry call. The carried entry — when the
+ *       member carries one — is used <em>only</em> for a best-effort warning: when it pins a position the
+ *       entry's path can select to a CEL-mappable set of types
  *       ({@code type}/{@code enum}/{@code const}, through {@code anyOf}/{@code oneOf}/{@code allOf} and local
  *       {@code $ref}s), an entry covering only other kinds — or leaving a pinned type uncovered — logs a
  *       warning naming the entry. The warning is never an error, and the artifact is never poisoned: JSON Schema
  *       is open ({@code additionalProperties}, {@code patternProperties}, open objects), and an unpinnable
- *       position simply yields no warning. Conformance is <em>the previous step's job</em> — if schema
- *       enforcement is wanted, run {@code SchemaValidation} first (or after); this plugin never
- *       re-checks it.</li>
- *   <li><strong>{@code service} absent</strong> — the member is unframed strict JSON: no registry, no framing
- *       bytes are read or written, and a framed member fails closed as malformed JSON.</li>
+ *       position simply yields no warning. A member carrying no identity (a schemaless pipeline with
+ *       {@code ReadJson} ahead of this step) is checked the same way, without the warning. A member carrying
+ *       a non-JSON identity fails permanently naming the raw type. Conformance is <em>the previous step's
+ *       job</em> — if schema enforcement is wanted, run {@code SchemaValidation} first (or after); this
+ *       plugin never re-checks it.</li>
+ *   <li><strong>an unframed member</strong> ({@code Payload.Bytes}) — the member is unframed strict JSON: no
+ *       registry, no framing bytes are read or written, parsed here once (with {@code readFeatures} /
+ *       {@code deserializationFeatures} when set). A framed member arrives as a {@code Tree} after
+ *       {@code ReadJson}, so framing bytes never reach the strict parse.</li>
+ *   <li><strong>anything else</strong> fails permanently naming the case: {@code Payload.SchemaTagged} — the
+ *       read step is missing (configure {@code ReadJson} between the resolving step and this one); a tree
+ *       that is not a Jackson {@code JsonNode} — not produced by a JSON reader; {@code Payload.Empty} —
+ *       zero bytes is not JSON.</li>
  * </ul>
  *
  * <p>The untyped check model is the designed asymmetry of the JSON plan: there is no schema position typing, so
@@ -133,12 +137,6 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *                 message: postcode is not a GB format
  * }</pre>
  *
- * <p>In framed mode the config gains {@code service: registry} (the name of the
- * {@code SchemaRegistryClientFactory} named service; the member is Confluent-framed JSON and the registry is
- * consulted — see above) and optionally {@code treeType: jackson2} (the flavor to use; at most one JSON compiler
- * may be loaded per raw type, or configuration fails at startup naming the candidates). {@code treeType} without
- * {@code service} fails configuration — there is no registry to select a flavor against.</p>
- *
  * <p>Two optional maps, <code>readFeatures</code> and <code>deserializationFeatures</code>, relax or adjust the
  * Jackson mapper used to parse the payload — e.g.
  * <code>deserializationFeatures: { FAIL_ON_READING_DUP_TREE_KEY: false }</code> to cope with a peer that emits
@@ -154,9 +152,6 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
 
     private static final Logger LOG = LoggerFactory.getLogger(JsonDomainValidate.class);
 
-    /** The raw schema type string the registry reports for JSON schemas. */
-    private static final String RAW_JSON = "JSON";
-
     /** Warn (once, at configuration time) when an entry list is past this size; no hard cap is imposed. */
     private static final int ENTRY_WARNING_THRESHOLD = 100;
 
@@ -165,33 +160,19 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
 
     /**
      * Configuration for the plugin.
-     * @param service optional; the name of the {@code SchemaRegistryClientFactory} named service to resolve the
-     *               carried schema id against. Absent: the member is unframed strict JSON. Byte-carrying: the member is a
-     *               resolved JSON member (a {@code SchemaResolution} + {@code ReadJson} step ahead parsed the member; the tree is the
-     *               carried one — no re-parse)
-     * @param treeType optional tree-type token pinning the flavor the framed mode uses (matched
-     *               case-insensitively, e.g. {@code jackson2}); requires {@code service}. Absent: the single
-     *               JSON compiler loaded for the raw type is used; more than one loaded fails configuration
      * @param readFeatures optional {@code JsonReadFeature} overrides by enum-constant name, applied to the codec
+     *        used for unframed {@code Payload.Bytes} members; a resolved member's tree is validated as carried,
+     *        never re-parsed, so the maps do not apply to it
      * @param deserializationFeatures optional {@code DeserializationFeature} overrides by enum-constant name, applied to the codec
      * @param validations the entries (required, at least one); see the class Javadoc for the entry shape
      */
     @edu.umd.cs.findbugs.annotations.SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "the stored lists are defensive unmodifiable copies made in the compact constructor")
-    public record Config(@JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String service,
-                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable String treeType,
-                         @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Map<String, Boolean> readFeatures,
+    public record Config(@JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Map<String, Boolean> readFeatures,
                          @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable Map<String, Boolean> deserializationFeatures,
                          @JsonProperty @edu.umd.cs.findbugs.annotations.Nullable List<Validation> validations) {
 
         /** Normalises and validates the members at binding time. */
         public Config {
-            if (treeType != null) {
-                treeType = treeType.trim().toLowerCase(java.util.Locale.ROOT);
-                if (treeType.isEmpty()) {
-                    throw new PluginConfigurationException(
-                            "treeType must not be blank; name a loaded flavor, e.g. treeType: jackson2");
-                }
-            }
             if (validations != null) {
                 for (int i = 0; i < validations.size(); i++) {
                     if (validations.get(i) == null) {
@@ -262,10 +243,6 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
         Objects.requireNonNull(config, "config must not be null");
         Objects.requireNonNull(context, "context must not be null");
 
-        if (config.treeType() != null && (config.service() == null || config.service().isBlank())) {
-            throw new PluginConfigurationException(
-                    "treeType requires service — there is no registry to select a flavor against (unframed mode)");
-        }
         List<CompiledValidation> validations = bindValidations(config.validations());
 
         final JsonCodec codec;
@@ -276,31 +253,7 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
             throw new PluginConfigurationException(e.getMessage(), e);
         }
 
-        if (config.service() == null) {
-            return new JsonDomainValidateTransform(validations, codec, null, null);
-        }
-        String serviceName = config.service().trim();
-        if (serviceName.isEmpty()) {
-            throw new PluginConfigurationException(
-                    "service must not be blank; name the SchemaRegistryClientFactory service to check against");
-        }
-        final SchemaRegistryClient client;
-        try {
-            client = context.serviceClient(SchemaRegistryClient.class, serviceName);
-        }
-        catch (PluginConfigurationException e) {
-            throw e;
-        }
-        catch (RuntimeException e) {
-            throw new PluginConfigurationException(
-                    "could not obtain the schema registry service '" + serviceName + "': " + e, e);
-        }
-        if (client == null) {
-            throw new PluginConfigurationException(
-                    "the schema registry service '" + serviceName + "' resolved to null");
-        }
-        TreeType selection = selectTreeType(config.treeType(), client);
-        return new JsonDomainValidateTransform(validations, codec, client, selection);
+        return new JsonDomainValidateTransform(validations, codec);
     }
 
     private static List<CompiledValidation> bindValidations(List<Validation> entries) {
@@ -419,68 +372,21 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
                 subCheckLabel + ".kind must be a token or a list of tokens, e.g. kind: string or kind: [int, uint]");
     }
 
-    private static TreeType selectTreeType(String treeType, SchemaRegistryClient client) {
-        if (treeType != null) {
-            List<io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> loaded = client.compilers().forRawType(RAW_JSON);
-            List<io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> matching = loaded.stream()
-                    .filter(compiler -> compiler.treeType().name().equalsIgnoreCase(treeType))
-                    .toList();
-            if (matching.isEmpty()) {
-                String supported = loaded.stream()
-                        .map(compiler -> compiler.treeType().name())
-                        .distinct()
-                        .sorted()
-                        .collect(java.util.stream.Collectors.joining(", "));
-                throw new PluginConfigurationException(
-                        "treeType '" + treeType + "' names no loaded JSON schema compiler; supported tree types: "
-                                + (supported.isEmpty() ? "<none>" : supported));
-            }
-            if (matching.size() > 1) {
-                throw new PluginConfigurationException(
-                        "treeType '" + treeType + "' is reported by more than one loaded compiler — token names "
-                                + "are unique across loaded compilers");
-            }
-            return matching.get(0).treeType();
-        }
-        List<io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> json = client.compilers().forRawType(RAW_JSON);
-        if (json.isEmpty()) {
-            throw new PluginConfigurationException(
-                    "no JSON schema compiler is loaded — the framed mode needs one on the proxy classpath "
-                            + "(manipulation-format-json-jackson2)");
-        }
-        if (json.size() > 1) {
-            String candidates = json.stream()
-                    .map(compiler -> compiler.treeType().name())
-                    .distinct()
-                    .sorted()
-                    .collect(java.util.stream.Collectors.joining(", "));
-            throw new PluginConfigurationException(
-                    "more than one JSON schema compiler is loaded (" + candidates + "); configure treeType to name "
-                            + "the flavor, or remove one from the classpath");
-        }
-        return json.get(0).treeType();
-    }
-
     private static final class JsonDomainValidateTransform implements PayloadTransform {
 
         private final List<CompiledValidation> validations;
         private final JsonCodec codec;
-        private final @Nullable SchemaRegistryClient client;
-        private final @Nullable TreeType selection;
         /** LRU of already-warned (schemaId, flavor) pairs for the best-effort warning; bounded. */
         private final PinWarnLru pinWarned = new PinWarnLru();
 
-        private JsonDomainValidateTransform(List<CompiledValidation> validations, JsonCodec codec,
-                                            @Nullable SchemaRegistryClient client,
-                                            @Nullable TreeType selection) {
+        private JsonDomainValidateTransform(List<CompiledValidation> validations, JsonCodec codec) {
             this.validations = List.copyOf(validations);
             this.codec = codec;
-            this.client = client;
-            this.selection = selection;
         }
 
         @Override
         public CompletionStage<Result<Payload>> apply(Payload member, PayloadContext context) {
+            Objects.requireNonNull(context, "context must not be null");
             if (member instanceof Payload.Null) {
                 // absent members pass through reference-identical — no inspection, no framing, no registry call
                 return CompletableFuture.completedFuture(Result.value(member));
@@ -490,90 +396,96 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
                 return CompletableFuture.failedFuture(new SchemaConformanceException(List.of(
                         new ValidationProblem("parse", "/", "zero bytes is not a JSON payload"))));
             }
-            if (client == null) {
-                // unframed: the member is unframed strict JSON — no registry, no framing bytes are read
-                final JsonNode tree;
-                try {
-                    tree = context.read(member, codec);
-                }
-                catch (RuntimeException e) {
-                    return CompletableFuture.failedFuture(notJson());
-                }
-                try {
-                    return CompletableFuture.completedFuture(checkMember(member, tree));
-                }
-                catch (RuntimeException e) {
-                    return CompletableFuture.failedFuture(e);
-                }
+            final Result<Payload> result;
+            try {
+                result = applyMember(member, context);
             }
-            // framed: the member must arrive resolved — a resolving + read step ahead of this one parsed the member
-            // and tagged the payload with the schema identity; fail closed naming the missing step otherwise
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
-            if (carried == null) {
-                return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "member carries no schema identity — a deframing step is not configured; "
-                                + "prepend SchemaResolution and ReadJson to the pipeline"));
+            catch (RuntimeException | StackOverflowError e) {
+                // includes the fail-closed permanent failures (naming the case) and any artifact defect —
+                // the enclosing ApplyTo attributes the failure to this step
+                return CompletableFuture.failedFuture(e);
             }
-            Long contentId = intContentId(carried);
-            if (contentId == null) {
-                return CompletableFuture.failedFuture(new PermanentTransformException(
-                        "the member carries a non-registry schema identity (" + carried.getClass().getSimpleName()
-                                + "); this plugin validates registry content ids"));
-            }
-            return client.schemaForIdAsync(contentId.intValue()).thenApply(entry -> checkFramed(member, entry, context));
+            return CompletableFuture.completedFuture(result);
         }
 
-        private Result<Payload> checkFramed(Payload member, SchemaEntry entry, PayloadContext context) {
-            String rawType = entry.rawSchemaType();
-            // the recorded per-flavor failure (or its absence) surfaces here, fail closed — never cached as
-            // this member's outcome
-            JsonSchemaParser artifact = entry.compiledAs(JsonSchemaParser.class, selectFlavor(rawType));
-            warnPinsOnce(entry, artifact);
-            // the tree: the one the member carries, reached through a codec whose tag matches — zero parses
-            // in this step. A payload that is not ours falls back to the strict parse of its unframed bytes.
-            @Nullable
-            PayloadCodec<JsonNode> shell = shell(member);
-            if (shell != null) {
-                return checkMember(member, context.read(member, shell));
+        private Result<Payload> applyMember(Payload member, PayloadContext context) {
+            if (member instanceof Payload.SchemaTagged) {
+                // the resolving step ran but nothing read the member — a pipeline wiring mistake; fail loudly
+                throw new PermanentTransformException(
+                        "member arrives as a SchemaTagged payload — this plugin checks the tree a read step "
+                                + "produces; configure a read step (e.g. ReadJson) between the resolving step "
+                                + "and this one");
             }
-            final JsonNode tree;
-            try {
-                tree = codec.read(member.unframedBytes());
+            if (!(member instanceof Payload.Tree tree)) {
+                // an unframed member (Payload.Bytes) — unframed strict JSON; no registry, no framing bytes.
+                // The codec parse doubles as the strictness gate — bytes that are not JSON fail closed here.
+                final JsonNode parsed;
+                try {
+                    parsed = context.read(member, codec);
+                }
+                catch (RuntimeException e) {
+                    throw notJson();
+                }
+                return checkMember(member, parsed);
             }
-            catch (RuntimeException e) {
-                throw notJson();
+            // a resolved (or schemaless) member — the tree the read step produced, reached through
+            // Payload#tree(): no re-parse, no registry call
+            Object carried = tree.tree();
+            if (!(carried instanceof JsonNode jsonTree)) {
+                throw new PermanentTransformException(
+                        "the carried tree is not a Jackson JsonNode — this member was not produced by a JSON "
+                                + "reader; this plugin checks the tree ReadJson produces");
             }
-            return checkMember(member, tree);
+            SchemaEntry entry = carriedJsonEntry(member);
+            if (entry != null) {
+                warnPinsOnce(entry);
+            }
+            return checkMember(member, jsonTree);
         }
 
         /**
-         * Builds the shell whose tag matches the carried payload's, when the payload is one of ours — used to
-         * reach the carried tree without re-parsing. Null when the payload is not ours (an unframed payload
-         * with a foreign tag, or an unsupported framing): the caller falls back to the strict parse.
+         * The carried entry of a JSON {@code Tree} member, coherence-checked — or null when the member carries
+         * no identity (a schemaless pipeline with {@code ReadJson} ahead). A member carrying a resolved
+         * representation that is not a manipulation {@code SchemaEntry}, or one whose identity disagrees with
+         * the entry, or one of a raw type other than JSON, fails permanently naming the case.
          */
-        @Nullable
-        private PayloadCodec<JsonNode> shell(Payload member) {
+        private @Nullable SchemaEntry carriedJsonEntry(Payload member) {
+            Object resolved = member.resolvedSchema();
             @Nullable
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
-            if (framing == null) {
+            String rawType = member.rawSchemaType();
+            if (resolved == null) {
+                if (rawType != null && !"JSON".equalsIgnoreCase(rawType.trim())) {
+                    throw new PermanentTransformException(
+                            "the member carries a raw schema type '" + bounded(rawType)
+                                    + "' but no resolved schema — this plugin checks JSON members only");
+                }
                 return null;
             }
-            Long id = intContentId(member.schemaId());
-            if (id == null) {
-                return null;
+            if (!(resolved instanceof SchemaEntry entry)) {
+                throw new PermanentTransformException(
+                        "member carries a resolved schema of type " + resolved.getClass().getSimpleName()
+                                + ", not a manipulation SchemaEntry — this plugin consumes the artifact the "
+                                + "built-in JSON compiler produces");
             }
-            return JsonFramedShells.codecFor(framing, id);
-        }
-
-        /** The 32-bit content id of a registry-id identity, or null for anything else (a foreign or file-mode id). */
-        private static @Nullable Long intContentId(@Nullable io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried) {
-            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
-                return (long) contentId.value();
+            @Nullable
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
+            if (carried != null && !carried.equals(entry.schemaId())) {
+                throw new PermanentTransformException(
+                        "the member's carried identity disagrees with its carried entry (" + carried
+                                + " vs " + entry.schemaId() + ") — the resolving step carried an incoherent pair");
             }
-            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
-                return (long) globalId.value();
+            if (rawType != null && !rawType.trim().equalsIgnoreCase(entry.rawSchemaType())) {
+                throw new PermanentTransformException(
+                        "the member's carried raw type ('" + bounded(rawType) + "') disagrees with its carried "
+                                + "entry's ('" + bounded(entry.rawSchemaType()) + "') — the resolving step carried an "
+                                + "incoherent pair");
             }
-            return null;
+            if (!"JSON".equalsIgnoreCase(entry.rawSchemaType().trim())) {
+                throw new PermanentTransformException(
+                        "the carried entry is of raw schema type '" + bounded(entry.rawSchemaType())
+                                + "' — this plugin checks JSON members only");
+            }
+            return entry;
         }
 
         /**
@@ -651,24 +563,28 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
         }
 
         /**
-         * Computes the pinned-type warning for the artifact once per (schemaId, flavor) — the sibling of the
+         * Computes the pinned-type warning for the entry once per (schemaId, flavor) — the sibling of the
          * zero-candidate warning, reported the same way (a WARN log naming the entry), never an error, never
-         * poisoning. Any failure of the best-effort analysis itself is swallowed to debug.
+         * poisoning. Best-effort by construction: an entry carrying no JSON flavor (one loaded compiler per raw
+         * type is the norm; more than one is ambiguous) yields no warning. Any failure of the analysis itself
+         * is swallowed to debug.
          */
-        private void warnPinsOnce(SchemaEntry entry, JsonSchemaParser artifact) {
+        private void warnPinsOnce(SchemaEntry entry) {
             if (validations.isEmpty()) {
                 return;
             }
-            String key = entry.schemaId() + ":" + selectionToken();
+            String key = entry.schemaId().toString();
             synchronized (pinWarned) {
                 if (pinWarned.containsKey(key)) {
                     return;
                 }
                 try {
-                    JsonNode schemaDocument = artifact.schemaDocument();
-                    List<String> findings = PinnedTypes.analyze(schemaDocument, validations);
-                    for (String finding : findings) {
-                        LOG.warn("framed schema id {} (flavor {}): {}", entry.schemaId(), selectionToken(), finding);
+                    JsonSchemaParser artifact = singleJsonArtifact(entry);
+                    if (artifact != null) {
+                        List<String> findings = PinnedTypes.analyze(artifact.schemaDocument(), validations);
+                        for (String finding : findings) {
+                            LOG.warn("schema id {}: {}", entry.schemaId(), finding);
+                        }
                     }
                 }
                 catch (RuntimeException | StackOverflowError e) {
@@ -680,27 +596,31 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
             }
         }
 
-        private String selectionToken() {
-            return selection != null ? selection.name() : RAW_JSON;
+        /**
+         * The JSON artifact the entry carries when exactly one flavor yields one; null otherwise (skip the
+         * warning — the analysis is best-effort, and a poisoned or ambiguous artifact never fails the member).
+         */
+        private static @Nullable JsonSchemaParser singleJsonArtifact(SchemaEntry entry) {
+            JsonSchemaParser found = null;
+            for (TreeType flavor : entry.flavors()) {
+                final JsonSchemaParser artifact;
+                try {
+                    artifact = entry.compiledAs(JsonSchemaParser.class, flavor);
+                }
+                catch (RuntimeException | StackOverflowError e) {
+                    continue;
+                }
+                if (found != null) {
+                    return null; // more than one JSON artifact — ambiguous, no warning
+                }
+                found = artifact;
+            }
+            return found;
         }
 
-        private TreeType selectFlavor(String rawType) {
-            if (selection != null) {
-                return selection;
-            }
-            List<io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> loaded = client.compilers().forRawType(rawType);
-            if (loaded.isEmpty()) {
-                String supported = client.compilers().all().stream()
-                        .map(compiler -> compiler.rawSchemaType().toUpperCase(java.util.Locale.ROOT))
-                        .distinct()
-                        .sorted()
-                        .collect(java.util.stream.Collectors.joining(", "));
-                throw new PermanentTransformException(
-                        "no loaded schema compiler for raw schema type '" + rawType + "'"
-                                + (supported.isEmpty() ? "; no schema compilers are loaded"
-                                        : "; loaded raw types: " + supported));
-            }
-            return loaded.get(0).treeType();
+        private static String bounded(String value) {
+            int limit = 64;
+            return value.length() <= limit ? value : value.substring(0, limit) + "…";
         }
 
         private static String boundedLocator(String locator) {

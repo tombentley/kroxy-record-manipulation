@@ -30,6 +30,9 @@ no compatibility shim, and no release carries both shapes — migrate configurat
 | A framed JSON pipeline with no read step | `SchemaResolution → ReadJson → SchemaValidation` — JSON members must be parsed before they can be checked
 | A tombstone-only deployment of `Deframe` | unchanged — `Null` members pass reference-identical in every step
 | `SchemaValidation` `{ service: registry, … }` | drop `service:` — the carried entry is authoritative; validation performs no registry I/O
+| `AvroMask` `{ service: registry, … }` / `AvroDomainValidate` `{ service: registry, … }` | drop `service:` — same rule; the artifact rides the payload; also drop `avroMaxDecodedItems:` (it lives on `ReadAvro`)
+| `JsonDomainValidate` `{ service: registry, treeType: jackson2, … }` | drop `service:` and `treeType:` — the member decides how it is read (a resolved member's tree is checked as-is; unframed bytes are parsed here once)
+| `JsonApplyPatch` / `JsonRemoveProperties` on framed members — edits lost the framing and the identity at the boundary | fixed — edited members are re-tagged with the member's own framing shell; framing and identity ride verbatim
 | `SchemaRegistryValidate` (the pre-rename plugin name) | `SchemaValidation`
 | `SchemaValidation`'s `avroMaxDecodedItems`, `compilerDefaults`, `preFlightWalk` | deleted — `avroMaxDecodedItems` lives on `ReadAvro`; the pre-flight walk is always on for the binary encoding; compiler wiring is per compiler plugin, not per step
 | Framed pipeline with no resolving step | still fails permanently, naming the missing step — now named `SchemaResolution`
@@ -67,6 +70,11 @@ no compatibility shim, and no release carries both shapes — migrate configurat
 . Find every `Deframe` in the configuration; replace it with `SchemaResolution` (same framing keys) and add
    the read step for the member's format directly behind it (`ReadAvro` or `ReadJson`).
 . Drop `service:` from `SchemaValidation` — leaving it fails configuration binding as an unknown key.
+. Drop `service:` from `AvroMask`, `AvroDomainValidate` and `JsonDomainValidate` (and `avroMaxDecodedItems:`
+   from the two Avro plugins, and `treeType:` from `JsonDomainValidate`) — leaving them fails binding as
+   unknown keys. If an `AvroMask` pipeline masks **unframed** members and a match is expected, add
+   `encoding: binary` or `encoding: json` — an unframed member's carried encoding is not observable, and an
+   unframed matched member without `encoding` fails permanently naming the key.
 . Move `avroMaxDecodedItems` from wherever it sits to `ReadAvro`.
 . If any step carried `treeType`, put it on `SchemaValidation` (the reader takes none).
 . Replace `Reframe`'s `service:` with `targetService:` — and only if the migration needs the target entry
@@ -79,6 +87,7 @@ no compatibility shim, and no release carries both shapes — migrate configurat
    configure `SchemaResolution` and the pipeline starts producing.
 
 .Additional resources
+* <<avro-mask>> — the masking step; `encoding` for unframed members
 * <<schema-resolution>> — the two configuration shapes (framed; configured schema)
 * <<read-avro>> — the Avro read step, and where `avroMaxDecodedItems` lives now
 * <<read-json>> — the JSON read step, and the schemaless entry point

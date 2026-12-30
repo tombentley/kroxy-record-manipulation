@@ -72,7 +72,7 @@ Javadoc is the contract.
 | NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `spi.payload.package-info`; this module's javadoc |
 
 Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The framed shells and
-`JsonFramedShells` are exercised by `FramedShellsTest`; they land with the framing-pipeline work
+`JsonFramedShells` are exercised by `FramedShellsTest` (and by the edit plugins' framed-member tests); they land with the framing-pipeline work
 (ADR 0027) — one final class per (framing × encoding), never shaded or relocated. The `ReadJson` and `WriteJson`
 steps own no requirement IDs — no requirement-document entry covers the read/write stages yet; they ship under
 the payload-pipeline split (see `dev/plans/2026-12-payload-pipeline-split.md`) and are listed here rather than
@@ -145,6 +145,7 @@ pipeline.
   re-encode; the identity triple rides the tree exactly as it rode the input. The validating artifact is never
   read by `ReadJson` — validation belongs to `SchemaValidation` — and a schemaless member is parsed on the same
   strict mapper (`ReadJsonTest#aSchemalessMemberIsParsedExactlyOnceAcrossSteps`).
+- **The edit plugins are re-tags, never retargets either — framing and identity survive an edit.** `JsonRemoveProperties` and `JsonApplyPatch` read the carried tree through `Payload#tree()` (no re-parse when the member is a JSON tree) and, when they change it, re-tag the edited tree with the member's own framing shell (`JsonFramedShells#retagShell`) — the member goes back out framed with the carried id and the identity triple verbatim; an unframed member is re-tagged with the bare codec (tag-equal to the reader's). A member whose carried raw type is not JSON fails permanently naming the raw type.
 - **The writer is a re-tag, never a retarget — and v1 is the canonical encoder.** `WriteJson` builds the writer
   for the member's framing and re-tags the carried tree with it; the identity triple rides verbatim and no
   registry is named anywhere. JSON has one encoding (`strict`), which every framing descriptor reports — an

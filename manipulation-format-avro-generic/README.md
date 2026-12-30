@@ -45,7 +45,7 @@ Also in it: the codecs. `AvroGenericCodec` (Avro binary, framing-free) and `Avro
 the inner encodings the framed shells wrap — and the shells themselves, one final class per
 (framing × encoding): `ConfluentAvroGenericCodec`, `HeaderAvroGenericCodec`, `ConfluentAvroJsonCodec`,
 `HeaderAvroJsonCodec` — tagged `(ShellClass, id)`, schema-scoped, never shaded or relocated — plus
-`AvroFramedShells`, the family × encoding → shell selector. Framing primitives live in
+`AvroFramedShells`, the family × encoding → shell selector, and `CarriedAvro` — the carried-entry plumbing the payload-scope plugins consume (carried AVRO entry coherence checks, flavor selection, the admissibility gate and the shell re-tag for rewritten trees). Framing primitives live in
 `manipulation-registry-confluent`; registry access is the compiler's business and it fetches nothing;
 validation for other formats is not here.
 

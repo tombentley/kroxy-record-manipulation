@@ -42,5 +42,9 @@ via:
   `["$.a[0]", "$.a[1]"]` removes the original first and second elements, never the third.
   Unions (`[0,1]`) and positive slices (`[1:3]`) remove exactly the resolved slots.
 * A payload that is not JSON fails the step with a message beginning `payload is not JSON`.
+* An edit on a member produced by a resolving head (`SchemaResolution` → `ReadJson`) is
+  re-tagged with the member's own framing shell: the member goes back out framed, with the
+  schema id and the identity triple verbatim. An edit on an unframed member writes bare JSON.
+  A member whose carried raw type is not JSON fails permanently naming the raw type.
 * If nothing was removed, the payload is carried through reference-identical, preserving
   the fast path (no re-encode).

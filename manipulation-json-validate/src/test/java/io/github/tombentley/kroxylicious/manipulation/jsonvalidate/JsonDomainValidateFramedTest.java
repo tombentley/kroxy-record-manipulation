@@ -26,7 +26,6 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
@@ -99,10 +98,6 @@ class JsonDomainValidateFramedTest {
     }
 
     private PayloadTransform framed(JsonDomainValidate.Validation... entries) {
-        return framed(null, entries);
-    }
-
-    private PayloadTransform framed(String treeType, JsonDomainValidate.Validation... entries) {
         PayloadInitializationContext context = new PayloadInitializationContext() {
             @Override
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
@@ -111,18 +106,25 @@ class JsonDomainValidateFramedTest {
 
             @Override
             public <S> S serviceClient(Class<S> serviceClass, String instanceName) {
-                if (!"registry".equals(instanceName)) {
-                    throw new PluginConfigurationException("no service named '" + instanceName + "' in this test");
-                }
-                return serviceClass.cast(client);
+                throw new PluginConfigurationException("no service is named in this suite anymore");
             }
         };
         return new JsonDomainValidate().configure(
-                new JsonDomainValidate.Config("registry", treeType, null, null, List.of(entries)), context);
+                new JsonDomainValidate.Config(null, null, List.of(entries)), context);
+    }
+
+    /** The entry the resolving step would have fetched and compiled, fetched from the in-process registry. */
+    private io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry carriedEntry(int schemaId) {
+        try {
+            return client.schemaForIdAsync(schemaId).toCompletableFuture().join();
+        }
+        catch (java.util.concurrent.CompletionException e) {
+            throw new IllegalStateException("the fixture registry could not serve schema id " + schemaId, e);
+        }
     }
 
     /** Builds a payload in the shape the resolving head and the read step produce: tree-backed, tagged (ShellCodec, id). */
-    private static Payload resolvedMember(int schemaId, String json) {
+    private Payload resolvedMember(int schemaId, String json) {
         byte[] payload = json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] framed = new byte[5 + payload.length];
         framed[0] = 0x00;
@@ -138,7 +140,8 @@ class JsonDomainValidateFramedTest {
         return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ConfluentJsonCodec(schemaId),
                 tree, ByteBuffer.wrap(framed),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "JSON", null);
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "JSON",
+                carriedEntry(schemaId));
     }
 
     private static Result<Payload> outcome(PayloadTransform transform, Payload member) throws Exception {
@@ -194,49 +197,54 @@ class JsonDomainValidateFramedTest {
     }
 
     @Test
-    void unframedBytesIntoFramedModeFailAsFramingFailure() {
+    void unframedBytesAreCheckedAsStrictJson() throws Exception {
+        // an unframed member is in scope for this plugin — parsed here, once (the schemaless use case)
+        registry.register(1, ORDER_SCHEMA);
+        PayloadTransform transform = framed(
+                entry("$.address.postcode", 1L, check("string", "value.matches('^SW')", "postcode must be SW")));
+
+        Result<Payload> result = outcome(transform, Payload.ofBytes(ByteBuffer.wrap(
+                "{\"address\": {\"postcode\": \"SW1A 1AA\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+
+        Assertions.assertThat(result).isInstanceOf(Result.Value.class);
+    }
+
+    @Test
+    void unframedBytesBreakingARuleFailAsValidationException() {
+        // a rule that fires on unframed bytes fails the member exactly as on a resolved tree — type distinguishes it
+        registry.register(1, ORDER_SCHEMA);
+        PayloadTransform transform = framed(
+                entry("$.address.postcode", 1L, check("string", "value.matches('^SW')", "postcode must be SW")));
+
+        Throwable t = failure(transform, Payload.ofBytes(ByteBuffer.wrap(
+                "{\"address\": {\"postcode\": \"E1 6AN\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+
+        Assertions.assertThat(t).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void unframedBytesThatAreNotJsonFailAsNonConformance() {
         registry.register(1, ORDER_SCHEMA);
         PayloadTransform transform = framed(
                 entry("$.address.postcode", 1L, check("string", "true", "m")));
 
         Throwable t = failure(transform, Payload.ofBytes(ByteBuffer.wrap(
-                "{\"address\": {\"postcode\": \"SW1A 1AA\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+                "this is not JSON".getBytes(java.nio.charset.StandardCharsets.UTF_8))));
 
-        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
-        Assertions.assertThat(t).isNotInstanceOf(ValidationException.class);
+        Assertions.assertThat(t).isInstanceOf(SchemaConformanceException.class);
     }
 
     @Test
-    void unknownSchemaIdFailsPermanently() {
-        // nothing registered — the registry 404s every id
+    void anEntryWhoseJsonFlavorIsPoisonedAtFetchTimeStillValidatesTheMemberHere() throws Exception {
+        // the checks are untyped (node-class dispatch) and the tree rides the member — a poisoned JSON
+        // artifact cannot be consulted anyway. Conformance is SchemaValidation's job; this step passes.
+        registry.registerRaw(6, 200, "{\"schemaType\":\"JSON\",\"schema\":\"{\\\"type\\\":\\\"bogus\\\"}\"}");
         PayloadTransform transform = framed(
                 entry("$.x", 0L, check("string", "true", "m")));
 
-        Throwable t = failure(transform, resolvedMember(404, "{\"x\": \"y\"}"));
+        Result<Payload> result = outcome(transform, resolvedMember(6, "{\"x\": \"y\"}"));
 
-        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
-    }
-
-    @Test
-    void registry5xxFailsTemporarily() {
-        registry.registerRaw(5, 500, "{}");
-        PayloadTransform transform = framed(
-                entry("$.x", 0L, check("string", "true", "m")));
-
-        Throwable t = failure(transform, resolvedMember(5, "{\"x\": \"y\"}"));
-
-        Assertions.assertThat(t).isInstanceOf(TemporaryTransformException.class);
-    }
-
-    @Test
-    void uncompilableSchemaPoisonsTheArtifactAndFailsPermanently() {
-        registry.registerRaw(6, 200, "this is not json{{{");
-        PayloadTransform transform = framed(
-                entry("$.x", 0L, check("string", "true", "m")));
-
-        Throwable t = failure(transform, resolvedMember(6, "{\"x\": \"y\"}"));
-
-        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(result).isInstanceOf(Result.Value.class);
     }
 
     @Test
@@ -259,25 +267,6 @@ class JsonDomainValidateFramedTest {
         Throwable t = failure(transform, resolvedMember(7, "{\"x\": \"y\"}"));
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
-    }
-
-    @Test
-    void treeTypePinSelectsTheJsonFlavor() throws Exception {
-        registry.register(1, ORDER_SCHEMA);
-        PayloadTransform transform = framed("jackson2",
-                entry("$.address.postcode", 0L, check("string", "true", "m")));
-
-        Result<Payload> result = outcome(transform, resolvedMember(1, "{\"address\": {\"postcode\": \"SW1A 1AA\"}}"));
-        Assertions.assertThat(result).isInstanceOf(Result.Value.class);
-    }
-
-    @Test
-    void unknownTreeTypeFailsConfiguration() {
-        registry.register(1, ORDER_SCHEMA);
-        Assertions.assertThatThrownBy(() -> framed("avro-generic",
-                entry("$.x", 0L, check("string", "true", "m"))))
-                .isInstanceOf(PluginConfigurationException.class)
-                .hasMessageContaining("treeType");
     }
 
     @Test

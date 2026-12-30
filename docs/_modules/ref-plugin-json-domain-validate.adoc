@@ -20,8 +20,7 @@ It complements <<schema-registry-validate>>: the registry step says a payload *c
 schema*; `JsonDomainValidate` says the values in it satisfy *your rules*. Run both — conformance
 first, domain validation second, masking/encryption last (see <<ordering>>).
 
-It runs in two modes, discriminated by the presence of `service` and nothing else — see
-<<json-domain-validate-modes>>.
+The member decides how it is read — never the configuration — see <<json-domain-validate-modes>>.
 
 [source,yaml]
 ----
@@ -47,8 +46,6 @@ manipulations:
                     config: {}
                   - plugin: JsonDomainValidate
                     config:
-                      service: registry              # optional — omit for unframed JSON (no registry)
-                      treeType: jackson2             # optional; pin the flavor (see below)
                       validations:
                         - path: $.address.postcode
                           code: gb-postcode-format # optional; machine token for logs/recordErrors (default domain-validation)
@@ -60,8 +57,8 @@ manipulations:
                               message: postcode is not a GB format
 ----
 
-For unframed JSON, drop the `services:` block and the `SchemaResolution`/`ReadJson` steps, and drop `service:` from
-the plugin — the member is then parsed as strict JSON:
+For unframed JSON, drop the `services:` block and the `SchemaResolution`/`ReadJson` steps — the
+member is then parsed as strict JSON:
 
 [source,yaml]
 ----
@@ -128,35 +125,38 @@ misspelled `value`/`this` — fails startup naming the entry index. Everything e
 runtime outcome at record time: a predicate that raises an engine error is mapped to a static,
 non-matching (failing) outcome — never to an exception on the record path.
 
-When a framed schema is in play, a position's type pinned by the schema to a CEL-mappable set
-(or an `anyOf`/`oneOf` enumeration of one) yields a **best-effort warning** naming the entry
-when no sub-check covers it, or a sub-check is admitted by no pinned position — never an error,
-never an artifact poisoning (`additionalProperties`, `patternProperties`, open objects and remote
-`$ref`s defeat it). In unframed mode there is no schema to consult; the warning never fires.
+When the member carries an entry (a resolved member), a position's type pinned by the schema to a
+CEL-mappable set (or an `anyOf`/`oneOf` enumeration of one) yields a **best-effort warning** naming
+the entry when no sub-check covers it, or a sub-check is admitted by no pinned position — never an
+error, never an artifact poisoning (`additionalProperties`, `patternProperties`, open objects and
+remote `$ref`s defeat it). A member that carries no entry — unframed bytes, or a schemaless
+pipeline with `ReadJson` ahead — yields no warning; there is nothing to consult.
 
 [#json-domain-validate-modes]
-== The two modes
+== How the member is read
 
-**Framed mode** (`service` configured): the member arrives **resolved and read** — a `SchemaResolution`
-step ahead of this one attached the schema identity and stripped the framing, and a read step
-(`ReadJson`) decoded the member. The schema, when present, is consulted only for the best-effort
-warning above — this plugin never re-checks conformance; run <<schema-registry-validate>> ahead
-of it if you want schema enforcement. The tree the read step decoded is reused where the member's
-tag matches; otherwise the member's unframed bytes are parsed once here. A member that was not
-resolved — raw framed bytes with
-no schema identity — fails permanently naming the missing `SchemaResolution` step, failing closed.
-`treeType` pins the flavor when more than one JSON compiler is wired; unconfigured, the
-built-in Jackson 2 compiler applies.
+The member case decides; there is no configuration switch and no mode key.
 
-**Unframed mode** (`service` absent): the member is unframed **strict** JSON — parsed with the
-same strict codec `JsonRemoveProperties` uses (`readFeatures`/`deserializationFeatures`
-overrides apply here too); unknown properties are rejected before any check runs. No registry,
-no schema, no framing bytes are read or written. Framed magic-byte members in this mode fail as
-malformed JSON (fail closed, correct). Duplicate object keys are rejected by the strict parser
-before this plugin ever sees the tree.
+**A resolved member** (`Payload.Tree` carrying the identity a `SchemaResolution` head attached):
+the tree the read step (`ReadJson`) decoded is the one checked — through `Payload#tree()`, no
+re-parse, no registry call. When the member carries an entry (the built-in resolvers attach
+one), it is consulted **only** for the best-effort warning above — this plugin never re-checks
+conformance; run <<schema-registry-validate>> ahead of it if you want schema enforcement. A
+member carrying no identity (a schemaless pipeline with `ReadJson` ahead) is checked the same
+way, without the warning. A member carrying a non-JSON identity fails permanently naming the raw
+type.
 
-There is no half-framed ambiguity: presence of `service` plus a resolved member *is* the
-declaration of framing.
+**An unframed member** (`Payload.Bytes`): the member is unframed **strict** JSON — parsed here,
+once, with the same strict codec (`readFeatures`/`deserializationFeatures` overrides apply);
+unknown properties are rejected before any check runs. No registry, no schema, no framing bytes
+are read or written. A framed member arrives as a `Tree` after `ReadJson`, so framing bytes
+never reach the strict parse. Duplicate object keys are rejected by the strict parser before
+this plugin ever sees the tree.
+
+**Anything else fails permanently naming the case.** A `SchemaTagged` member — the resolving
+step ran but nothing read the member — fails naming the missing `ReadJson` step; a `Tree` whose
+datum is not a Jackson `JsonNode` fails naming the case; a non-JSON carried identity fails
+naming the raw type; a zero-byte member fails as non-conformance.
 
 == What is checked, per member
 
@@ -182,9 +182,11 @@ declaration of framing.
 
 * **absent** (tombstone, keyless record): passes through reference-identical, without
   inspection. To fail them, prepend a `FailOnNull` gate in a `Chain`.
-* **zero-byte**: not JSON — fails permanently.
-* **present**: checked as above. A key present on the wire at any JSON value — `null`, `false`,
-  `0`, `""` — is a position; missing key ≠ null node. `minMatches` governs presence.
+* **zero-byte**: not JSON — fails permanently with a `SchemaConformanceException`.
+* **unresolved** (`SchemaTagged` — the read step is missing): fails permanently naming `ReadJson`.
+* **present** (a `Tree`, or unframed bytes): checked as above. A key present on the wire at any
+  JSON value — `null`, `false`, `0`, `""` — is a position; missing key ≠ null node. `minMatches`
+  governs presence.
 
 == Failure output
 
@@ -199,14 +201,14 @@ first (configuration order), then check failures in encounter order.
 |===
 | Cause | Category
 
-| Member not resolved (no `SchemaResolution` step ahead; `service` configured) | Permanent
-| Framed bytes in unframed mode (or vice versa) | Permanent (malformed)
-| Schema id not registered (HTTP 404; framed mode) | Permanent
-| The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
+| Member arrives unread (`SchemaTagged` — no read step ahead) | Permanent, naming `ReadJson`
+| A non-JSON member: non-JSON carried identity; a non-`JsonNode` tree | Permanent naming the case
+| Schema id not registered (HTTP 404) — fails at the resolving step, before this one | Permanent
+| The registry serving something unusable — fails at the resolving step | Permanent
 | A configured business rule is violated | Permanent (`ValidationException`)
 | Non-conformance to the registered schema | Permanent (`SchemaConformanceException` — run <<schema-registry-validate>> ahead of this step)
-| An empty (zero-byte) member | Permanent
-| The registry being unreachable, a timeout, or a 5xx (framed mode) | Temporary
+| An empty (zero-byte) member | Permanent (`SchemaConformanceException`)
+| The registry being unreachable, a timeout, or a 5xx — at the resolving step | Temporary
 |===
 
 Permanent failures surface as `INVALID_RECORD` under produce `respond`; temporary failures
@@ -236,7 +238,7 @@ destroys the values being checked. The JSON steps compose identically:
           - plugin: SchemaValidation        # 3. the payload conforms to its schema
             config: {}
           - plugin: JsonDomainValidate            # 4. the values satisfy the business rules
-            config: { service: registry, validations: [ … ] }
+            config: { validations: [ … ] }
           # 5. then any masking/encryption step   # the values may be destroyed only after the checks ran
 ----
 

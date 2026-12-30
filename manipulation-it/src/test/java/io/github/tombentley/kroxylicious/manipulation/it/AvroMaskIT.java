@@ -143,7 +143,7 @@ class AvroMaskIT extends BaseIT {
                                                 "config", Map.of("service", "registry", "framing", "confluent")),
                                         Map.of("plugin", "ReadAvro", "config", Map.of()),
                                         Map.of("plugin", "AvroMask",
-                                                "config", Map.of("service", "registry", "masks", masks))))))));
+                                                "config", Map.of("masks", masks))))))));
         return manipulationFilter(Map.of(
                 "onError", Map.of("policy", onErrorPolicy),
                 "services", List.of(Map.of(

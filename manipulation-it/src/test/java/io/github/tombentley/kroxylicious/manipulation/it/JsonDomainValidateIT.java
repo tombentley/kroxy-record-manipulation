@@ -112,7 +112,7 @@ class JsonDomainValidateIT extends BaseIT {
             steps.add(Map.of("plugin", "ReadJson", "config", Map.of()));
         }
         steps.add(Map.of("plugin", "JsonDomainValidate",
-                "config", Map.of("service", "registry", "validations", validations)));
+                "config", Map.of("validations", validations)));
         Map<String, Object> config = Map.of(
                 "recordMember", "recordValue",
                 "via", Map.of(

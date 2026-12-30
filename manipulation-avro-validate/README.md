@@ -9,10 +9,11 @@ Resolved Avro record members in flight, as a payload-scope step.
 `recordValue`, behind a `SchemaResolution` (+ `ReadAvro`) step in the same pipeline. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
 maxMatches?, checks: [{kind, check, message}]}` — over the positions the entry's path selects, and fails the
 member (permanently) if any sub-check does not hold. The member arrives resolved — the schema identity rides
-the payload (`Payload#schemaId()`) — and the datum is the tree the head decoded, reached through the member's
-own codec tag: framing is not touched here; the registry is consulted for schema *resolution* only. A member
-that was not resolved fails permanently naming the missing step. It never edits a member — on success the member is returned
-reference-identical; on failure the member never forwards.
+the payload (`Payload#schemaId()`) — and the datum is the tree the read step decoded, reached through
+`Payload#tree()`: no re-parse, no registry call, no codec reconstruction. The carried entry is authoritative —
+the artifact the resolving step compiled supplies the per-position typing, the poison checks and an
+admissibility gate. A member that was not resolved fails permanently naming the missing step. It never edits a
+member — on success the member is returned reference-identical; on failure the member never forwards.
 
 ## Public API
 
@@ -48,15 +49,15 @@ to the tree.
 | Payload content leaks into logs/`recordErrors`/exception messages | Static messages only — the sub-check's configured `message`, verbatim; code + bounded (256, escaped) RFC 6901 locator; no payload bytes in any message class this plugin emits — including conversion failures, which name the Avro position type only |
 | Hostile configuration (dead paths, under-covered unions) | Zero-candidate or under-covered entries **poison the artifact** at first use: permanent failure naming entry + schema id, every record under that artifact fails identically; unreachable sub-check or uncovered candidate reported in the same pass; `kind: any` is the only opt-out (logged per artifact build) |
 | Schema drift widening a union under a pinned config | Same poison verdict, deliberately — fail closed until the config covers the new branch; remedies are `kind: any` or explicit catch-alls, never weaker enforcement (owner ruling 2026-12-23; ADR 0026) |
-| Record bytes cannot even decode | The head fails the member as `SchemaConformanceException` before it arrives here; a member that is not ours falls back to the artifact's pre-flight walk (allocation-free, `avroMaxDecodedItems` bound, 1024 depth, exact-consumption) |
+| Record bytes cannot even decode | The head fails the member as `SchemaConformanceException` before it arrives here; a member whose tree is not admissible to its schema (a foreign or mis-shaped datum) fails with a `SchemaConformanceException` at the admissibility gate, before any position is walked |
 | Out-of-range numerics / float smuggling | Lossless-or-fails: everything up-casts exactly; decimals are exact in the model (CEL double approximation, documented); no silent narrowing anywhere in the matrix |
 | Invalid UTF-8 in a string position | Permanent failure naming locator + position type (`string`), never the bytes — the JDK replacement character is never handed to a check at a matched position; the `this` document decodes leniently by design (see Architecture and decisions) |
 | Deep scan (`$..cvv`) cost on large trees | O(nodes) per entry, bounded by the tree ceiling — the Proxy User's CPU; documented, accepted |
 | `this` document conversion forces O(tree) work per member | Once per member, lazily, only if at least one matched position is actually checked; members with no matched position pay nothing |
-| Registry outage blocks records on the assembly thread | Never happens: fetch and compilation run on the client's executor; the calling thread never blocks; per-id coalescing and bounded caches |
+| Registry outage | This step performs no registry I/O — the carried entry rides the payload; the resolving step's fetch is the only contact, on the client's executor, coalesced and bounded |
 | An artifact's checks are rebuilt per record | Never: per-`(schemaId, flavor)` compilation cached, bounded (256 pairs), poison verdicts cached with it; the record path performs no compilation |
 
-**Not a boundary:** the registry is consulted for schema *resolution* only — a Proxy User who wants schema
+**Not a boundary:** the carried entry is authoritative and no registry call happens here — a Proxy User who wants schema
 conformance enforced must run `SchemaValidation` ahead of this step (this plugin never re-checks conformance —
 conformance is the previous steps' job; a payload that does not conform fails at the read step, or at
 `SchemaValidation`).
@@ -67,7 +68,7 @@ under-covered entry is a configuration fault, not a tolerated drift.
 
 - **`manipulation-avro-path` (the walk) → `manipulation-validation-check` (the engine) ← this plugin.** The
   plugin owns configuration binding, the Avro → `CheckValue` conversion matrix (Decision 2 of the Avro plan),
-  the per-artifact typed compilation (exhaustiveness) and its cache/poison policy, the registry plumbing and
+  the per-artifact typed compilation (exhaustiveness) and its cache/poison policy, the carried-entry plumbing and
   problem assembly. It never re-implements the path grammar or the engine.
 - **Typed compilation at artifact build, strict and permanent.** At the first record under a
   `(schemaId, flavor)` pair, each entry is compiled once per candidate position-type signature the schema can
@@ -109,7 +110,7 @@ under-covered entry is a configuration fault, not a tolerated drift.
 ## Using it
 
 Configure the plugin nested in an `ApplyTo` targeting the member — see the class Javadoc for the exact YAML
-(`service`, `treeType`, `avroMaxDecodedItems`, the `validations` entries). Javadoc is the contract; this README
+(`treeType`, the `validations` entries). Javadoc is the contract; this README
 is the map. A union-typed position selected by a path requires every branch covered by a sub-check (or
 `kind: any`) — start from the plan's `$.card.number` example.
 
@@ -118,7 +119,7 @@ is the map. A union-typed position selected by a path requires every branch cove
 - `manipulation-avro-path` — the walk, the locator shape and the schema-enumeration mode the plugin consumes
 - `manipulation-validation-check` — the engine (`CheckValue`, `CompiledValidation.typed`, `ProblemCollector`)
 - `manipulation-format-avro-generic` — the strict `AvroSchemaParser` artifact and the built-in `AVRO` compiler
-- `manipulation-registry-confluent`, `manipulation-core` — the Confluent framing and the registry client/cache
+- `manipulation-registry-confluent`, `manipulation-core` — the Confluent framing and the registry client/cache (used at the resolving step; this step never calls it)
 - `manipulation-json-validate` — the sibling JSON binding (untyped compile; documented asymmetries)
 - `docs/plugin-developer-guide.adoc` — authoring validations; `docs/_modules/con-errors-and-failure-semantics.adoc` — the failure model
 - `dev/plans/2026-12-domain-validation-avro.md` — the plan this module lands; `dev/plans/2026-12-domain-validation.md` — the umbrella

@@ -84,7 +84,6 @@ filterDefinitions:
                             # registry for the best-effort pinned-type warning. Absent ⇒ the member is
                             # parsed as raw strict JSON and framed bytes fail closed. The checks are
                             # identical either way — the schema is never consulted to decide a verdict.
-                            service: registry
                             validations:
                               - path: $.address.postcode
                                 code: gb-postcode

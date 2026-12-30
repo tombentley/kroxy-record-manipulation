@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,6 +47,142 @@ class FramedShellsTest {
         byte[] out = new byte[dup.remaining()];
         dup.get(out);
         return out;
+    }
+
+    // ── retagShell: the tag-equal re-tag the edit plugins use ──
+
+    private static Payload framedMember(int id, JsonNode tree, String rawType) {
+        byte[] body = tree.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] framed = new byte[5 + body.length];
+        framed[0] = 0x00;
+        ByteBuffer.wrap(framed).putInt(1, id);
+        System.arraycopy(body, 0, framed, 5, body.length);
+        return Payload.Tree.of(new ConfluentJsonCodec(id), tree, ByteBuffer.wrap(framed),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(id), rawType, null);
+    }
+
+    @Test
+    void retagShellReturnsATagEqualShellForFramedMembers() throws Exception {
+        JsonCodec bare = new JsonCodec();
+        JsonNode tree = sample();
+        Payload member = framedMember(42, tree, "JSON");
+
+        PayloadCodec<JsonNode> shell = JsonFramedShells.retagShell(member, bare);
+
+        assertThat(shell).isNotSameAs(bare);
+        assertThat(shell.tag()).isEqualTo(new CodecTag(ConfluentJsonCodec.class, 42L));
+        assertThat(shell.tag()).isEqualTo(member.framing() != null ? new CodecTag(ConfluentJsonCodec.class, 42L) : null);
+    }
+
+    @Test
+    void retagShellReturnsTheBareCodecForUnframedMembers() throws Exception {
+        JsonCodec bare = new JsonCodec();
+        Payload member = Payload.Tree.of(bare, sample(), null, null, null, null);
+
+        assertThat(JsonFramedShells.retagShell(member, bare)).isSameAs(bare);
+    }
+
+    @Test
+    void retagShellFailsNamingTheRawTypeForNonJsonMembers() throws Exception {
+        Payload member = framedMember(42, sample(), "AVRO");
+
+        assertThatThrownBy(() -> JsonFramedShells.retagShell(member, new JsonCodec()))
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class)
+                .hasMessageContaining("AVRO");
+    }
+
+    @Test
+    void retagShellFailsNamingTheFamilyForUnknownFramings() throws Exception {
+        // a carrying codec that is a FramedCodec reporting the unknown 'glue' family — Tree.framing()
+        // derives from it, and the re-tag must fail closed naming the family
+        io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing glue = new io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing() {
+            @Override
+            public String family() {
+                return "glue";
+            }
+
+            @Override
+            public int prefixLength() {
+                return 0;
+            }
+
+            @Override
+            public String header() {
+                return "glue-header";
+            }
+
+            @Override
+            public int idBytes() {
+                return 4;
+            }
+
+            @Override
+            public String encoding() {
+                return "strict";
+            }
+
+            @Override
+            public byte[] encode(Object schemaId) {
+                return new byte[]{ 0 };
+            }
+        };
+        PayloadCodec<JsonNode> glueCodec = new GlueFamilyJsonCodec(glue);
+        Payload member = Payload.Tree.of(glueCodec, sample(), null,
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42), "JSON", null);
+
+        assertThatThrownBy(() -> JsonFramedShells.retagShell(member, new JsonCodec()))
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class)
+                .hasMessageContaining("glue");
+    }
+
+    /** A carrying codec that frames with an unknown family — used to prove the re-tag fails closed. */
+    private static final class GlueFamilyJsonCodec implements PayloadCodec<JsonNode>,
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec {
+
+        private final io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing;
+        private final CodecTag tag = new CodecTag(GlueFamilyJsonCodec.class, 42L);
+
+        private GlueFamilyJsonCodec(io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing) {
+            this.framing = framing;
+        }
+
+        @Override
+        public CodecTag tag() {
+            return tag;
+        }
+
+        @Override
+        public JsonNode read(ByteBuffer bytes) {
+            throw new IllegalStateException("unused in this test");
+        }
+
+        @Override
+        public ByteBuffer write(JsonNode tree) {
+            return ByteBuffer.wrap(tree.toString().getBytes(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public Class<JsonNode> treeType() {
+            return JsonNode.class;
+        }
+
+        @Override
+        public io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing() {
+            return framing;
+        }
+    }
+
+    @Test
+    void retagShellFailsForANonRegistryIdentityOnFramedMembers() throws Exception {
+        io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing header = new ConfluentJsonCodec(7L).framing();
+        Payload member = Payload.Tree.of(new HeaderJsonCodec(7L, "__value_schema_id", 4), sample(),
+                ByteBuffer.wrap(sample().toString().getBytes(StandardCharsets.UTF_8)),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId("JSON", "ab".repeat(32)),
+                "JSON", null);
+
+        assertThatThrownBy(() -> JsonFramedShells.retagShell(member, new JsonCodec()))
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class)
+                .hasMessageContaining("non-registry");
     }
 
     @Test

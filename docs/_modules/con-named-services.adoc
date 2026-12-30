@@ -30,9 +30,10 @@ include::../_snippets/snip-services-yaml.adoc[]
   share one client, one cache and one lifecycle.
 * *Individual services are documented with their types.* The one named service this
   release ships is `SchemaRegistryClientFactory` — consumed by `SchemaResolution` (the resolving
-  step, which fetches and compiles the entry at the head of the pipeline), the domain
-  validators and `AvroMask` (which re-resolve the carried id for their own artifacts); see
-  <<schema-registry-validate>> and <<avro-mask>>.
+  step, which fetches and compiles the entry at the head of the pipeline) and by `Reframe`'s
+  optional `targetService`; the domain validators and `AvroMask` never resolve anything at
+  record time — the carried entry is authoritative; see <<schema-registry-validate>> and
+  <<avro-mask>>.
 
 // Reused-in: modules/proc-writing-a-named-service.adoc (developer guide) shares the
 // services YAML example through _snippets/snip-services-yaml.adoc.

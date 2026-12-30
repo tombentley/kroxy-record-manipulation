@@ -75,7 +75,6 @@ filterDefinitions:
                           config: {}
                         - plugin: AvroMask         # 3. masks[0] can never match anything in this schema
                           config:
-                            service: registry
                             masks:
                               - path: $.card.pan          # <-- no such field in schemas/payment.avsc (it is 'number')
                                 with: "0000000000000000"

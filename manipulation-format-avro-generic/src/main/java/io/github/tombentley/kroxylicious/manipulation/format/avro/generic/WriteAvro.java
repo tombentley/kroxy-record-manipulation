@@ -20,8 +20,6 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
@@ -29,7 +27,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitial
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -215,7 +212,7 @@ public final class WriteAvro implements PayloadTransformService<WriteAvro.Config
                 // transits reference-identical and a retained original (if any) re-emits verbatim
                 return Result.value(member);
             }
-            PayloadCodec<Object> shell = shellFor(framing, member.schemaId(), schema);
+            PayloadCodec<Object> shell = CarriedAvro.shellFor(framing, member.schemaId(), schema, encoding);
             // the identity triple rides verbatim — id, raw type and entry are never retargeted by this step;
             // the retained original is dropped: it may be in the configured encoding's sibling encoding
             Object carriedTree = Objects.requireNonNull(member.tree(),
@@ -223,53 +220,6 @@ public final class WriteAvro implements PayloadTransformService<WriteAvro.Config
             Payload payload = Payload.Tree.of(shell, carriedTree, null,
                     member.schemaId(), member.rawSchemaType(), entry);
             return Result.value(payload);
-        }
-
-        private PayloadCodec<Object> shellFor(@Nullable io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing,
-                                              @Nullable SchemaId schemaId, Schema schema) {
-            boolean json = "json".equals(encoding);
-            if (framing == null) {
-                // unframed member — the bare codec needs no registry id
-                return json ? new AvroJsonCodec(schema) : new AvroGenericCodec(schema);
-            }
-            long registryId = schemaIdOf(schemaId);
-            String family = framing.family();
-            String header = framing.header();
-            if ("confluent".equals(family)) {
-                if (header != null) {
-                    throw new PermanentTransformException(
-                            "framing descriptor 'confluent' carries a header '" + bounded(header)
-                                    + "'; an in-band family never names one — the member is not producible by a "
-                                    + "built-in reader");
-                }
-                return json ? new ConfluentAvroJsonCodec(registryId, schema) : new ConfluentAvroGenericCodec(registryId, schema);
-            }
-            if ("header".equals(family)) {
-                if (header == null) {
-                    throw new PermanentTransformException(
-                            "framing descriptor 'header' carries no header — this writer supports the "
-                                    + "header framing and the confluent magic-byte framing only");
-                }
-                return json
-                        ? new HeaderAvroJsonCodec(registryId, schema, header, framing.idBytes())
-                        : new HeaderAvroGenericCodec(registryId, schema, header, framing.idBytes());
-            }
-            throw new PermanentTransformException(
-                    "no writer shell for raw schema type 'AVRO' under framing family '" + bounded(family)
-                            + "'; this writer supports the header framing and the confluent magic-byte framing only");
-        }
-
-        private static long schemaIdOf(@Nullable SchemaId schemaId) {
-            if (schemaId instanceof ContentId contentId) {
-                return contentId.value();
-            }
-            if (schemaId instanceof GlobalId32 globalId) {
-                return globalId.value();
-            }
-            String simple = schemaId == null ? "null" : schemaId.getClass().getSimpleName();
-            throw new PermanentTransformException(
-                    "the member carries a non-registry schema identity (" + simple
-                            + "); a framed member's shell tags registry content ids");
         }
 
         private static String bounded(String token) {

@@ -94,7 +94,6 @@ filterDefinitions:
                           config: {}
                         - plugin: AvroMask         # 3. redact on the way out, never before
                           config:
-                            service: registry
                             masks:
                               - path: $.card.number
                                 with: "0000000000000000"

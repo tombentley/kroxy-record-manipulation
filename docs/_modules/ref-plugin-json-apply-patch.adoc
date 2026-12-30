@@ -42,5 +42,9 @@ default mapper — see the rails above.
   fails under the configured error policy. Note that removing a member that does not
   exist is a no-op, and RFC 6902 `replace` is strict: the target member must exist.
 * A payload that is not JSON fails the step with a message beginning `payload is not JSON`.
+* An edit on a member produced by a resolving head (`SchemaResolution` → `ReadJson`) is
+  re-tagged with the member's own framing shell: the member goes back out framed, with the
+  schema id and the identity triple verbatim. An edit on an unframed member writes bare JSON.
+  A member whose carried raw type is not JSON fails permanently naming the raw type.
 * A net-zero patch (e.g. replacing a value with itself) changes nothing and preserves
   the no-re-encode fast path.

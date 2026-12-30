@@ -183,8 +183,9 @@ Only `order-valid`, `order-two-phones` and the tombstone arrive. The rest died a
 ### Part 5 — the schemaful variant: JSON Schema in a registry
 
 `proxy-config.framed.yaml` is the same two rules on Confluent-framed JSON, composed the way the proxy
-composes them: `SchemaValidation` enforces the registered JSON schema first; `JsonDomainValidate`
-(with `service: registry` — the framed-mode discriminator) checks the rules on what conforms. The schema
+composes them: `SchemaValidation` enforces the registered JSON schema first; `JsonDomainValidate` checks the
+rules on what conforms (the member case — a resolved tree vs unframed bytes — selects the read path; there is
+no mode key). The schema
 (`schemas/order.schema.json`) deliberately says only what the domain rules cannot: `orderId` required,
 `amount` required and non-negative, `phones` an array of strings, no unknown properties — postcode format
 and phone multiplicity are absent from it on purpose.

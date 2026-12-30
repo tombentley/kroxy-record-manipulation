@@ -70,7 +70,6 @@ filterDefinitions:
                           config: {}
                         - plugin: AvroMask         # 3. dies at startup — the base64 never decodes
                           config:
-                            service: registry
                             masks:
                               - path: $.card.number
                                 withBase64: "not!base64"

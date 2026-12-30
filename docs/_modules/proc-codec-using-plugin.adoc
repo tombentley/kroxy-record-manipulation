@@ -63,10 +63,18 @@ public PayloadTransform configure(Config config, PayloadInitializationContext co
 * `context.write(codec, tree)` returns a payload that carries the tree; it encodes
   nothing. Encoding happens at most once, the first time `bytes()` is called on the
   payload — typically when the record is finally written out.
+* `context.write` mints a payload **without** the member's schema identity — the
+  triple does not ride the new payload. A step that edits a member carrying identity
+  must carry it across itself: build the output `Payload.Tree.of(shell, tree, null,
+  member.schemaId(), member.rawSchemaType(), member.resolvedSchema())` with a shell
+  matching the member's framing (the built-ins do — `WriteAvro`, `WriteJson`,
+  `JsonApplyPatch`, `JsonRemoveProperties`, `AvroMask`, `Reframe`). Re-tag with the
+  member's own framing shell so tag reuse keeps working; an identity-losing edit
+  breaks the boundary's framing and fails every later step that requires it.
 * Return the argument payload, reference-identical, when you changed nothing. Identity
   is the "no change" signal that preserves the fast path for untouched members.
-* A tree passed to `context.write` is owned by the returned payload from that call on;
-  do not mutate it afterwards.
+* A tree passed to `context.write` (or to `Payload.Tree.of`) is owned by the returned
+  payload from that call on; do not mutate it afterwards.
 . Register the plugin exactly as for a byte-oriented plugin, and reference it only as
   the `via:` of an `ApplyTo` step.
 

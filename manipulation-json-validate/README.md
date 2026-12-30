@@ -8,12 +8,12 @@ JSON record members in flight, as a payload-scope step.
 **JsonDomainValidate** — a payload-scope plugin, nested in an `ApplyTo` step targeting `recordKey` and/or
 `recordValue`. For each member it evaluates one or more *validation entries* — `{path, code?, minMatches,
 maxMatches?, checks: [{kind, check, message}]}` — over the positions the entry's path selects, and fails the
-member (permanently) if any sub-check does not hold. Two parse modes, discriminated by the presence of
-`service` and by nothing else: with `service` the member is a resolved JSON member — a `SchemaResolution` (+ `ReadJson`) step ahead of
-this one stripped the framing and tagged the payload (the tree is the carried one — no re-parse); without
-`service` the member is unframed strict JSON. A member that was not resolved fails permanently with a message
-naming the missing step. It never edits a member — on success the member is returned reference-identical; on
-failure the member never forwards.
+member (permanently) if any sub-check does not hold. The member case decides how it is read — never the
+configuration: a resolved member (`Payload.Tree` carrying the identity a `SchemaResolution` + `ReadJson` head
+attached) is checked through `Payload#tree()` — no re-parse, no registry call; an unframed member
+(`Payload.Bytes`) is parsed here once with the strict codec; anything else (`SchemaTagged`, a non-JSON tree, a
+zero-byte member) fails permanently naming the case. It never edits a member — on success the member is
+returned reference-identical; on failure the member never forwards.
 
 ## Public API
 
@@ -48,30 +48,31 @@ to the tree.
 | Expression engine abuse (ReDoS, runaway evaluation) | RE2-backed regex in `matches`; no recursion; comprehensions bounded by the real collection sizes; 1024 walk depth; 4 KiB source cap per sub-check |
 | Payload content leaks into logs/`recordErrors`/exception messages | Static messages only — the sub-check's configured `message`, verbatim; code + bounded (256, escaped) RFC 6901 locator; no payload bytes in any message class this plugin emits |
 | Hostile configuration (pathological paths, huge entry lists) | Selector grammar is Tier-0 and compiled at startup (fail-fast); a compile-time warning past ~100 entries; no cap — config budget is the Proxy User's |
-| Framed member whose schema is broken or whose id is unknown | Unknown id / uncompilable schema → permanent (poison-cached at the registry client); registry 5xx → temporary; nothing is re-fetched per record beyond the shared cache |
+| Member whose schema is broken or whose id is unknown | Fails at the resolving step (poison-cached at the registry client); this step never talks to the registry — the carried entry rides the payload |
 | Out-of-range numerics (`BigIntegerNode` beyond int64/uint64) | Lossless-or-fails: a position beyond the model is a permanent conversion failure naming the locator and node class, never the value |
 | Registry outage blocks records on the assembly thread | Never happens: fetch and compilation run on the client's executor; the calling thread never blocks; per-id coalescing and bounded caches |
 | Deep scan (`$..postcode`) cost on large trees | O(nodes) per entry — the Proxy User's CPU, bounded by the tree ceiling; documented, accepted |
 | `this` document conversion forces O(tree) work per member | Documented: in untyped mode the whole converted document backs the `this` binding (converted once per member, lazily, on the first position actually checked); zero-match members pay nothing |
 | Uncovered/unreachable checks under a pinning schema slip through silently | **Best-effort warning, never an error** (the JSON ruling — no exhaustiveness in JSON): when a framed schema pins a selected position to a CEL-mappable type set, the artifact logs a warning naming the entry; `minMatches: 1` remains the only hard presence guard |
 
-**Not a boundary:** the framed mode's registry is consulted for schema resolution only — a Proxy User who wants
+**Not a boundary:** the carried entry is authoritative — a Proxy User who wants
 schema conformance enforced must run `SchemaValidation` ahead of this step (this plugin never re-checks
-conformance).
+conformance). The carried entry is used only for a best-effort pinned-type warning.
 **Not a boundary:** JSON has no schema position typing — `kind:` is a runtime node-class filter (fail-open), and
 JSON has no artifact-build exhaustiveness, by design (see Architecture and decisions).
 
 ## Architecture and decisions
 
 - **`manipulation-json-path` (the walk) → `manipulation-validation-check` (the engine) ← this plugin.** The
-  plugin owns configuration binding (`service`-discriminated framed/unframed modes), the `JsonNode` →
+  plugin owns configuration binding, the `JsonNode` →
   `CheckValue` conversion matrix (Decision 4 of the JSON plan), the untyped `CompiledValidation` compilation at
-  plugin-init time, multiplicity accounting, problem assembly and the framed-mode plumbing. It never
+  plugin-init time, multiplicity accounting, problem assembly and the resolved-member plumbing. It never
   re-implements the path grammar or the engine.
-- **Two parse modes, one discriminator: `service`.** Presence declares the framed mode — and nothing else. In
-  the framed mode the member must arrive resolved (the tree is tag-reused from the read step — zero parses in this
-  step); absent `service`, the member is unframed strict JSON (framed bytes fail as malformed JSON, fail closed).
-  A member that was not resolved fails permanently naming the missing step. There is no half-framed ambiguity.
+- **The member case decides how it is read — never the configuration.** A resolved member (a `Tree` carrying
+  the identity a resolving head attached) is checked through `Payload#tree()` — zero parses in this step; an
+  unframed member (`Payload.Bytes`) is unframed strict JSON (a framed member is a `Tree` after `ReadJson`, so
+  framing bytes never reach it); a `SchemaTagged` member — the read step is missing — fails permanently naming
+  `ReadJson`. There is no configuration key that selects a mode.
 - **Untyped compilation at plugin-init, deliberately.** JSON has no schema position types, so checks compile
   once at configuration time against a `dyn` environment (`value: dyn`, `this: dyn`). There is no artifact-build
   exhaustiveness and no zero-candidate poisoning — `minMatches` is the presence guard. Everything the checker
@@ -86,10 +87,10 @@ JSON has no artifact-build exhaustiveness, by design (see Architecture and decis
 - **Cross-field invariants over `this` need explicit conversion in the untyped environment.** `this` is `dyn`;
   a bare `dyn >= dyn` has no CEL overload. Write `int(this['end']) >= int(this['start'])`, or equality
   predicates (`this['a'] == this['b']` — equality is defined on all dynamic types).
-- **The framed mode consults the registry for resolution, and the schema only for a best-effort warning.** The
-  schema (via `schemaForIdAsync`, fetch-coalesced, poison-cached per (id, flavor)) is used solely to log a
-  warning naming the entry when a position it pins is covered by no sub-check (or a sub-check is admitted by no
-  pinned position). The analysis is deliberately lossy-when-uncertain: `additionalProperties`,
+- **The carried entry feeds only a best-effort warning.** When the member carries an entry (the built-in
+  resolvers attach one), it is used solely to log a warning naming the entry when a position it pins is covered
+  by no sub-check (or a sub-check is admitted by no pinned position); a member carrying no entry yields no
+  warning. The analysis is deliberately lossy-when-uncertain: `additionalProperties`,
   `patternProperties`, open objects, remote `$ref`s and unknown keywords yield no claims at all — the warning
   is never an error and never poisons an artifact. `minMatches: 1` is the only hard presence guard.
 - **Conversion matrix is exact (lossless-or-fails).** `DecimalNode` is kept exactly (`BigDecimal` model — a
@@ -114,9 +115,9 @@ JSON has no artifact-build exhaustiveness, by design (see Architecture and decis
 ## Using it
 
 Configure the plugin nested in an `ApplyTo` targeting the member — see the class Javadoc for the exact YAML
-(`validations`, `service`, `treeType`, the codec overrides). Javadoc is the contract; this README is the map.
-Behaviour of the two modes, the presence semantics, and the `minMatches`/`maxMatches` multiplicity idioms are
-documented where the entries are configured.
+(`validations`, the codec overrides). Javadoc is the contract; this README is the map.
+How the member case selects the read path, the presence semantics, and the `minMatches`/`maxMatches`
+multiplicity idioms are documented where the entries are configured.
 
 ## See also
 

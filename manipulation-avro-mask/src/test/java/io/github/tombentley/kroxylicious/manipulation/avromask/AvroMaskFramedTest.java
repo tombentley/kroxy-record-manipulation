@@ -36,7 +36,6 @@ import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompile
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
@@ -133,10 +132,14 @@ class AvroMaskFramedTest {
     }
 
     private PayloadTransform masked(AvroMask.Mask... entries) {
-        return masked(null, entries);
+        return masked(null, null, entries);
     }
 
     private PayloadTransform masked(String treeType, AvroMask.Mask... entries) {
+        return masked(treeType, null, entries);
+    }
+
+    private PayloadTransform masked(String treeType, String encoding, AvroMask.Mask... entries) {
         PayloadInitializationContext context = new PayloadInitializationContext() {
             @Override
             public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
@@ -145,14 +148,11 @@ class AvroMaskFramedTest {
 
             @Override
             public <S> S serviceClient(Class<S> serviceClass, String instanceName) {
-                if (!"registry".equals(instanceName)) {
-                    throw new PluginConfigurationException("no service named '" + instanceName + "' in this test");
-                }
-                return serviceClass.cast(client);
+                throw new PluginConfigurationException("no service is named in this suite anymore");
             }
         };
         return new AvroMask().configure(
-                new AvroMask.Config("registry", treeType, null, List.of(entries)), context);
+                new AvroMask.Config(treeType, encoding, List.of(entries)), context);
     }
 
     private static Schema parse(String schema) {
@@ -174,14 +174,49 @@ class AvroMaskFramedTest {
         }
     }
 
+    /** The entry the resolving step would have fetched and compiled, fetched from the in-process registry. */
+    private io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry carriedEntry(int schemaId) {
+        try {
+            return client.schemaForIdAsync(schemaId).toCompletableFuture().join();
+        }
+        catch (java.util.concurrent.CompletionException e) {
+            throw new IllegalStateException("the fixture registry could not serve schema id " + schemaId, e);
+        }
+    }
+
+    /** A file-configured (unframed) AVRO entry, compiled at startup by the resolving step's shape. */
+    private static io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry fileEntry(String schema) {
+        io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId id = new io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId("AVRO",
+                "ab".repeat(32));
+        Object artifact = new AvroSchemaCompiler().compile(id, schema);
+        return io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry.of(
+                id, "AVRO", Map.of(io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType.AvroGeneric.INSTANCE, artifact),
+                Map.of());
+    }
+
+    /** A registry-referenced (unframed) AVRO entry, as a configured {@code schema: {service, contentId}} would ride. */
+    private io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry registryRefEntry(int schemaId) {
+        return carriedEntry(schemaId);
+    }
+
     /** Builds a payload in the shape the resolving head and the read step produce: tree-backed, tagged (ShellCodec, id), carrying the identity triple. */
-    private static Payload resolvedRecord(int schemaId, String schema, GenericRecord record) {
+    private Payload resolvedRecord(int schemaId, String schema, GenericRecord record) {
         Schema parsed = parse(schema);
         return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
                         schemaId, parsed),
                 record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO",
+                carriedEntry(schemaId));
+    }
+
+    /** An unframed member built the shape a configured-schema pipeline produces: bare codec, file-mode entry. */
+    private static Payload unframedRecord(String schema, GenericRecord record) {
+        Schema parsed = parse(schema);
+        io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry entry = fileEntry(schema);
+        return Payload.Tree.of(
+                new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroGenericCodec(parsed),
+                record, ByteBuffer.wrap(encode(schema, record)), entry.schemaId(), "AVRO", entry);
     }
 
     private static byte[] frame(int schemaId, byte[] payload) {
@@ -255,10 +290,14 @@ class AvroMaskFramedTest {
     }
 
     @Test
-    void unsupportedTreeTypePinFailsConfiguration() {
-        Assertions.assertThatThrownBy(() -> masked("avro-weird", mask("$.s", "\"x\"")))
-                .isInstanceOf(PluginConfigurationException.class)
-                .hasMessageContaining("avro-weird");
+    void unsupportedTreeTypePinFailsTheFirstMemberNamingThePin() {
+        registry.register(1, PRIM_SCHEMA, "AVRO");
+        PayloadTransform transform = masked("avro-weird", mask("$.s", "\"x\""));
+
+        Throwable t = failure(transform, resolvedRecord(1, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("avro-weird");
     }
 
     // ──────────────────────────────────────────────────────────────
@@ -299,45 +338,111 @@ class AvroMaskFramedTest {
     }
 
     @Test
-    void memberWithNonRegistrySchemaIdentityFailsClosed() {
-        registry.register(1, PRIM_SCHEMA, "AVRO");
+    void anUnframedFileConfiguredMemberMatchingAMaskIsMaskedWithTheDeclaredEncoding() throws Exception {
+        PayloadTransform transform = masked(null, "binary", mask("$.s", "\"masked\""));
+        GenericRecord record = prim(1, "original", new byte[]{ 1 }, true);
+
+        Result<Payload> result = outcome(transform, unframedRecord(PRIM_SCHEMA, record));
+
+        Payload out = ((Result.Value<Payload>) result).root();
+        GenericRecord readBack = new org.apache.avro.generic.GenericDatumReader<GenericRecord>(parse(PRIM_SCHEMA))
+                .read(null, org.apache.avro.io.DecoderFactory.get()
+                        .binaryDecoder(toByteArray(out.bytes()), null));
+        Assertions.assertThat(readBack.get("s")).hasToString("masked");
+        Assertions.assertThat(out.schemaId()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId.class);
+    }
+
+    @Test
+    void anUnframedFileConfiguredMemberMatchingAMaskWithoutEncodingFailsNamingTheKey() {
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-        // a tree-backed payload whose carried identity is a file-mode id — not a registry content id
-        Payload member = Payload.Tree.of(new ForeignKeyedCodec(), new Object(),
-                ByteBuffer.wrap(new byte[]{ 0x00 }),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId("AVRO", "0".repeat(64)),
-                "AVRO", null);
+        GenericRecord record = prim(1, "original", new byte[]{ 1 }, true);
+
+        Throwable t = failure(transform, unframedRecord(PRIM_SCHEMA, record));
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("encoding");
+    }
+
+    @Test
+    void anUnframedAvroJsonMemberIsMaskedWithEncodingJsonDeclared() throws Exception {
+        // ReadAvro encoding: json on an unframed member — the mask must re-encode with the same encoding
+        PayloadTransform transform = masked(null, "json", mask("$.s", "\"masked\""));
+        Schema parsed = parse(PRIM_SCHEMA);
+        GenericRecord record = prim(1, "original", new byte[]{ 1 }, true);
+        io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry entry = fileEntry(PRIM_SCHEMA);
+        // materialise the Avro-JSON document by encoding the fixture through the JSON encoder
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        org.apache.avro.io.Encoder encoder = org.apache.avro.io.EncoderFactory.get().jsonEncoder(parsed, buffer);
+        new GenericDatumWriter<GenericRecord>(parsed).write(record, encoder);
+        encoder.flush();
+        Payload member = Payload.Tree.of(
+                new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroJsonCodec(parsed),
+                record, ByteBuffer.wrap(buffer.toByteArray()),
+                entry.schemaId(), "AVRO", entry);
+
+        Result<Payload> result = outcome(transform, member);
+
+        Payload rewritten = ((Result.Value<Payload>) result).root();
+        GenericRecord readBack = new org.apache.avro.generic.GenericDatumReader<GenericRecord>(parsed)
+                .read(null, org.apache.avro.io.DecoderFactory.get().jsonDecoder(parsed,
+                        new String(toByteArray(rewritten.bytes()), java.nio.charset.StandardCharsets.UTF_8)));
+        Assertions.assertThat(readBack.get("s")).hasToString("masked");
+    }
+
+    @Test
+    void aHeaderFramedMemberIsMaskedWithTheFramingDescriptorPreserved() throws Exception {
+        registry.register(3, PRIM_SCHEMA, "AVRO");
+        PayloadTransform transform = masked(mask("$.s", "\"masked\""));
+        Schema parsed = parse(PRIM_SCHEMA);
+        GenericRecord record = prim(3, "original", new byte[]{ 1 }, true);
+        Payload member = Payload.Tree.of(
+                new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.HeaderAvroGenericCodec(
+                        3, parsed, "__value_schema_id", 4),
+                record, ByteBuffer.wrap(encode(PRIM_SCHEMA, record)),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(3), "AVRO", carriedEntry(3));
+
+        Result<Payload> result = outcome(transform, member);
+
+        Payload out = ((Result.Value<Payload>) result).root();
+        Assertions.assertThat(out.framing()).isNotNull();
+        Assertions.assertThat(out.framing().family()).isEqualTo("header");
+        Assertions.assertThat(out.framing().header()).isEqualTo("__value_schema_id");
+        Assertions.assertThat(out.schemaId()).isEqualTo(member.schemaId());
+        GenericRecord readBack = new org.apache.avro.generic.GenericDatumReader<GenericRecord>(parsed)
+                .read(null, org.apache.avro.io.DecoderFactory.get()
+                        .binaryDecoder(toByteArray(out.bytes()), null));
+        Assertions.assertThat(readBack.get("s")).hasToString("masked");
+    }
+
+    @Test
+    void aSchemaTaggedMemberFailsNamingTheReadStep() {
+        // the resolving step ran but nothing read the member — a pipeline wiring mistake; fail loudly
+        registry.register(1, PRIM_SCHEMA, "AVRO");
+        Payload member = Payload.SchemaTagged.of(
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", carriedEntry(1),
+                ByteBuffer.wrap(encode(PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true))).asReadOnlyBuffer(),
+                ByteBuffer.wrap(frame(1, encode(PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)))), null);
+        PayloadTransform transform = masked(mask("$.s", "\"masked\""));
 
         Throwable t = failure(transform, member);
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
-        Assertions.assertThat(t.getMessage()).contains("non-registry");
+        Assertions.assertThat(t.getMessage()).contains("ReadAvro");
     }
 
-    /** A tree-backed codec whose tag carries a foreign schema key. */
-    private static final class ForeignKeyedCodec implements io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<Object> {
-        private final io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag = new io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag(
-                ForeignKeyedCodec.class, "not-a-registry-id");
+    @Test
+    void anUnframedFileConfiguredMemberMatchingNoPositionsTransitsReferenceIdentical() throws Exception {
+        // a map key position that may exist in some datum — no poison; this datum lacks it
+        PayloadTransform transform = masked(mask("$.attrs.needed", "\"x\""));
+        Schema schema = parse(COLL_SCHEMA);
+        GenericRecord record = new GenericData.Record(schema);
+        record.put("items", new GenericData.Array<>(0, schema.getField("items").schema()));
+        record.put("attrs", Map.of());
+        Payload member = unframedRecord(COLL_SCHEMA, record);
 
-        @Override
-        public io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag() {
-            return tag;
-        }
+        Result<Payload> result = outcome(transform, member);
 
-        @Override
-        public Object read(ByteBuffer bytes) {
-            throw new IllegalStateException("never read");
-        }
-
-        @Override
-        public ByteBuffer write(Object tree) {
-            return ByteBuffer.wrap(new byte[]{ 0x02, 0x00 });
-        }
-
-        @Override
-        public Class<Object> treeType() {
-            return Object.class;
-        }
+        Assertions.assertThat(((Result.Value<Payload>) result).root()).isSameAs(member);
     }
 
     /** A tree-backed codec tagged with a Long registry key whose bytes the strict artifact rejects. */
@@ -366,51 +471,16 @@ class AvroMaskFramedTest {
         }
     }
 
-    private static Payload treeBackedWithId(io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId id) {
-        GenericRecord record = prim(1, "s", new byte[]{ 1 }, true);
-        return Payload.Tree.of(
-                new KeyedCodec(id), record, ByteBuffer.wrap(encode(PRIM_SCHEMA, record)), id, "AVRO", null);
-    }
-
-    /** A tree-backed codec tagged with a typed schema id and no framing descriptor (not one of ours). */
-    private static final class KeyedCodec implements io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<Object> {
-        private final io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag;
-
-        private KeyedCodec(io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId key) {
-            this.tag = new io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag(KeyedCodec.class, key);
-        }
-
-        @Override
-        public io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag() {
-            return tag;
-        }
-
-        @Override
-        public Object read(ByteBuffer bytes) {
-            throw new IllegalStateException("never read");
-        }
-
-        @Override
-        public ByteBuffer write(Object tree) {
-            return ByteBuffer.wrap(encode(PRIM_SCHEMA, (GenericRecord) tree));
-        }
-
-        @Override
-        public Class<Object> treeType() {
-            return Object.class;
-        }
-    }
-
     @Test
-    void unknownSchemaIdFailsPermanentlyAndRegistry5xxFailsTemporarily() {
-        registry.register(1, PRIM_SCHEMA, "AVRO");
+    void anEntryWhoseAvroFlavorIsPoisonedAtFetchTimeFailsPermanently() {
+        // the registry serves the id, the document parses as JSON, but the AVRO flavor cannot compile —
+        // the failure rides the entry's flavor and the first member surfaces it, fail closed
+        registry.register(6, "{\"type\":\"bogus\"}", "AVRO");
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-        Throwable notFound = failure(transform, resolvedRecord(404, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
-        Assertions.assertThat(notFound).isInstanceOf(PermanentTransformException.class);
 
-        registry.registerRaw(5, 500, "{}");
-        Throwable unavailable = failure(transform, resolvedRecord(5, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
-        Assertions.assertThat(unavailable).isInstanceOf(TemporaryTransformException.class);
+        Throwable t = failure(transform, resolvedRecord(6, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
     }
 
     @Test
@@ -422,16 +492,6 @@ class AvroMaskFramedTest {
 
         Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
         Assertions.assertThat(t.getMessage()).contains("AVRO");
-    }
-
-    @Test
-    void uncompilableRegistrySchemaFailsPermanently() {
-        registry.registerRaw(6, 200, "this is not json{{{");
-        PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-
-        Throwable t = failure(transform, resolvedRecord(6, PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)));
-
-        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
     }
 
     // ──────────────────────────────────────────────────────────────
@@ -767,26 +827,27 @@ class AvroMaskFramedTest {
     }
 
     @Test
-    void aMaskOnAForeignTreeBackedPayloadThatMatchesFailsClosed() {
+    void aForeignTreeFailsClosedAsNonConformance() {
         registry.register(1, PRIM_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-        // a tree-backed payload tagged with our registry id but with a foreign codec: the fallback parse
-        // succeeds on the carried bytes, the mask matches, and there is no framing to write back with
-        Payload member = treeBackedWithId(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1));
+        // a tree-backed payload carrying a foreign tree — the admissibility gate rejects it before any walk
+        Payload member = Payload.Tree.of(new GarbageBytesCodec(), new Object(), ByteBuffer.wrap(new byte[]{ 0x7F }),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", carriedEntry(1));
 
         Throwable t = failure(transform, member);
 
-        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
-        Assertions.assertThat(t.getMessage()).contains("framing");
+        Assertions.assertThat(t).isInstanceOf(SchemaConformanceException.class);
     }
 
     @Test
-    void aForeignPayloadThatDoesNotParseFailsAsNonConformance() {
+    void aForeignTreeThatIsNotAvroIsRejectedBeforeAnyMatch() {
         registry.register(1, PRIM_SCHEMA, "AVRO");
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
-        // a tree-backed foreign codec carrying a registry id whose bytes the strict artifact rejects
-        Payload member = Payload.Tree.of(new GarbageBytesCodec(), new Object(), ByteBuffer.wrap(new byte[]{ 0x7F }),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", null);
+        // a Jackson tree riding under a foreign codec tag — admissibility fails, and no position is walked
+        Payload member = Payload.Tree.of(new GarbageBytesCodec(),
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode(),
+                ByteBuffer.wrap(new byte[]{ 0x7F }),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", carriedEntry(1));
 
         Throwable t = failure(transform, member);
 

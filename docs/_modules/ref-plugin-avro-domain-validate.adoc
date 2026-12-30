@@ -45,9 +45,7 @@ manipulations:
                     config: {}
                   - plugin: AvroDomainValidate
                     config:
-                      service: registry              # required; name of the named service above
-                      avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
-                      treeType: avro-generic         # optional; pin the flavor (see below)
+                      treeType: avro-generic         # optional; pin the flavor the member's entry carries (see below)
                       validations:
                         - path: $.card.number
                           code: card-number-format   # optional; machine token for logs/recordErrors (default domain-validation)
@@ -61,6 +59,14 @@ manipulations:
                               check: "true"
                               message: card number may be absent on the wire
 ----
+
+== The scalar keys
+
+* `treeType` — optional; pin the AVRO flavor to check against, matched case-insensitively against
+  the flavors the member's entry carries (e.g. `avro-generic`). Absent: the member's entry must
+  carry exactly one flavor; more than one fails the member permanently naming the candidates. An
+  unknown token fails the first member, at record time, naming the token and the flavors the entry
+  carries.
 
 == The `validations` entries
 
@@ -123,13 +129,13 @@ with it.
 
 * The member arrives resolved and read — it carries its schema identity (`Payload#schemaId()`), so a
   `SchemaResolution` step (or an equivalent) ran ahead of this one; a member that was not resolved fails
-  permanently naming the missing step. The schema id is registered; the datum is the tree the read step
-  decoded, reached through the member's own codec tag where the member's framing descriptor allows it
-  (an out-of-band, header-carried identity); otherwise — an in-band confluent member, or an unframed
-  one — the member's unframed bytes are re-decoded once through the bounded artifact here.
-  Non-conformance fails as a
+  permanently naming the missing step. The datum is the tree the read step decoded, reached through
+  `Payload#tree()` — no re-parse, no registry call. The carried entry is authoritative: the artifact the
+  resolving step compiled rides the member and supplies the per-position typing, the poison checks and an
+  admissibility gate (the same tree-typed check `SchemaValidation` runs — a foreign or mis-shaped tree
+  fails with a `SchemaConformanceException` naming the locator). Non-conformance itself is a
   permanent `SchemaConformanceException`, exactly as at `SchemaResolution`/`SchemaValidation` — those
-  steps exist to enforce this; this plugin's domain checks run after them.
+  steps exist to enforce it; this plugin's domain checks run after them.
 * Each configured entry: walk (the entry's path) → convert → evaluate. All entries run
   (collect-all, not fail-fast), in configured order; problems are capped at 10.
 * On success the member is returned *reference-identical*; any failure throws
@@ -153,7 +159,9 @@ branch.
 * **absent** (tombstone, keyless record): passes through reference-identical, without
   inspection. To fail them, prepend a `FailOnNull` gate in a `Chain`.
 * **zero-byte**: not Avro — fails permanently with a `SchemaConformanceException`.
-* **present**: checked as above.
+* **unresolved** (`Bytes` — no resolving step; `SchemaTagged` — the read step is missing):
+  fails permanently naming the missing step.
+* **present** (a `Tree`): checked as above.
 
 Record fields are positions even when the datum carries a reader default (the reader
 materialises every declared field) — an "absent" record field matches nothing only when the
@@ -173,13 +181,14 @@ first (configuration order), then check failures in encounter order.
 | Cause | Category
 
 | Member not resolved (no `SchemaResolution` step ahead) | Permanent
-| Schema id not registered (HTTP 404) | Permanent
-| The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
+| Member arrives unread (`SchemaTagged` — no read step ahead) | Permanent, naming `ReadAvro`
+| Schema id not registered (HTTP 404) — fails at the resolving step, before this one | Permanent
+| The registry serving something unusable — fails at the resolving step | Permanent
 | Registry-*content* compile failure for the configured entries (uncovered candidate, unreachable sub-check, zero candidates) | Permanent — the artifact is poisoned; every record under it fails identically
-| Non-conformance to the registered schema | Permanent (`SchemaConformanceException`)
+| Non-conformance to the registered schema (as gated by the carried entry) | Permanent (`SchemaConformanceException`)
 | A configured business rule is violated | Permanent (`ValidationException`)
 | An empty (zero-byte) member | Permanent (`SchemaConformanceException`)
-| The registry being unreachable, a timeout, or a 5xx | Temporary
+| The registry being unreachable, a timeout, or a 5xx — at the resolving step | Temporary
 |===
 
 Permanent failures surface as `INVALID_RECORD` under produce `respond`; temporary failures
@@ -213,9 +222,9 @@ order:
           - plugin: SchemaValidation        # 3. the payload conforms to its schema
             config: {}
           - plugin: AvroDomainValidate            # 4. the values satisfy the business rules
-            config: { service: registry, validations: [ … ] }
+            config: { validations: [ … ] }
           - plugin: AvroMask                     # 5. then the values may be destroyed only after the checks ran
-            config: { service: registry, masks: [ … ] }
+            config: { masks: [ … ] }
 ----
 
 == Limitations and notes

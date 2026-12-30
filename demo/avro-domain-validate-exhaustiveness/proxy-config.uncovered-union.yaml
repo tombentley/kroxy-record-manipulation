@@ -60,7 +60,6 @@ filterDefinitions:
                           config: {}
                         - plugin: AvroDomainValidate       # 4. the values satisfy the business rules
                           config:
-                            service: registry
                             validations:
                               - path: $.cardNumber
                                 code: card-number-format

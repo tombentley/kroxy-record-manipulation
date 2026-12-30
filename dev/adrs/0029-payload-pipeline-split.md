@@ -194,3 +194,15 @@ zero-marshalling) were the goals; the fused head could not deliver them without 
   demo splits AVRO and JSON across two topics (one pipeline names one read step); `missing-deframe.yaml`
   renamed `missing-schema-resolution.yaml`; all framed demos re-walked in the rig.
 - Failure messages carry code + locator only; the `recordErrors` and log rules are unchanged.
+- 2026-12-30 (owner-approved follow-up): the byte-path fallback in the fetch-path plugins is gone.
+  `AvroMask`, `AvroDomainValidate` and `JsonDomainValidate` consume the carried tree (admissibility-gated via
+  the entry's artifact); a byte-carrying non-tree member fails permanently naming the missing step; `service:`
+  is dropped from all three — completing this ADR's "one fetch per member at the head, zero downstream"
+  consequence, and superseding the "Domain validators keep their own `service:`" consequence above (the
+  fetch-path plugins now hold no registry handle at record time, exactly as `SchemaValidation` does).
+  `avroMaxDecodedItems:` moved wholesale onto `ReadAvro` (already its home); `JsonDomainValidate`'s `treeType:`
+  is gone with it (the pin warning derives from the entry). The JSON edit plugins (`JsonApplyPatch`,
+  `JsonRemoveProperties`) re-tag edited members with the member's own framing shell — framing and identity ride
+  an edit verbatim; they previously dropped both at the boundary. Unframed-member support (`SchemaResolution`
+  configured-schema mode) works end to end in all three plugins for the first time; `AvroMask` gained
+  `encoding: binary|json` for the unobservable unframed encoding.

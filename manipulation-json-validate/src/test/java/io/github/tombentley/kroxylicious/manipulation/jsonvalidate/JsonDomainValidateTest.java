@@ -79,7 +79,7 @@ class JsonDomainValidateTest {
 
     private static PayloadTransform unframed(JsonDomainValidate.Validation... entries) {
         return new JsonDomainValidate().configure(
-                new JsonDomainValidate.Config(null, null, null, null, List.of(entries)), bareContext());
+                new JsonDomainValidate.Config(null, null, List.of(entries)), bareContext());
     }
 
     private static PayloadInitializationContext bareContext() {
@@ -456,7 +456,7 @@ class JsonDomainValidateTest {
         var validation = new JsonDomainValidate.Validation("$.x", null, 0L, null,
                 List.of(new JsonDomainValidate.SubCheck(null, "true", "m")));
         Assertions.assertThatThrownBy(() -> new JsonDomainValidate().configure(
-                new JsonDomainValidate.Config(null, null, null, null, List.of(validation)),
+                new JsonDomainValidate.Config(null, null, List.of(validation)),
                 bareContext()))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("kind");
@@ -466,7 +466,7 @@ class JsonDomainValidateTest {
     void emptyChecksListIsRejectedAtStartup() {
         var validation = new JsonDomainValidate.Validation("$.x", null, 0L, null, List.of());
         Assertions.assertThatThrownBy(() -> new JsonDomainValidate().configure(
-                new JsonDomainValidate.Config(null, null, null, null, List.of(validation)),
+                new JsonDomainValidate.Config(null, null, List.of(validation)),
                 bareContext()))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("checks");
@@ -475,7 +475,7 @@ class JsonDomainValidateTest {
     @Test
     void missingValidationsIsRejectedAtStartup() {
         Assertions.assertThatThrownBy(() -> new JsonDomainValidate().configure(
-                new JsonDomainValidate.Config(null, null, null, null, null),
+                new JsonDomainValidate.Config(null, null, null),
                 bareContext()))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("validations");
@@ -484,20 +484,10 @@ class JsonDomainValidateTest {
     @Test
     void emptyValidationsListIsRejectedAtStartup() {
         Assertions.assertThatThrownBy(() -> new JsonDomainValidate().configure(
-                new JsonDomainValidate.Config(null, null, null, null, List.of()),
+                new JsonDomainValidate.Config(null, null, List.of()),
                 bareContext()))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("validations");
-    }
-
-    @Test
-    void treeTypeWithoutServiceIsRejectedAtStartup() {
-        Assertions.assertThatThrownBy(() -> new JsonDomainValidate().configure(
-                new JsonDomainValidate.Config(null, "jackson2", null, null,
-                        List.of(entry("$.x", 0L, check("string", "true", "m")))),
-                bareContext()))
-                .isInstanceOf(PluginConfigurationException.class)
-                .hasMessageContaining("treeType");
     }
 
     @Test

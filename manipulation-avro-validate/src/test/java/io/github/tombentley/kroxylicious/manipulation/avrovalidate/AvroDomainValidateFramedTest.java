@@ -34,7 +34,6 @@ import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
@@ -192,7 +191,7 @@ class AvroDomainValidateFramedTest {
             }
         };
         return new AvroDomainValidate().configure(
-                new AvroDomainValidate.Config("registry", treeType, null, List.of(entries)), context);
+                new AvroDomainValidate.Config(treeType, List.of(entries)), context);
     }
 
     private static Schema parse(String schema) {
@@ -223,8 +222,18 @@ class AvroDomainValidateFramedTest {
         }
     }
 
+    /** The entry the resolving step would have fetched and compiled, fetched from the in-process registry. */
+    private io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry carriedEntry(int schemaId) {
+        try {
+            return client.schemaForIdAsync(schemaId).toCompletableFuture().join();
+        }
+        catch (java.util.concurrent.CompletionException e) {
+            throw new IllegalStateException("the fixture registry could not serve schema id " + schemaId, e);
+        }
+    }
+
     /** Builds a payload in the shape the read step produces, decoding the fixture bytes with the schema. */
-    private static Payload resolvedBytes(int schemaId, String schema, byte[] payload) {
+    private Payload resolvedBytes(int schemaId, String schema, byte[] payload) {
         Schema parsed = new Schema.Parser().parse(schema);
         try {
             Object datum = new org.apache.avro.generic.GenericDatumReader<>(parsed)
@@ -233,7 +242,8 @@ class AvroDomainValidateFramedTest {
                     new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
                             schemaId, parsed),
                     datum, ByteBuffer.wrap(frame(schemaId, payload)),
-                    new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
+                    new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO",
+                    carriedEntry(schemaId));
         }
         catch (java.io.IOException | RuntimeException e) {
             throw new IllegalStateException("the fixture bytes do not decode for the schema", e);
@@ -249,13 +259,14 @@ class AvroDomainValidateFramedTest {
     }
 
     /** Builds a payload in the shape the resolving head and the read step produce: tree-backed, tagged (ShellCodec, id), carrying the identity triple. */
-    private static Payload resolvedRecord(int schemaId, String schema, GenericRecord record) {
+    private Payload resolvedRecord(int schemaId, String schema, GenericRecord record) {
         Schema parsed = new Schema.Parser().parse(schema);
         return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ConfluentAvroGenericCodec(
                         schemaId, parsed),
                 record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO",
+                carriedEntry(schemaId));
     }
 
     private static Result<Payload> outcome(PayloadTransform transform, Payload member) throws Exception {
@@ -661,7 +672,7 @@ class AvroDomainValidateFramedTest {
 
         Payload member = Payload.Tree.of(new GarbageAvroCodec(), new Object(),
                 ByteBuffer.wrap(new byte[]{ 0x06, 0x7F }),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", null);
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", carriedEntry(1));
 
         Throwable t = failure(transform, member);
 
@@ -697,23 +708,10 @@ class AvroDomainValidateFramedTest {
     }
 
     @Test
-    void unknownSchemaIdFailsPermanentlyAndRegistry5xxFailsTemporarily() {
-        // nothing registered — the registry 404s every id
-        PayloadTransform transform = framed(
-                entry("$.a", 1L, check("int", "true", "m")));
-        Throwable notFound = failure(transform, resolvedRecord(404, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
-        Assertions.assertThat(notFound).isInstanceOf(PermanentTransformException.class);
-
-        PayloadTransform temporary = framed(
-                entry("$.a", 1L, check("int", "true", "m")));
-        registry.registerRaw(5, 500, "{}");
-        Throwable unavailable = failure(temporary, resolvedRecord(5, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
-        Assertions.assertThat(unavailable).isInstanceOf(TemporaryTransformException.class);
-    }
-
-    @Test
-    void uncompilableRegistrySchemaFailsPermanently() {
-        registry.registerRaw(6, 200, "this is not json{{{");
+    void anEntryWhoseAvroFlavorIsPoisonedAtFetchTimeFailsPermanently() {
+        // the registry serves the id, the document parses as JSON, but the AVRO flavor cannot compile —
+        // the failure is recorded on the entry's flavor and rides the payload; the first member surfaces it
+        registry.register(6, "{\"type\":\"bogus\"}", "AVRO");
         PayloadTransform transform = framed(
                 entry("$.a", 1L, check("int", "true", "m")));
 
@@ -775,11 +773,15 @@ class AvroDomainValidateFramedTest {
     }
 
     @Test
-    void unsupportedTreeTypePinFailsConfiguration() {
-        Assertions.assertThatThrownBy(() -> framed("avro-weird",
-                entry("$.a", 1L, check("int", "true", "m"))))
-                .isInstanceOf(PluginConfigurationException.class)
-                .hasMessageContaining("avro-weird");
+    void unsupportedTreeTypePinFailsTheFirstMemberNamingThePin() {
+        registry.register(1, INTS_SCHEMA, "AVRO");
+        PayloadTransform transform = framed("avro-weird",
+                entry("$.a", 1L, check("int", "true", "m")));
+
+        Throwable t = failure(transform, resolvedRecord(1, INTS_SCHEMA, fullIntsRecord(1, 2, 3)));
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("avro-weird");
     }
 
     // -----------------------------------------------------------------------------

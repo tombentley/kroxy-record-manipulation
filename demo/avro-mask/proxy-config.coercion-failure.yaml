@@ -73,7 +73,6 @@ filterDefinitions:
                           config: {}
                         - plugin: AvroMask         # 3. masks[3] can never coerce to the long position
                           config:
-                            service: registry
                             masks:
                               - path: $.card.number
                                 with: "0000000000000000"

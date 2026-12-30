@@ -29,6 +29,7 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
@@ -286,7 +287,11 @@ public final class JsonRemoveProperties implements PayloadTransformService<JsonR
             }
             final JsonNode tree;
             try {
-                tree = context.read(member, codec);
+                // the tree the read step produced, reached through Payload#tree() — no re-parse when the
+                // member is a JSON tree; anything else transcodes through the codec as before
+                tree = member instanceof Payload.Tree carried && carried.tree() instanceof JsonNode jsonTree
+                        ? jsonTree
+                        : context.read(member, codec);
             }
             catch (RuntimeException e) {
                 return CompletableFuture.failedFuture(e);
@@ -323,7 +328,17 @@ public final class JsonRemoveProperties implements PayloadTransformService<JsonR
                 // the payload is byte-for-byte identical, so carry it reference-identical
                 return CompletableFuture.completedFuture(Result.value(member));
             }
-            return CompletableFuture.completedFuture(Result.value(context.write(codec, swept)));
+            // re-tag with the member's own framing shell (tag-equal) so the boundary re-frames, identity verbatim
+            final Payload out;
+            try {
+                out = Payload.Tree.of(io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonFramedShells
+                        .retagShell(member, codec), swept, null,
+                        member.schemaId(), member.rawSchemaType(), member.resolvedSchema());
+            }
+            catch (PermanentTransformException e) {
+                return CompletableFuture.failedFuture(e);
+            }
+            return CompletableFuture.completedFuture(Result.value(out));
         }
 
         private static JsonNode sweep(JsonNode node, String marker, AtomicInteger removed) {

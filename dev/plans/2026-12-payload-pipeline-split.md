@@ -358,6 +358,19 @@ depend on all three. Core depends on nothing in-repo.
     caveat is worded to match the code of the fetch-path plugins (`AvroMask`, `AvroDomainValidate`,
     `JsonDomainValidate` — they reuse the carried tree only when a framing descriptor rides the payload, i.e.
     header framing; otherwise they re-decode the unframed bytes once through the bounded artifact).)*
+
+**Amended 2026-12-30 (owner-approved follow-up):** the byte-path fallback is gone everywhere. `AvroMask`,
+`AvroDomainValidate` and `JsonDomainValidate` take the datum from `Payload#tree()` (admissibility-gated via the
+carried entry's artifact — the same tree-typed check `SchemaValidation` runs); a byte-carrying non-tree member
+fails permanently naming the missing step; `service:` is dropped from all three (the carried entry is
+authoritative, completing D2's "zero downstream registry I/O"), `avroMaxDecodedItems:` from the two Avro
+plugins, and `treeType:` from `JsonDomainValidate` (the pin warning derives from the entry's single JSON flavor,
+skipped when ambiguous). `AvroMask` gained `encoding: binary|json` — required in effect for an unframed matched
+member, whose carried encoding is unobservable. The JSON edit plugins (`JsonApplyPatch`, `JsonRemoveProperties`)
+now re-tag edited members with the member's own framing shell (`JsonFramedShells#retagShell`); edits previously
+dropped the framing and the identity at the boundary. D16's "domain validators keep their own `service:`"
+consequence is superseded — see ADR 0029's Notes (as built).
+
 11. **PR 7b — Module READMEs + demo READMEs + root README table** per AGENTS.md skeleton (frame module gone;
     core/registry-confluent rows; threat tables: resolution's configure-time compile of trusted local files;
     `ReadJson` override maps as trusted config; unframed passthrough). ~1k lines.

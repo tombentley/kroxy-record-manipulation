@@ -74,7 +74,7 @@ class AvroDomainValidateTest {
                                                                                      List<AvroDomainValidate.Validation> validations) {
         return Assertions.catchThrowableOfType(PluginConfigurationException.class,
                 () -> new AvroDomainValidate().configure(
-                        new AvroDomainValidate.Config("registry", null, null, validations), bareContext()));
+                        new AvroDomainValidate.Config(null, validations), bareContext()));
     }
 
     private static io.kroxylicious.proxy.plugin.PluginConfigurationException failure(AvroDomainValidate.Config config) {
@@ -96,10 +96,9 @@ class AvroDomainValidateTest {
         };
     }
 
-    /** Configuration binding succeeded — failure came later, at the service lookup (expected to throw). */
-    private static Throwable bindsFine(AvroDomainValidate.Config config) {
-        return org.assertj.core.api.Assertions.catchThrowable(
-                () -> new AvroDomainValidate().configure(config, bareContext()));
+    /** Configuration binding succeeded — no service lookup, no registry: the transform is built with no I/O. */
+    private static io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform configured(AvroDomainValidate.Config config) {
+        return new AvroDomainValidate().configure(config, bareContext());
     }
 
     @Test
@@ -129,25 +128,11 @@ class AvroDomainValidateTest {
     }
 
     @Test
-    void serviceIsRequired() {
-        Assertions.assertThat(failure(new AvroDomainValidate.Config(null, null, null,
-                List.of(entry("$.x", 1L, check("string", "true", "m"))))))
-                .hasMessageContaining("service must be configured");
-        Assertions.assertThat(failure(new AvroDomainValidate.Config("  ", null, null,
-                List.of(entry("$.x", 1L, check("string", "true", "m"))))))
-                .hasMessageContaining("service must be configured");
-    }
-
-    @Test
-    void treeTypeAndAvroMaxDecodedItemsAreCheckedAtBinding() {
-        Assertions.assertThatThrownBy(() -> new AvroDomainValidate.Config("registry", "  ", null,
+    void treeTypeIsCheckedAtBinding() {
+        Assertions.assertThatThrownBy(() -> new AvroDomainValidate.Config("  ",
                 List.of(entry("$.x", 1L, check("string", "true", "m")))))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("treeType must not be blank");
-        Assertions.assertThatThrownBy(() -> new AvroDomainValidate.Config("registry", null, -1,
-                List.of(entry("$.x", 1L, check("string", "true", "m")))))
-                .isInstanceOf(PluginConfigurationException.class)
-                .hasMessageContaining("avroMaxDecodedItems must be at least 0");
     }
 
     @Test
@@ -211,10 +196,9 @@ class AvroDomainValidateTest {
 
     @Test
     void kindTokensAreCaseInsensitiveAndDeduplicate() {
-        // "STRING" and "sTRING" both parse; duplicates collapse — binding reaches the service lookup
-        Throwable error = bindsFine(new AvroDomainValidate.Config("registry", null, null,
-                List.of(entry("$.x", 1L, check(List.of("STRING", "string"), "true", "m")))));
-        Assertions.assertThat(error).hasMessageContaining("no service named 'registry'");
+        // "STRING" and "sTRING" both parse; duplicates collapse
+        Assertions.assertThat(configured(new AvroDomainValidate.Config(null,
+                List.of(entry("$.x", 1L, check(List.of("STRING", "string"), "true", "m")))))).isNotNull();
     }
 
     @Test
@@ -233,12 +217,12 @@ class AvroDomainValidateTest {
 
     @Test
     void subChecksWithDisjointKindsBindFine() {
-        Throwable error = bindsFine(new AvroDomainValidate.Config("registry", null, null,
+        Assertions.assertThat(configured(new AvroDomainValidate.Config(null,
                 List.of(entry("$.x", 1L,
                         check("string", "true", "m1"),
                         check("int", "true", "m2"),
-                        check("null", "true", "m3")))));
-        Assertions.assertThat(error).hasMessageContaining("no service named 'registry'");
+                        check("null", "true", "m3"))))))
+                .isNotNull();
     }
 
     @Test
@@ -265,8 +249,7 @@ class AvroDomainValidateTest {
         for (int i = 0; i < 101; i++) {
             many.add(entry("$.x" + i, 0L, check("string", "true", "m")));
         }
-        // 100+ entries warn, they do not fail — binding reaches the service lookup
-        Throwable error = bindsFine(new AvroDomainValidate.Config("registry", null, null, many));
-        Assertions.assertThat(error).hasMessageContaining("no service named 'registry'");
+        // 100+ entries warn, they do not fail
+        Assertions.assertThat(configured(new AvroDomainValidate.Config(null, many))).isNotNull();
     }
 }

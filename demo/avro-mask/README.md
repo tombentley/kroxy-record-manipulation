@@ -83,8 +83,9 @@ pristine `:9092` access; this pins `kroxylicious-runtime` **0.25.1** to the proj
   The bytes/fixed-backed logical types (`decimal`, `withBase64`, `fixed`) are out — the unit tests exercise them.
 - **`record consume` decodes for real** — frame stripped, schema fetched by id, ISO dates and Base64 bytes;
   undecodable members print a labelled hex/ASCII fallback; a partition-level fetch error (KIP-467) prints a
-  `FAILED` line naming the offset. Fetch-path cost, noted honestly: each poll re-decodes every member per
-  consumer — the price of redaction-on-read; the proxy boundary is the enforcement point.
+  `FAILED` line naming the offset. Fetch-path cost, noted honestly: each poll decodes every member exactly
+  once per consumer (at `ReadAvro`); the redaction step itself never re-decodes — the price of
+  redaction-on-read; the proxy boundary is the enforcement point.
 
 ## Using it — the walkthrough
 

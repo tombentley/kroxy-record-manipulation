@@ -374,9 +374,10 @@ class ChainTest {
 
         Payload out = payloadOf(chain.apply(payload("{\"card\":{\"cvv\":\"123\",\"pan\":\"4111\"}}"), context));
 
-        // link 1 read once and wrote once (tree-carried); link 2 read once; nobody re-encoded
+        // the input is Bytes: link 1 parses once, re-tags directly (no context.write); link 2 tag-reuses it.
+        // A Tree input (the pipeline's real shape) makes link 1 zero-read — see JsonRemovePropertiesTest.
         assertThat(context.reads.get()).isEqualTo(2);
-        assertThat(context.writes.get()).isEqualTo(1);
+        assertThat(context.writes.get()).isZero();
         // link 2 observed the carried tree object itself, not a re-parse
         Payload finalPayload = out;
         assertThat(TreeProbe.capturedTree.get()).isNotNull();

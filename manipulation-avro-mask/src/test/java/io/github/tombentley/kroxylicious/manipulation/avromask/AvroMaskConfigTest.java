@@ -74,7 +74,7 @@ class AvroMaskConfigTest {
     }
 
     private static AvroMask.Config config(List<AvroMask.Mask> masks) {
-        return new AvroMask.Config("registry", null, null, masks);
+        return new AvroMask.Config(null, null, masks);
     }
 
     private static void assertConfigFailure(AvroMask.Config config, String... expectedFragments) {
@@ -88,29 +88,15 @@ class AvroMaskConfigTest {
     }
 
     @Test
-    void missingServiceIsAStartupFailure() {
-        AvroMask.Config config = new AvroMask.Config(null, null, null, List.of(mask("$.s", "\"x\"")));
-
-        assertConfigFailure(config, "service");
-    }
-
-    @Test
-    void blankServiceIsAStartupFailure() {
-        AvroMask.Config config = new AvroMask.Config("   ", null, null, List.of(mask("$.s", "\"x\"")));
-
-        assertConfigFailure(config, "service");
-    }
-
-    @Test
     void missingMasksIsAStartupFailure() {
-        AvroMask.Config config = new AvroMask.Config("registry", null, null, null);
+        AvroMask.Config config = new AvroMask.Config(null, null, null);
 
         assertConfigFailure(config, "masks");
     }
 
     @Test
     void emptyMasksIsAStartupFailure() {
-        AvroMask.Config config = new AvroMask.Config("registry", null, null, List.of());
+        AvroMask.Config config = new AvroMask.Config(null, null, List.of());
 
         assertConfigFailure(config, "masks", "empty");
     }
@@ -173,12 +159,12 @@ class AvroMaskConfigTest {
 
     @Test
     void withBase64AloneIsAcceptedAtBindingTime() {
-        // gets past the masks binding and fails on service resolution, proving the entry was accepted
+        // the mask entry binds without complaint — configuration is a pure binding exercise, the registry
+        // is never consulted
         AvroMask.Config config = config(List.of(new AvroMask.Mask("$.s", null, "AAECAw==")));
 
-        Assertions.assertThatThrownBy(() -> new AvroMask().configure(config, nullServiceContext()))
-                .isInstanceOf(PluginConfigurationException.class)
-                .hasMessageContaining("resolved to null");
+        Assertions.assertThatCode(() -> new AvroMask().configure(config, nullServiceContext()))
+                .doesNotThrowAnyException();
     }
 
     @Test
@@ -186,24 +172,23 @@ class AvroMaskConfigTest {
         // YAML `with: null` binds as NullNode — a present replacement (into nullable positions), not an absent key
         AvroMask.Config config = config(List.of(new AvroMask.Mask("$.s", MAPPER.nullNode(), null)));
 
-        Assertions.assertThatThrownBy(() -> new AvroMask().configure(config, nullServiceContext()))
-                .isInstanceOf(PluginConfigurationException.class)
-                .hasMessageContaining("resolved to null");
+        Assertions.assertThatCode(() -> new AvroMask().configure(config, nullServiceContext()))
+                .doesNotThrowAnyException();
     }
 
     @Test
     void blankTreeTypeIsAStartupFailure() {
-        Assertions.assertThatThrownBy(() -> new AvroMask.Config("registry", "   ", null,
+        Assertions.assertThatThrownBy(() -> new AvroMask.Config("   ", null,
                 List.of(mask("$.s", "\"x\""))))
                 .isInstanceOf(PluginConfigurationException.class)
                 .hasMessageContaining("treeType");
     }
 
     @Test
-    void negativeAvroMaxDecodedItemsIsAStartupFailure() {
-        Assertions.assertThatThrownBy(() -> new AvroMask.Config("registry", null, -1,
+    void anUnsupportedEncodingIsAStartupFailure() {
+        Assertions.assertThatThrownBy(() -> new AvroMask.Config(null, "yaml",
                 List.of(mask("$.s", "\"x\""))))
                 .isInstanceOf(PluginConfigurationException.class)
-                .hasMessageContaining("avroMaxDecodedItems");
+                .hasMessageContaining("encoding");
     }
 }

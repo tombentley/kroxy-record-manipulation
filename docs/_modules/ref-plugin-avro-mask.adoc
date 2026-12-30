@@ -48,9 +48,7 @@ manipulations:
                     config: {}
                   - plugin: AvroMask
                     config:
-                      service: registry              # required; name of the named service above
-                      avroMaxDecodedItems: 1000000   # optional; bound on array/map elements an AVRO payload may declare (default 1000000; 0 disables)
-                      treeType: avro-generic         # optional; pin the flavor (see below)
+                      treeType: avro-generic         # optional; pin the flavor the member's entry carries (see below)
                       masks:
                         - path: $.card.number        # Tier-0 selector: $, .name, ['name'], [n], *, ..name, ..*
                           with: "0000-0000-0000-0000"   # the YAML literal, coerced to the position's schema
@@ -61,6 +59,20 @@ manipulations:
                         - path: $.meta
                           with: { owner: "***" }        # a whole subtree, recursively coerced
 ----
+
+== The scalar keys
+
+* `treeType` — optional; pin the AVRO flavor to walk against, matched case-insensitively against
+  the flavors the member's entry carries (e.g. `avro-generic`). Absent: the member's entry must
+  carry exactly one flavor; more than one fails the member permanently naming the candidates. An
+  unknown token fails the first member, at record time, naming the token and the flavors the entry
+  carries.
+* `encoding` — optional; the wire encoding of an *unframed* member this step re-encodes:
+  `binary` or `json`. Only consulted when the member carries no framing descriptor — a framed
+  member's encoding is observed from the framing. In effect required for an unframed member whose
+  positions match: an unframed member's carried encoding is not observable through the payload
+  contract, and guessing would corrupt the re-encoded bytes — without `encoding` the masking fails
+  permanently naming the key. Framed members never look at it.
 
 == The `masks` entries
 
@@ -110,10 +122,17 @@ permanently.
 
 The member arrives resolved and read — it carries its schema identity (`Payload#schemaId()`), so a
 `SchemaResolution` step (or an equivalent) ran ahead of this one; a member that was not resolved fails
-permanently naming the missing step. The datum is the tree the read step decoded, reached through the
-member's own codec tag where the member's framing descriptor allows it (an out-of-band, header-carried
-identity); otherwise — an in-band confluent member, or an unframed one — the member's unframed bytes are
-re-decoded once through the bounded artifact here. The registry is consulted for schema *resolution* only.
+permanently naming the missing step. The datum is the tree the read step decoded, reached through
+`Payload#tree()` — no re-parse, no registry call. The carried entry is authoritative: the artifact the
+resolving step compiled rides the member and supplies the schema, an admissibility gate (the same
+tree-typed check `SchemaValidation` runs — a foreign or mis-shaped tree fails with a
+`SchemaConformanceException` naming the locator) and the poison checks. The registry is consulted at the
+resolving step only.
+
+An *unframed* member (a configured `schema:` on `SchemaResolution`, no framing on the wire) is masked the
+same way; because the member's carried encoding is not observable through the payload contract, an unframed
+member whose positions match re-encodes with the `encoding` configured here — `binary` or `json`. Without
+`encoding` that case fails permanently naming the key, never a silent re-encode in the wrong encoding.
 
 * Each configured entry: walk (the entry's path) → coerce → splice in place. Masks apply in
   configured order; overlapping selections are last-write-wins.
@@ -121,9 +140,9 @@ re-decoded once through the bounded artifact here. The registry is consulted for
   tree; a match on `$` substitutes the whole datum (re-encoded from the replacement).
 * *No match anywhere ⇒ the member is returned reference-identical* — zero encode cost, and
   any byte-splicing the enclosing framework performs for untouched members is preserved.
-* A member with at least one matched position is re-encoded with the same schema id it arrived
-  with — the framing id is unchanged — and handed back to the enclosing `ApplyTo` via the
-  carried shell codec, which re-frames at the boundary. `AvroMask` never parses, produces or
+* A member with at least one matched position is handed back to the enclosing `ApplyTo` re-tagged
+  with a shell equivalent to the carried one (same family, same schema id, same encoding), which
+  re-frames at the boundary with the framing id unchanged. `AvroMask` never parses, produces or
   re-applies framing itself.
 * A member that fails coercion is never forwarded, and never forwarded half-masked: the failure
   aborts the member.
@@ -139,18 +158,23 @@ artifact is unaffected). Record-level absence of an optional position — a map 
 carries, an out-of-bounds index — is normal and passes. The poison verdict is cached per
 `(schemaId, flavor)`, bounded (256 pairs).
 
-The record path performs no validation of the tree beyond the head's conformance pass; a payload
-that is not ours (no tag match — an unframed payload with a foreign tag, or an unsupported
-framing) falls back to the strict artifact's parse, exactly like the validation steps. Such a
-member that *does* match a mask cannot be written back — the failure is permanent and names the
-situation, never a silently corrupted frame. If nothing matched, it passes reference-identical.
+The record path performs no validation of the tree beyond the head's conformance pass and the
+carried entry's admissibility gate; there is no byte-path fallback — this step never re-decodes
+the member. A member that is not a resolved AVRO tree fails permanently naming the missing step
+or the case. There is nothing to re-encode with the member's bytes in this step: a member whose
+positions match is re-tagged with a shell equivalent to the carried one (same framing family,
+same schema id, same encoding) and the boundary re-frames; if nothing matched, the member passes
+reference-identical.
 
 == Presence of the member
 
 * **absent** (tombstone, keyless record): passes through reference-identical, without
   inspection. To fail them, prepend a `FailOnNull` gate in a `Chain`.
 * **zero-byte**: not Avro — fails permanently with a `SchemaConformanceException`.
-* **present**: masked as above.
+* **unresolved** (`Bytes` — no resolving step; `SchemaTagged` — the read step is missing):
+  fails permanently naming the missing step.
+* **present** (a `Tree`): masked as above. A tree whose datum is not admissible to its schema
+  fails with a `SchemaConformanceException` before any position is walked.
 
 == Failure output
 
@@ -164,14 +188,15 @@ replacement cannot be coerced to string`.
 | Cause | Category
 
 | Member not resolved (no `SchemaResolution` step ahead) | Permanent
-| Schema id not registered (HTTP 404) | Permanent
-| The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
+| Member arrives unread (`SchemaTagged` — no read step ahead) | Permanent, naming `ReadAvro`
+| Schema id not registered (HTTP 404) — fails at the resolving step, before this one | Permanent
+| The registry serving something unusable — fails at the resolving step | Permanent
 | A configured selector can never match anything in the schema (zero candidates) | Permanent — the artifact is poisoned; every record under it fails identically
-| Non-conformance to the registered schema | Permanent (`SchemaConformanceException`)
+| Non-conformance to the registered schema (as gated by the carried entry) | Permanent (`SchemaConformanceException`)
 | A replacement that cannot coerce to the position type | Permanent
 | An empty (zero-byte) member | Permanent (`SchemaConformanceException`)
-| A matched member that carries no re-appliable framing | Permanent
-| The registry being unreachable, a timeout, or a 5xx | Temporary
+| An unframed matched member without `encoding` configured | Permanent naming the `encoding` key
+| The registry being unreachable, a timeout, or a 5xx — at the resolving step | Temporary
 |===
 
 Permanent failures surface as `INVALID_RECORD` under produce `respond`; temporary failures
@@ -202,9 +227,9 @@ must run first. Example configuration showing the full order:
           - plugin: SchemaValidation        # 3. the payload conforms to its schema
             config: {}
           - plugin: AvroDomainValidate            # 4. the values satisfy the business rules
-            config: { service: registry, validations: [ … ] }
+            config: { validations: [ … ] }
           - plugin: AvroMask                      # 5. then destroy the values, never before
-            config: { service: registry, masks: [ … ] }
+            config: { masks: [ … ] }
 ----
 
 == Limitations and notes

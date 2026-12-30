@@ -10,8 +10,9 @@ members in flight, as a payload-scope step.
 tree with each configured mask — `{path, with | withBase64}` — splices a replacement coerced to the
 position's schema into every selected position, and re-encodes the member with the same schema id it
 arrived with. A member whose paths select nothing is returned reference-identical; framing itself is
-never touched here (the resolving head strips it, the carried shell codec re-applies it at the
-`ApplyTo` boundary).
+never touched here (the resolving head strips it, and a shell equivalent to the carried one re-applies it at the
+`ApplyTo` boundary — tag-equal, so downstream reuse keeps working). The datum is the tree the read step decoded,
+reached through `Payload#tree()` — no re-parse, no registry call; the carried entry is authoritative.
 
 ## Public API
 
@@ -48,8 +49,8 @@ proportional to the tree.
 | Out-of-range / lossy numerics | Lossless-or-fails: integers are range-checked per target, floats refuse finite→non-finite narrowing, decimals are exact two's complement |
 | Deep scan (`$..cvv`) cost on large trees | O(nodes) per entry, bounded by the tree ceiling — the Proxy User's CPU; documented, accepted |
 | Partial masking on failure | A member whose masking threw is never forwarded; earlier splices in the same walk die with it — the record never reaches the cluster half-masked |
-| Registry outage blocks records on the assembly thread | Never: fetch and compilation run on the client's executor; the calling thread never blocks; poison verdicts cached (bounded, 256 pairs) |
-| Non-conformant payload | Conformance is the previous steps' job; the tag-reused datum is trusted; a payload that is not ours falls back to the strict artifact parse — and one that matches a mask there fails permanently (no honest framing to hand back) |
+| Registry outage blocks records on the assembly thread | Never: this step performs no registry I/O — the carried entry rides the payload; the resolving step's fetch is the only contact, on the client's executor; poison verdicts cached (bounded, 256 pairs) |
+| Non-conformant payload | Conformance is the previous steps' job; the datum is re-checked at the admissibility gate (the same tree-typed check `SchemaValidation` runs) — a foreign or mis-shaped tree fails with `SchemaConformanceException` before any position is walked |
 
 **Not a boundary:** the registry is consulted for schema *resolution* only — a Proxy User who wants schema
 conformance enforced must run `SchemaValidation` ahead of this step (this plugin never re-checks conformance).
@@ -68,17 +69,19 @@ conformance enforced must run `SchemaValidation` ahead of this step (this plugin
 - **No match ⇒ reference-identical.** The member transits untouched — zero encode cost, byte-splice preserved.
   Matching slots are mutated in place on the owned tree; untouched siblings are never copied; masks apply in
   configured order and overlapping selections are last-write-wins. Unless nothing matched, the member is
-  written back with `context.write(carriedCodec, tree)` — the carried shell codec (same family, same schema
-  id) re-frames on the `ApplyTo` boundary.
+  re-tagged with a shell equivalent to the carried one (same family, same schema id, same encoding — rebuilt so
+  downstream tag reuse keeps working), and the boundary re-frames through it. `AvroMask` never parses.
 - **Zero-candidate selectors poison the artifact** at the same boundary where the registry artifact is compiled
   (per `(schemaId, flavor)`): every configured entry is enumerated with
   `AvroSchemaEnumeration#hasCandidates`; a zero answer can never match any record under that schema, so it fails
   the artifact permanently. Record-level absence of an optional position is not poison. Poison verdicts are
   cached with the artifact (bounded, 256 pairs).
-- **The fallback path fails closed.** A member that is not one of the shell codecs (no framing descriptor, an
-  unsupported framing) falls back to the strict artifact's parse; such a member that *matches* a mask cannot be
-  written back — the failure is permanent and names the situation. If nothing matched, the member passes
-  reference-identical, exactly as it arrived.
+- **There is no byte-path fallback — ever.** A member that is not a resolved AVRO tree fails permanently
+  naming the missing step (`Bytes` — no resolving step; `SchemaTagged` — no read step) or the case (a tree
+  whose datum is not admissible to its schema fails with a `SchemaConformanceException`). An unframed member
+  whose positions match needs its wire encoding declared with `encoding: binary|json` — an unframed member's
+  carried encoding is not observable, and an unframed matched member without `encoding` fails permanently
+  naming the key.
 - **Ordering is the Proxy User's to compose:** conformance → domain validation → masking/encryption. This
   plugin cannot enforce it — the developer guide and the proxy-user-reference state it.
 - **No SPI change** — new internal module; nothing in `manipulation-core` moved.
@@ -86,7 +89,7 @@ conformance enforced must run `SchemaValidation` ahead of this step (this plugin
 ## Using it
 
 Configure the plugin nested in an `ApplyTo` targeting the member — see the class Javadoc for the exact YAML
-(`service`, `treeType`, `avroMaxDecodedItems`, the `masks` entries) and the coercion rules. Javadoc is the
+(`treeType`, `encoding`, the `masks` entries) and the coercion rules. Javadoc is the
 contract; this README is the map. A mask whose replacement cannot coerce to the position's type fails the
 member permanently naming path + locator + expected type.
 
@@ -94,9 +97,9 @@ member permanently naming path + locator + expected type.
 
 - `manipulation-avro-path` — the walk and the schema-enumeration mode the poison policy consumes
 - `manipulation-path-core` — the grammar and the locator
-- `manipulation-format-avro-generic` — the strict `AvroSchemaParser` artifact, the shells, the built-in `AVRO`
+- `manipulation-format-avro-generic` — the strict `AvroSchemaParser` artifact, the shells, `CarriedAvro`, the built-in `AVRO`
   compiler
-- `manipulation-registry-confluent`, `manipulation-core` — the Confluent framing and the registry client/cache
+- `manipulation-registry-confluent`, `manipulation-core` — the Confluent framing and the registry client/cache (used at the resolving step; this step never calls it)
 - `manipulation-avro-validate` — the sibling domain-validation plugin (same plumbing, validation semantics)
 - `manipulation-json-path` / `manipulation-json-validate` — the JSON side of the family
 - `docs/plugin-developer-guide.adoc` — masking as a pipeline citizen; `docs/_modules/con-errors-and-failure-semantics.adoc` — the failure model

@@ -9,6 +9,7 @@ package io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.remo
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 
@@ -29,6 +30,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class JsonRemovePropertiesTest {
@@ -215,8 +217,9 @@ class JsonRemovePropertiesTest {
         Payload result = payloadOf(configure("$.absent").apply(member, tracking));
 
         assertThat(result).isSameAs(member);
-        assertThat(tracking.reused).isEqualTo(1);
-        assertThat(tracking.parsed).isEqualTo(0);
+        // the carried tree is reached through Payload#tree() — the tracking context is never consulted
+        assertThat(tracking.reused).isZero();
+        assertThat(tracking.parsed).isZero();
     }
 
     @Test
@@ -229,8 +232,9 @@ class JsonRemovePropertiesTest {
         Payload result = payloadOf(configure("$.cvv").apply(member, tracking));
 
         assertThat(result).isNotSameAs(member);
-        assertThat(tracking.reused).isEqualTo(1);
-        assertThat(tracking.parsed).isEqualTo(0);
+        // the carried tree is reached through Payload#tree() — the tracking context is never consulted
+        assertThat(tracking.reused).isZero();
+        assertThat(tracking.parsed).isZero();
         JsonNode tree = readBack(result);
         assertThat(tree.has("cvv")).isFalse();
         assertThat(tree.get("keep").asText()).isEqualTo("me");
@@ -393,5 +397,98 @@ class JsonRemovePropertiesTest {
 
         JsonNode tree = readBack(result);
         assertThat(tree.get("a")).isEmpty();
+    }
+
+    // ── framed members: an edit must re-emit the framing with the carried identity ──
+
+    private static final io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId FILE_ID = new io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId(
+            "JSON", "ab".repeat(32));
+
+    private static io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry jsonEntry(
+                                                                                                     io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId id) {
+        Object artifact = new io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaCompiler()
+                .compile(id, "{\"type\":\"object\"}");
+        return io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry.of(
+                id, "JSON",
+                Map.of(io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType.Jackson2.INSTANCE, artifact),
+                Map.of());
+    }
+
+    /** Builds a framed member by reading it the way the pipeline does: the identity rides the tree. */
+    private static Payload readFramed(long id, String document) {
+        io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId schemaId = new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId((int) id);
+        io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry entry = jsonEntry(schemaId);
+        byte[] body = document.getBytes(StandardCharsets.UTF_8);
+        byte[] member = frame(id, body);
+        Payload.SchemaTagged tagged = Payload.SchemaTagged.of(entry.schemaId(), "JSON", entry,
+                ByteBuffer.wrap(body), ByteBuffer.wrap(member), null);
+        Result<Payload> result = new io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ReadJson()
+                .configure(new io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ReadJson.Config(null, null),
+                        initContext())
+                .apply(tagged, PayloadContext.simple()).toCompletableFuture().join();
+        return ((Result.Value<Payload>) result).root();
+    }
+
+    private static byte[] frame(long id, byte[] payload) {
+        ByteBuffer out = ByteBuffer.allocate(5 + payload.length);
+        out.put((byte) 0x00);
+        out.putInt((int) id);
+        out.put(payload);
+        return out.array();
+    }
+
+    private static byte[] copyOf(Payload payload) {
+        ByteBuffer dup = payload.bytes().duplicate();
+        byte[] out = new byte[dup.remaining()];
+        dup.get(out);
+        return out;
+    }
+
+    @Test
+    void editingAFramedMemberReEmitsTheFramingWithTheCarriedIdentity() {
+        Payload member = readFramed(42, "{\"cvv\":\"123\",\"keep\":\"me\"}");
+
+        Payload result = payloadOf(configure("$.cvv").apply(member, PayloadContext.simple()));
+
+        byte[] framed = copyOf(result);
+        assertThat(framed[0]).as("the confluent magic byte is back at the boundary").isEqualTo((byte) 0x00);
+        assertThat(ByteBuffer.wrap(framed).getInt(1)).isEqualTo(42);
+        byte[] body = java.util.Arrays.copyOfRange(framed, 5, framed.length);
+        assertThatCode(() -> MAPPER.readTree(body)).doesNotThrowAnyException();
+        // the identity triple rides the rewritten tree verbatim
+        assertThat(result.schemaId()).isEqualTo(member.schemaId());
+        assertThat(result.rawSchemaType()).isEqualTo("JSON");
+        assertThat(result.resolvedSchema()).isSameAs(member.resolvedSchema());
+        // the edited tree is reachable through the carried codec without a parse
+        JsonNode tree = PayloadContext.simple().read(result, codec);
+        assertThat(tree.has("cvv")).isFalse();
+        assertThat(tree.get("keep").asText()).isEqualTo("me");
+    }
+
+    @Test
+    void editingAnUnframedMemberKeepsItsFileModeIdentity() {
+        io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry entry = jsonEntry(FILE_ID);
+        ObjectNode carried = MAPPER.createObjectNode().put("cvv", "123").put("keep", "me");
+        Payload member = Payload.Tree.of(codec, carried, null, FILE_ID, "JSON", entry);
+
+        Payload result = payloadOf(configure("$.cvv").apply(member, PayloadContext.simple()));
+
+        assertThat(result.schemaId()).isEqualTo(FILE_ID);
+        assertThat(result.rawSchemaType()).isEqualTo("JSON");
+        assertThat(result.resolvedSchema()).isSameAs(entry);
+        // bytes are bare JSON — parseable with no framing anywhere
+        assertThatCode(() -> MAPPER.readTree(copyOf(result))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void editingANonJsonTreeFailsNamingTheRawType() {
+        ObjectNode carried = MAPPER.createObjectNode().put("cvv", "123");
+        Payload member = Payload.Tree.of(codec, carried, null,
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(7), "AVRO", null);
+
+        Throwable t = failureOf(configure("$.cvv").apply(member, PayloadContext.simple()));
+
+        assertThat(t).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
+        assertThat(t.getMessage()).contains("AVRO");
     }
 }
