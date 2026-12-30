@@ -13,13 +13,14 @@ import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
 
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The jar's service registration must list the compiler shipped here: a typo in the services file would
- * otherwise surface as a compiler that silently never resolves at the proxy. Other jars on the test classpath
- * may register their own compilers; the assertion is scoped to this module's packages.
+ * The jar's service registration must list the compiler and the reader shipped here: a typo in a services
+ * file would otherwise surface as a plugin that silently never resolves at the proxy. Other jars on the test
+ * classpath may register their own plugins; the assertions are scoped to this module's packages.
  */
 class ServiceRegistrationTest {
 
@@ -32,5 +33,16 @@ class ServiceRegistrationTest {
                 .filter(name -> name.startsWith("io.github.tombentley.kroxylicious.manipulation.format.avro.generic."))
                 .collect(Collectors.toSet()))
                 .containsExactlyInAnyOrder(AvroSchemaCompiler.class.getName());
+    }
+
+    @Test
+    void theServicesFileListsTheShippedPayloadTransformService() {
+        ServiceLoader<PayloadTransformService> loader = ServiceLoader.load(PayloadTransformService.class);
+
+        assertThat(StreamSupport.stream(loader.spliterator(), false)
+                .map(service -> service.getClass().getName())
+                .filter(name -> name.startsWith("io.github.tombentley.kroxylicious.manipulation.format.avro.generic."))
+                .collect(Collectors.toSet()))
+                .containsExactlyInAnyOrder(ReadAvro.class.getName());
     }
 }

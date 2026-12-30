@@ -6,7 +6,7 @@
 
 /**
  * The AVRO (generic datum tree) format module: the schema compiler the registry fetch path resolves for
- * {@code AVRO} documents.
+ * {@code AVRO} documents, and the Avro arm of the payload pipeline's read stage.
  *
  * <p>{@link io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaCompiler
  * AvroSchemaCompiler} is discovered by the proxy runtime as a {@code @Plugin} of the schema model's
@@ -15,16 +15,31 @@
  * the open extension point for the flavor, not a code path inside a client. Its artifact is
  * {@link io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaParser
  * AvroSchemaParser}: a {@code PayloadParser<Object>} owning the strict pre-flight walk (bounded item budget,
- * bounded nesting depth) and the materialising read — one object serving the pipeline's head step; for a caller
+ * bounded nesting depth) and the materialising read — one object serving the pipeline's read steps; for a caller
  * holding the materialised datum, {@code AvroSchemaParser#validate(Object, ParseOptions)} checks the tree
  * structurally (union resolution as the writer does it, record fields by position, enum symbols within the
  * schema's, fixed sizes exact) without re-decoding — one decode per member across the pipeline. The raw
  * type ({@code AVRO}) and the tree token ({@code avro-generic}) are stable; the artifact exposes the compiled
  * schema for the codec plan.</p>
  *
- * <p>What is deliberately not here: codecs (they belong to their own modules), framing (see
- * {@code manipulation-framing-confluent}), registry access (a fetch-time compiler, never a record-time
- * collaborator) and header-carried ids.</p>
+ * <p>{@link io.github.tombentley.kroxylicious.manipulation.format.avro.generic.ReadAvro ReadAvro} is the
+ * Avro arm of the read stage, discovered by the proxy runtime as a {@code @Plugin} of the SPI's
+ * {@code PayloadTransformService} plugin type (listed in
+ * {@code META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService};
+ * the plugin type name is {@code ReadAvro}). It requires a member a resolving step has already attached an
+ * identity to ({@code Payload.SchemaTagged} of raw type AVRO, with the compiled entry riding it), decodes the
+ * member exactly once — binary through the bounded validating artifact read (the pre-flight walk always on),
+ * Avro JSON through Avro's own JSON decoder — and produces a {@code Payload.Tree} tagged with the shell for
+ * the member's framing, retaining the original member bytes verbatim. The wire encoding is a reader concern;
+ * it is configured here, never on the resolver.</p>
+ *
+ * <p>Also here: the codecs — {@code AvroGenericCodec} (Avro binary, framing-free) and {@code AvroJsonCodec}
+ * (Avro JSON) — and the framing shells, one final class per (framing × encoding): {@code
+ * ConfluentAvroGenericCodec}, {@code HeaderAvroGenericCodec}, {@code ConfluentAvroJsonCodec}, {@code
+ * HeaderAvroJsonCodec} — tagged {@code (ShellClass, id)}, schema-scoped, never shaded or relocated — plus
+ * {@code AvroFramedShells}, the family × encoding → shell selector. Framing primitives live in
+ * {@code manipulation-framing-confluent}. Registry access at record time is confined to the resolving head —
+ * this module never touches it.</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)

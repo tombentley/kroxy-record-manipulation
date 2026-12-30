@@ -20,8 +20,9 @@
     <artifactId>manipulation-format-avro-generic</artifactId>
 
     <name>Record Manipulation — Avro Generic Format</name>
-    <description>L2 AVRO (generic datum tree) schema compiler for the schema registry and its strict
-    PayloadParser artifact (pre-flight walk, materialising read). Not a codec and not part of the frozen SPI.</description>
+    <description>L2 AVRO (generic datum tree) schema compiler for the schema registry, its strict
+    PayloadParser artifact (pre-flight walk, materialising read), and ReadAvro — the Avro arm of the
+    payload pipeline's read stage (bounded binary decode, Avro JSON decode). Not part of the frozen SPI.</description>
 
     <dependencies>
         <!-- The schema model: SchemaCompiler, SchemaEntry, SchemaId, TreeType and the failure types -->
@@ -59,6 +60,12 @@
             <artifactId>spotbugs-annotations</artifactId>
         </dependency>
 
+        <!-- For the YAML binding tests (the same ConfigParser the deployed proxy uses) -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-runtime</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
