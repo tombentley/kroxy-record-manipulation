@@ -12,8 +12,8 @@ import io.kroxylicious.kafka.common.record.TimestampType;
 import io.kroxylicious.kafka.common.record.internal.CompressionType;
 import io.kroxylicious.kafka.common.record.internal.RecordBatch;
 
-import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
 
 /**
  * A {@link BatchView} backed by the upstream {@link RecordBatch}. Iterating {@link #records()} decodes (and, for

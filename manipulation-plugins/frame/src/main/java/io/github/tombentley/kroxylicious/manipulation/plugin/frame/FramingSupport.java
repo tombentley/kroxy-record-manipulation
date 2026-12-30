@@ -15,15 +15,15 @@ import org.apache.avro.Schema;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.framing.HeaderFraming;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ConfluentAvroGenericCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ConfluentAvroJsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.HeaderAvroGenericCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.HeaderAvroJsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.ConfluentJsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.HeaderJsonCodec;
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 
 /**
  * Shared machinery for the pipeline steps: framing token handling, the family → shell-class
@@ -129,7 +129,7 @@ final class FramingSupport {
      * Constructs the shell for the family, raw type, encoding and schema. The family tokens {@code confluent}
      * and {@code header} are the only ones produced by {@link #framingToken(String)}.
      * @return the shell (never null)
-     * @throws io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException for a raw type
+     * @throws io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException for a raw type
      *         or encoding with no shell — fail closed, naming it
      */
     static PayloadCodec<?> shell(String family, String rawType, String encoding, long schemaId,
@@ -156,7 +156,7 @@ final class FramingSupport {
                 }
                 return new ConfluentJsonCodec(schemaId);
             default:
-                throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
+                throw new io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException(
                         "no framing shell for raw schema type '" + rawType + "'");
         }
     }

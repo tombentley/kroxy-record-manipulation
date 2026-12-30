@@ -17,9 +17,9 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

@@ -20,25 +20,25 @@ import io.kroxylicious.identity.Subject;
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.FramedCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Framing;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig.Via;
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
-import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -65,7 +65,7 @@ class ApplyToFramingTest {
             if (schemaId < Integer.MIN_VALUE || schemaId > Integer.MAX_VALUE) {
                 throw new IllegalArgumentException("schemaId does not fit a signed 32-bit content id");
             }
-            this.tag = new CodecTag(EchoCodec.class, new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId((int) schemaId));
+            this.tag = new CodecTag(EchoCodec.class, new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId((int) schemaId));
         }
 
         @Override
@@ -123,10 +123,10 @@ class ApplyToFramingTest {
         @Override
         public byte[] encode(Object schemaId) {
             final int id;
-            if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+            if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId contentId) {
                 id = contentId.value();
             }
-            else if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+            else if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32 globalId) {
                 id = globalId.value();
             }
             else {
@@ -146,7 +146,7 @@ class ApplyToFramingTest {
 
         @Override
         public PayloadTransform configure(Config config,
-                                          io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                                          io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
             return (member, context1) -> {
                 if (member instanceof Payload.Null || member instanceof Payload.Empty) {
                     return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
@@ -155,7 +155,7 @@ class ApplyToFramingTest {
                 EchoCodec shell = new EchoCodec(config.targetId().intValue());
                 return java.util.concurrent.CompletableFuture.completedFuture(
                         Result.value(Payload.Tree.of(shell, tree, member.bytes(),
-                                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(config.targetId().intValue()),
+                                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(config.targetId().intValue()),
                                 "ECHO", null)));
             };
         }
@@ -166,7 +166,7 @@ class ApplyToFramingTest {
 
         @Override
         public PayloadTransform configure(RetagPayload.Config config,
-                                          io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+                                          io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
             return (member, context1) -> {
                 if (member instanceof Payload.Null || member instanceof Payload.Empty) {
                     return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
@@ -176,7 +176,7 @@ class ApplyToFramingTest {
                 // no original retained: this one re-encodes
                 return java.util.concurrent.CompletableFuture.completedFuture(
                         Result.value(Payload.Tree.of(shell, tree.toUpperCase(java.util.Locale.ROOT), null,
-                                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(config.targetId().intValue()),
+                                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(config.targetId().intValue()),
                                 "ECHO", null)));
             };
         }

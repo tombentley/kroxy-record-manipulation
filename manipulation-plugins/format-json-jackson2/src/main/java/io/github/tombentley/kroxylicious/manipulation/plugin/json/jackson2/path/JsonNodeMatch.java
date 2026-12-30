@@ -7,7 +7,7 @@ package io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.path
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
 
 /**
  * The JSON binding's {@link Match} implementation.

@@ -9,11 +9,11 @@ package io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic;
 import org.apache.avro.SchemaParseException;
 import org.junit.jupiter.api.Test;
 
+import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadParser;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.CompilerInitialization;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroSchemaCompilerConfig;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

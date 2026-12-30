@@ -18,9 +18,9 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.config.SchemaRegistryClientFactoryConfig;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceInitializationContext;
 
 class SchemaRegistryClientFactoryTest {
 

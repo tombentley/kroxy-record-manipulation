@@ -77,7 +77,7 @@ your message instead. A message describes *what was expected and where it failed
 ("value at `/properties/email` fails `pattern`"), never *what was found*.
 
 The SPI's own problem fragments —
-`io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem` — are
+`io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem` — are
 bounded (64 / 256 / 512 UTF-16 units per component), control-character-escaped and
 capped in count, but **never redacted**: what is in them is record content, shown
 bounded and escaped, not removed. The same care applies to every `code`, `locator` and

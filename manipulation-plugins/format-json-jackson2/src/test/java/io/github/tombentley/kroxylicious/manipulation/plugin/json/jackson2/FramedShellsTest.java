@@ -14,10 +14,10 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,7 +58,7 @@ class FramedShellsTest {
         ByteBuffer.wrap(framed).putInt(1, id);
         System.arraycopy(body, 0, framed, 5, body.length);
         return Payload.Tree.of(new ConfluentJsonCodec(id), tree, ByteBuffer.wrap(framed),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(id), rawType, null);
+                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(id), rawType, null);
     }
 
     @Test
@@ -87,7 +87,7 @@ class FramedShellsTest {
         Payload member = framedMember(42, sample(), "AVRO");
 
         assertThatThrownBy(() -> JsonFramedShells.retagShell(member, new JsonCodec()))
-                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class)
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class)
                 .hasMessageContaining("AVRO");
     }
 
@@ -95,7 +95,7 @@ class FramedShellsTest {
     void retagShellFailsNamingTheFamilyForUnknownFramings() throws Exception {
         // a carrying codec that is a FramedCodec reporting the unknown 'glue' family — Tree.framing()
         // derives from it, and the re-tag must fail closed naming the family
-        io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing glue = new io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing() {
+        io.github.tombentley.kroxylicious.manipulation.core.payload.Framing glue = new io.github.tombentley.kroxylicious.manipulation.core.payload.Framing() {
             @Override
             public String family() {
                 return "glue";
@@ -128,21 +128,21 @@ class FramedShellsTest {
         };
         PayloadCodec<JsonNode> glueCodec = new GlueFamilyJsonCodec(glue);
         Payload member = Payload.Tree.of(glueCodec, sample(), null,
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42), "JSON", null);
+                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(42), "JSON", null);
 
         assertThatThrownBy(() -> JsonFramedShells.retagShell(member, new JsonCodec()))
-                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class)
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class)
                 .hasMessageContaining("glue");
     }
 
     /** A carrying codec that frames with an unknown family — used to prove the re-tag fails closed. */
     private static final class GlueFamilyJsonCodec implements PayloadCodec<JsonNode>,
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec {
+            io.github.tombentley.kroxylicious.manipulation.core.payload.FramedCodec {
 
-        private final io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing;
+        private final io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing;
         private final CodecTag tag = new CodecTag(GlueFamilyJsonCodec.class, 42L);
 
-        private GlueFamilyJsonCodec(io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing) {
+        private GlueFamilyJsonCodec(io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing) {
             this.framing = framing;
         }
 
@@ -167,21 +167,21 @@ class FramedShellsTest {
         }
 
         @Override
-        public io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing() {
+        public io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing() {
             return framing;
         }
     }
 
     @Test
     void retagShellFailsForANonRegistryIdentityOnFramedMembers() throws Exception {
-        io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing header = new ConfluentJsonCodec(7L).framing();
+        io.github.tombentley.kroxylicious.manipulation.core.payload.Framing header = new ConfluentJsonCodec(7L).framing();
         Payload member = Payload.Tree.of(new HeaderJsonCodec(7L, "__value_schema_id", 4), sample(),
                 ByteBuffer.wrap(sample().toString().getBytes(StandardCharsets.UTF_8)),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId("JSON", "ab".repeat(32)),
+                new io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId("JSON", "ab".repeat(32)),
                 "JSON", null);
 
         assertThatThrownBy(() -> JsonFramedShells.retagShell(member, new JsonCodec()))
-                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class)
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class)
                 .hasMessageContaining("non-registry");
     }
 
@@ -198,7 +198,7 @@ class FramedShellsTest {
     void confluentShellRejectsUnframedBytes() {
         ConfluentJsonCodec shell = new ConfluentJsonCodec(42L);
         assertThatThrownBy(() -> shell.read(ByteBuffer.wrap("{\"a\":1}".getBytes(StandardCharsets.UTF_8))))
-                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class);
     }
 
     @Test
@@ -252,7 +252,7 @@ class FramedShellsTest {
         HeaderJsonCodec header32 = new HeaderJsonCodec(7L, "h", 4);
         assertThat(header32.framing().encode(7L)).containsExactly(0, 0, 0, 7);
         assertThatThrownBy(() -> header32.framing().encode("nope"))
-                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class);
     }
 
     @Test
@@ -261,7 +261,7 @@ class FramedShellsTest {
                 .isInstanceOf(ConfluentJsonCodec.class);
         assertThat(JsonFramedShells.codecFor(new HeaderJsonCodec(42L, "h", 4).framing(), 42L))
                 .isInstanceOf(HeaderJsonCodec.class);
-        var alien = new io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing() {
+        var alien = new io.github.tombentley.kroxylicious.manipulation.core.payload.Framing() {
             @Override
             public String family() {
                 return "glue";

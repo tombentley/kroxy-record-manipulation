@@ -10,9 +10,9 @@ import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Objects;
 
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderEdits;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

@@ -17,11 +17,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.networknt.schema.Error;
 import com.networknt.schema.Schema;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadValidatingParser;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ParseOptions;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadParser;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadValidatingParser;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
 
 /**
  * The compiled artifact for registry-served {@code JSON} schemas: one object owning parse and check — the

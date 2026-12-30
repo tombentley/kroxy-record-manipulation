@@ -17,17 +17,17 @@ import java.util.concurrent.ExecutionException;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ChainConfig;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
 import static org.slf4j.LoggerFactory.getLogger;
 

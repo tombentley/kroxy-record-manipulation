@@ -12,10 +12,10 @@ import java.util.Objects;
 import org.apache.avro.Schema;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.framing.HeaderFraming;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.FramedCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Framing;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
 
 /**
  * The header-framing sibling of {@link ConfluentAvroJsonCodec}: the identity travels in a record header as a
@@ -111,13 +111,13 @@ public final class HeaderAvroJsonCodec implements PayloadCodec<Object>, FramedCo
         if (schemaId instanceof Long longId) {
             return longId.intValue();
         }
-        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId contentId) {
             return contentId.value();
         }
-        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32 globalId) {
             return globalId.value();
         }
-        throw new io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException(
+        throw new io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException(
                 "the header framing encodes a registry content id (a Long, a ContentId or a GlobalId32), not " + schemaId);
     }
 }

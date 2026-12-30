@@ -13,16 +13,16 @@ import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.identity.Subject;
 
-import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

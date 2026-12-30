@@ -25,23 +25,23 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.framing.HeaderFraming;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.ReadAvroConfig;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -573,7 +573,7 @@ class ReadAvroTest {
 
     /** A minimal out-of-band descriptor — what the resolving head mints for the header framing. */
     private record FramingTestDescriptor(String header, int idBytes, String encoding)
-            implements io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing {
+            implements io.github.tombentley.kroxylicious.manipulation.core.payload.Framing {
 
         @Override
         public String family() {

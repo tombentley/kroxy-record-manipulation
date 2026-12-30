@@ -16,13 +16,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.DepthGuard;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Locator;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathTooDeepException;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Segment;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Selector;
+import io.github.tombentley.kroxylicious.manipulation.core.path.DepthGuard;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Locator;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Segment;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Selector;
 
 /**
  * The path-core binding over Jackson {@link JsonNode}: walks a JSON tree and delivers one

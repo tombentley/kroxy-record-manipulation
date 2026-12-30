@@ -14,8 +14,8 @@
  * {@code {path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}} — and every position the
  * entry's path selects is routed to exactly one sub-check, evaluated against the sub-check's boolean predicate
  * written in CEL. If it does not hold, the member fails permanently with a
- * {@link io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException} carrying one
- * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem} per failing sub-check
+ * {@link io.github.tombentley.kroxylicious.manipulation.core.error.ValidationException} carrying one
+ * {@link io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem} per failing sub-check
  * (capped at {@code ParseOptions.MAX_PROBLEMS}) whose message is the sub-check's <em>static configured
  * message</em>, verbatim — the expression can never contribute to a failure message, mechanically. This package
  * owns the model, the engine and the assembly; the format plugins own walking their trees and throwing the

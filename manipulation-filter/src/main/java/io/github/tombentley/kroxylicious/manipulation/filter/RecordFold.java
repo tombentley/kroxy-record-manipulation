@@ -21,17 +21,17 @@ import io.micrometer.core.instrument.Counter;
 
 import io.kroxylicious.identity.Subject;
 
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
-import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

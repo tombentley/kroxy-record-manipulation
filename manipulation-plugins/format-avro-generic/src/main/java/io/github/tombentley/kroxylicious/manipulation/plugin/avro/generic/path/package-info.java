@@ -8,7 +8,7 @@
  * The Avro (generic data) binding for path selection.
  *
  * <h2>What this is for</h2>
- * <p>This package is the per-format binding of {@code manipulation-path-core} to Avro generic data: it owns
+ * <p>This package is the per-format binding of {@code manipulation.core.path} to Avro generic data: it owns
  * the schema-context walk over a generic datum tree, consumes the compiled program produced by
  * {@code PathProgram.compile(String)} and delivers the core's {@code Match} contract for every position the
  * program selects. The grammar, the compiler, the locator builder and the depth cap live in the core;

@@ -16,8 +16,8 @@ import java.util.regex.PatternSyntaxException;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.Segment;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Selector;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Segment;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Selector;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CheckKind;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CompiledValidation;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.ValidationEntry;

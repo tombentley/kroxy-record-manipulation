@@ -19,9 +19,9 @@ import org.apache.avro.io.EncoderFactory;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
 
 /**
  * Shared scaffolding for the frame-module tests: an in-process registry client and a service-context double

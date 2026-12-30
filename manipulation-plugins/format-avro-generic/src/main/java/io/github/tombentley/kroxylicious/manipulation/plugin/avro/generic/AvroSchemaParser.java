@@ -24,11 +24,11 @@ import org.apache.avro.generic.IndexedRecord;
 import org.apache.avro.io.BinaryDecoder;
 import org.apache.avro.io.DecoderFactory;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadValidatingParser;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ParseOptions;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadParser;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadValidatingParser;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 

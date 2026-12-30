@@ -16,9 +16,9 @@
  * {@code compilerDefaults} at startup. Wire ids stay {@code int} on every API; typed ids are minted at the
  * fetch seam. The compile model — the entry carrying per-flavor outcomes, and the per-(id, flavor) negative
  * outcome — lives in {@code manipulation-core}:
- * {@link io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry SchemaEntry},
- * {@link io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers SchemaCompilers}. The
- * failure types are {@code schema.model.exception}: {@code RegistryContentException} (permanent),
+ * {@link io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry SchemaEntry},
+ * {@link io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers SchemaCompilers}. The
+ * failure types are {@code core.error}: {@code RegistryContentException} (permanent),
  * {@code RegistryUnavailableException} (temporary), {@code SchemaNotFoundException} (permanent, own type).</p>
  */
 @ReturnValuesAreNonnullByDefault

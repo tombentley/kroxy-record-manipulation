@@ -12,17 +12,17 @@ import java.util.Set;
 
 import org.apache.avro.Schema;
 
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Framing;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ParseOptions;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -154,7 +154,7 @@ public final class CarriedAvro {
      * @throws PermanentTransformException when the artifact itself throws or violates its result contract
      */
     public static void requireAdmissible(AvroSchemaParser artifact, Object datum, String what) {
-        final io.github.tombentley.kroxylicious.manipulation.spi.payload.Result<Object> admissibility;
+        final io.github.tombentley.kroxylicious.manipulation.core.payload.Result<Object> admissibility;
         try {
             admissibility = artifact.validate(datum, new ParseOptions(1, Map.of()));
         }
@@ -164,10 +164,10 @@ public final class CarriedAvro {
             throw new PermanentTransformException(
                     "payload failed to validate (schema compiler's artifact threw): " + what, e);
         }
-        if (admissibility instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.Result.Problems<?> problems) {
+        if (admissibility instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.Result.Problems<?> problems) {
             throw new SchemaConformanceException(problems.problems());
         }
-        if (!(admissibility instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.Result.Value<?>)) {
+        if (!(admissibility instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.Result.Value<?>)) {
             // an artifact violating its contract (Result.Clear, or null) — a permanent failure, static message
             throw new PermanentTransformException(
                     "the AVRO artifact returned a result a validator never produces: " + what);

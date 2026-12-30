@@ -23,16 +23,16 @@ import org.apache.avro.io.EncoderFactory;
 import io.kroxylicious.identity.Subject;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.framing.ConfluentFraming;
+import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
-import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
 final class SchemaValidationSupport {
 

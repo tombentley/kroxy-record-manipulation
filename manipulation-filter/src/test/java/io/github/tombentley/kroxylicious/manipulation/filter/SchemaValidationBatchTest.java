@@ -26,6 +26,9 @@ import io.kroxylicious.testing.filter.context.MockFilterContext;
 import io.kroxylicious.testing.filter.record.RecordTestUtils;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.ApplyTo;
@@ -36,9 +39,6 @@ import io.github.tombentley.kroxylicious.manipulation.plugin.steps.SchemaValidat
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ChainConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.SchemaValidationConfig;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

@@ -14,7 +14,7 @@
  * {@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.ReadJson ReadJson} is the JSON
  * arm of the payload pipeline's read stage, discovered by the proxy runtime as a {@code @Plugin} of the SPI's
  * {@code PayloadTransformService} plugin type (listed in
- * {@code META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService};
+ * {@code META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService};
  * the plugin type name is {@code ReadJson}). It parses a member exactly once — either a
  * {@code Payload.Bytes} (schemaless: no schema anywhere, the new capability the fused head could not
  * express) or a {@code Payload.SchemaTagged} of raw type JSON with the resolved schema riding it (the

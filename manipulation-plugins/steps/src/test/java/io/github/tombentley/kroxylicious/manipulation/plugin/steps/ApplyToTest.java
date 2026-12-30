@@ -23,24 +23,24 @@ import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.kroxylicious.proxy.plugin.UnknownPluginInstanceException;
 
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig.Via;
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
-import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
@@ -233,7 +233,7 @@ class ApplyToTest {
     void configureWrapsViaConfigureFailures() {
         PayloadTransformService<Object> throwing = new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 throw new IllegalStateException("kaboom");
             }
         };
@@ -251,7 +251,7 @@ class ApplyToTest {
     void configureRejectsAViaReturningNullTransform() {
         PayloadTransformService<Object> nullTransform = new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return null;
             }
         };
@@ -595,7 +595,7 @@ class ApplyToTest {
     private static PayloadTransformService<Object> syncFailingPlugin(java.util.function.Supplier<RuntimeException> failure) {
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> {
                     throw failure.get();
                 };
@@ -607,7 +607,7 @@ class ApplyToTest {
     private static PayloadTransformService<Object> asyncFailingPlugin(java.util.function.Supplier<RuntimeException> failure) {
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> java.util.concurrent.CompletableFuture.failedFuture(failure.get());
             }
         };
@@ -693,7 +693,7 @@ class ApplyToTest {
     void payloadScopeStageCompletingWithNullFailsTheStage() {
         PayloadTransformService<Object> nullOut = new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture((Result<Payload>) null);
             }
         };
@@ -713,9 +713,9 @@ class ApplyToTest {
     private static PayloadTransformService<Object> problemsPlugin(String message) {
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(
-                        Result.problems(List.of(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem("parse", "/", message))));
+                        Result.problems(List.of(new io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem("parse", "/", message))));
             }
         };
     }
@@ -723,7 +723,7 @@ class ApplyToTest {
     private static PayloadTransformService<Object> clearPlugin() {
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(Result.clear());
             }
         };
@@ -733,7 +733,7 @@ class ApplyToTest {
         // votes "the member ends absent" — Value carrying a Payload.Null
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(
                         Result.value(Payload.Null.INSTANCE));
             }
@@ -744,7 +744,7 @@ class ApplyToTest {
         // a gate-shaped plugin: fails the absent member permanently, naming itself
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> {
                     if (member instanceof Payload.Null) {
                         return java.util.concurrent.CompletableFuture.failedFuture(
@@ -760,7 +760,7 @@ class ApplyToTest {
         // records the presence case it was handed, passes the payload through
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> {
                     seen.add(member);
                     return java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
@@ -774,7 +774,7 @@ class ApplyToTest {
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> {
                     if (member instanceof Payload.Null) {
                         return java.util.concurrent.CompletableFuture.completedFuture(
@@ -790,7 +790,7 @@ class ApplyToTest {
         // votes Value(Empty) for every member
         return new PayloadTransformService<>() {
             @Override
-            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+            public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
                 return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(Result.value(Payload.Empty.INSTANCE));
             }
         };
@@ -929,7 +929,7 @@ class ApplyToTest {
         private final java.util.List<PayloadTransform> closed = new java.util.ArrayList<>();
 
         @Override
-        public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+        public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
             return (member, ctx) -> java.util.concurrent.CompletableFuture.completedFuture(Result.value(member));
         }
 

@@ -14,13 +14,13 @@ How to package your plugin so the proxy discovers it and the classpath is consis
 
 * Your jar must carry the `META-INF/services` entry (or entries) naming your plugin
   implementation class (record-scope:
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService`;
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService`;
   payload-scope:
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`;
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService`;
   named services:
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`;
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.service.ServiceFactory`;
   compilers:
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler`).
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler`).
   Its absence is why plugins are not discovered — a silent failure; see
   <<troubleshooting-plugins>>. Compiler entries must never be shaded.
 * The plugin jar goes on the proxy's classpath alongside the filter's jars; see the

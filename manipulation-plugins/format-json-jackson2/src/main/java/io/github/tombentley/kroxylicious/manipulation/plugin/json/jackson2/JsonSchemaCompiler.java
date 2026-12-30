@@ -17,12 +17,12 @@ import com.networknt.schema.SpecificationVersion;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
+import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.CompilerInitialization;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonSchemaCompilerConfig;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 /**
  * The built-in compiler for registry-served {@code JSON} schemas: strict-parses the schema document, takes the

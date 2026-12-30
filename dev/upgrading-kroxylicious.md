@@ -86,8 +86,8 @@ Drift here takes two forms: a class or accessor that moved (compile failure — 
 `manipulation-core` (the records packages) is the blast radius not because it is fragile but because of how it is built: the engine was ported from Kroxylicious's own record-processing code and operates directly on the vendored model — there is deliberately no adapter layer between the engine and the record model. Consequences:
 
 - a drift in the internal packages is, in the vast majority of cases, a compile error in this one module (plus the corresponding test expectations);
-- the blast radius is auditable in one step: `grep -r 'io.kroxylicious' manipulation-core/src/main/java/io/github/tombentley/kroxylicious/manipulation/records`;
-- no other module carries this degree of coupling. `manipulation-plugins` touches only the plugin surface; `manipulation-sdk`, `manipulation-budget`, `manipulation-registry-confluent` and `manipulation-core`'s schema-model packages reference nothing from Kroxylicious at all.
+- the blast radius is auditable in one step: `grep -r 'io.kroxylicious' manipulation-core/src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record`;
+- no other module carries this degree of coupling. `manipulation-plugins` touches only the plugin surface; `manipulation-registry-confluent` and `manipulation-core`'s schema-model packages reference nothing from Kroxylicious at all.
 
 `manipulation-filter` is the second concentration point: the generated message classes and the filter interfaces. The rest of the project follows from there.
 

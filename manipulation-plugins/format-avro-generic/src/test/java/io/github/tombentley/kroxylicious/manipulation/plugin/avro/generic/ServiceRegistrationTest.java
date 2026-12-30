@@ -12,10 +12,10 @@ import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.mask.AvroMask;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.validate.AvroDomainValidate;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

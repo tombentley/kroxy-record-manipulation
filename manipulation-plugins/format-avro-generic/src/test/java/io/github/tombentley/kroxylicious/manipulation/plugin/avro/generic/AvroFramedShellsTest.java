@@ -16,9 +16,9 @@ import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.io.DecoderFactory;
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -82,7 +82,7 @@ class AvroFramedShellsTest {
     void confluentShellRejectsUnframedBytes() {
         ConfluentAvroGenericCodec shell = new ConfluentAvroGenericCodec(42L, SCHEMA);
         assertThatThrownBy(() -> shell.read(ByteBuffer.wrap(binary(datum()))))
-                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class);
     }
 
     @Test
@@ -127,7 +127,7 @@ class AvroFramedShellsTest {
         HeaderAvroGenericCodec header32 = new HeaderAvroGenericCodec(7L, SCHEMA, "h", 4);
         assertThat(header32.framing().encode(7L)).containsExactly(0, 0, 0, 7);
         assertThatThrownBy(() -> header32.framing().encode("nope"))
-                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class);
     }
 
     @Test

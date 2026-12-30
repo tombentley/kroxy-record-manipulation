@@ -14,7 +14,7 @@ import java.util.List;
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
 
 /**
  * Package-private conversions between the Kroxylicious wire header representation and {@link HeaderView},

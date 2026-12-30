@@ -8,8 +8,8 @@ package io.github.tombentley.kroxylicious.manipulation.filter;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
-import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceInitializationContext;
 
 /**
  * A service plugin used by the filter's configuration-binding tests: it records what it was created with and

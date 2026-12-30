@@ -104,7 +104,7 @@ virtualClusters:
 . Produce a test record that matches a manipulation (for example, to the `orders`
   topic with the configuration above) and consume it. The injected header (for example
   `x-trace-id: 00-abc-01`) is present on the record as it arrives at the broker.
-. If nothing matches — or the header is missing — check `manipulation.records` and
+. If nothing matches — or the header is missing — check `manipulation.core.record` and
   `manipulation.errors` on the proxy's Prometheus endpoint to see whether the record was
   seen and what happened to it. See <<metrics>>.
 

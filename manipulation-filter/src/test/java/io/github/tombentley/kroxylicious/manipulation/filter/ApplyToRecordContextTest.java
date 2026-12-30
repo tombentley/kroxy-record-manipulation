@@ -26,6 +26,12 @@ import io.kroxylicious.kafka.common.header.internals.RecordHeader;
 import io.kroxylicious.kafka.common.record.internal.MemoryRecords;
 import io.kroxylicious.testing.filter.context.MockFilterContext;
 
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Manipulation;
@@ -38,12 +44,6 @@ import io.github.tombentley.kroxylicious.manipulation.plugin.steps.InjectHeader;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.InjectHeaderConfig;
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -80,7 +80,7 @@ class ApplyToRecordContextTest {
         final List<Recorded> invocations = new ArrayList<>();
 
         @Override
-        public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext context) {
+        public PayloadTransform configure(Object config, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext context) {
             return (member, ctx) -> {
                 invocations.add(new Recorded(ctx.topic(), ctx.partition(), ctx.subject(), ctx.headers()));
                 return CompletableFuture.completedFuture(Result.value(member));

@@ -16,8 +16,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroDomainValidateConfig;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 
 /**
  * Configuration-binding behaviour: every rejection the plan demands, reported at startup with the offending
@@ -98,7 +98,7 @@ class AvroDomainValidateTest {
     }
 
     /** Configuration binding succeeded — no service lookup, no registry: the transform is built with no I/O. */
-    private static io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform configured(AvroDomainValidateConfig config) {
+    private static io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform configured(AvroDomainValidateConfig config) {
         return new AvroDomainValidate().configure(config, bareContext());
     }
 

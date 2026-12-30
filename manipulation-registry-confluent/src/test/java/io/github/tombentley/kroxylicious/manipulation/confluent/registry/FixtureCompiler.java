@@ -10,10 +10,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import io.github.tombentley.kroxylicious.manipulation.schema.model.CompilerInitialization;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.CompilerInitialization;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 
 /**
  * A test fixture compiler: configurable raw type, tree type and outcome; its artifact is a marker string.

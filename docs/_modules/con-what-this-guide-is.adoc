@@ -18,13 +18,13 @@ The normative contract — the precise, binding statement of what a plugin must 
 and must not assume — is the package-info javadoc of the SPI packages, all published in
 `manipulation-core`:
 
-* `io.github.tombentley.kroxylicious.manipulation.spi.record` — the record-scope
+* `io.github.tombentley.kroxylicious.manipulation.core.record` — the record-scope
   contract;
-* `io.github.tombentley.kroxylicious.manipulation.spi.payload` — the payload-scope
+* `io.github.tombentley.kroxylicious.manipulation.core.payload` — the payload-scope
   contract;
-* `io.github.tombentley.kroxylicious.manipulation.spi.error` — the failure model both
+* `io.github.tombentley.kroxylicious.manipulation.core.error` — the failure model both
   scopes share (`TransformException` and its two sealed cases);
-* `io.github.tombentley.kroxylicious.manipulation.spi.service` — the named-service
+* `io.github.tombentley.kroxylicious.manipulation.core.service` — the named-service
   contract (`ServiceFactory`) for services shared between plugins.
 
 Where this guide and the javadoc differ, the javadoc wins, and that is a documentation

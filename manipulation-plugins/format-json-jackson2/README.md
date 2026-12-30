@@ -14,7 +14,7 @@ This module teaches the pipeline JSON. `JsonCodec` parses RFC 8259 documents int
 properties matching Proxy User-configured JSONPaths; `JsonApplyPatch` applies a configured RFC 6902 patch. They are
 payload-scope plugins — typically nested under `ApplyTo` in a record-scope step, or under `Chain`.
 
-`JsonSchemaCompiler` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler`)
+`JsonSchemaCompiler` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler`)
 is the built-in compiler for registry-served `JSON` documents (strict parse, dialect from `$schema`, remote
 `$ref`s never fetched). Its artifact, `JsonSchemaParser`, is one object owning parse and schema check — a
 `PayloadParser<JsonNode>` consumed by the pipeline as a payload-scope step's head. The raw type (`JSON`) and
@@ -23,7 +23,7 @@ the tree token (`jackson2`) identify it across releases. Both sit on one shared 
 schema document, for consumers that reason over the schema itself (the JSON domain-validation plugin's
 best-effort pinned-type warning).
 
-`ReadJson` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`;
+`ReadJson` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService`;
 the plugin type name is `ReadJson`) is the read stage for JSON members. Two shapes are accepted: a
 `Payload.Bytes` (schemaless — parse and go; no schema, no registry, no framing: the new capability the fused
 head could not express) and a `Payload.SchemaTagged` of raw type `JSON` with the resolved schema riding it (the
@@ -34,7 +34,7 @@ the original member bytes verbatim. `Null` passes through reference-identical; `
 id-only members and `Tree` members fail permanently, the first naming the zero-byte rule and the others naming
 what is missing.
 
-The `path` subpackage (`plugin.json.jackson2.path`) is the JSON binding of `manipulation-path-core`: the tree
+The `path` subpackage (`plugin.json.jackson2.path`) is the JSON binding of `manipulation-core`'s path-selection library (`core.path`): the tree
 walk over Jackson `JsonNode`, the RFC 6901 locator built from object member names and array indices, and `Match`
 delivery. It never parses JSON (callers hand it a parsed tree); `JsonPathBinding` is the consumer-facing surface.
 
@@ -84,7 +84,7 @@ Javadoc is the contract.
 | FR-SPI-02 / FR-SPI-03 | `PayloadCodec`/`CodecTag` implementation: tree sharing across steps with matching tags (`(JsonCodec.class, null)`) or re-encode on mismatch — never a correctness compromise. | `JsonCodec`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | UC-1 | Mask or remove JSON properties on produce or fetch. | `JsonMaskIT` (`manipulation-it`) |
 | UC-7 | Composed JSON steps on one member via `ApplyTo`/`Chain`. | `ChainTest` (`manipulation-steps`), `ApplyToBridgeFilterTest` (`manipulation-filter`) |
-| NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `spi.payload.package-info`; this module's javadoc |
+| NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `core.payload.package-info`; this module's javadoc |
 
 The domain-validation (`JsonDomainValidate`) and path-binding (`path`) parts own **no requirement IDs** — the
 JSON domain-validation plan and the domain-validation umbrella cite this module (with the engine in
@@ -135,7 +135,7 @@ pipeline.
 
 ## Architecture and decisions
 
-- **Dependency direction.** This module → `manipulation-path-core`, `manipulation-validation-check`,
+- **Dependency direction.** This module → `manipulation-core` (`core.path` — the grammar; plugin-facing), `manipulation-validation-check`,
   `manipulation-registry-confluent`, `manipulation-core` (never the reverse — nothing may depend on the plugins).
 - **Tree-carried, not bytes-carried, payloads.** Trees flow between JSON steps without re-parsing; bytes are the
   seam only at the edges. Encoding happens at most once, at the first `bytes()` call.
@@ -199,6 +199,6 @@ run `PayloadCodecConformanceTest` from `manipulation-core`'s test-jar.
 - [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) — Proxy User configuration
 - `manipulation-core` — `PayloadCodec`, `CodecTag`, the conformance kit; the schema model this module's compiler implements
 - `manipulation-registry-confluent` — the wire framing and the registry client
-- `manipulation-path-core` — the selector grammar the `.path` binding executes
+- `manipulation-core` (`manipulation.core.path`) — the selector grammar the `.path` binding executes
 - `manipulation-validation-check` — the check engine `JsonDomainValidate` runs
 - `manipulation-steps` — `ApplyTo`/`Chain`, under which this module's plugins are typically nested

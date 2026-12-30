@@ -12,10 +12,10 @@ import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.applypatch.JsonApplyPatch;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.removeproperties.JsonRemoveProperties;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.validate.JsonDomainValidate;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -45,8 +45,8 @@ class ServiceRegistrationTest {
 
     @Test
     void theServicesFileListsTheShippedSchemaCompiler() {
-        ServiceLoader<io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> loader = ServiceLoader
-                .load(io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler.class);
+        ServiceLoader<io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler> loader = ServiceLoader
+                .load(io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler.class);
 
         assertThat(StreamSupport.stream(loader.spliterator(), false)
                 .map(service -> service.getClass().getName())

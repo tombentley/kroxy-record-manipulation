@@ -55,7 +55,7 @@ public final class Shout implements PayloadTransformService<Shout.Config> {
 }
 ----
 . Register the plugin by putting its fully-qualified class name in your jar's
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`,
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService`,
   exactly as for record-scope plugins.
 . Reference the plugin from configuration only as the `via:` of an `ApplyTo` step —
   never directly in `steps:`:

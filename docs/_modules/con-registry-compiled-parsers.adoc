@@ -24,7 +24,7 @@ _is_ parsing, and there is no separate conformance class. The built-in examples 
 schema itself; `SchemaValidation` is the worked example of a step that consumes a
 registry-compiled parser. If your step needs no schema, this is not your module.
 
-*The artifact's contract* (`spi.payload.PayloadParser` — the javadoc is the contract):
+*The artifact's contract* (`core.payload.PayloadParser` — the javadoc is the contract):
 
 * Non-conformance is data, never an exception. A member that fails to parse or check
   yields `Result.Problems` — at most `options.maxProblems()`, sorted by `(locator, code)`,
@@ -55,7 +55,7 @@ normally), or when no compiler is loaded for the raw type.
 
 *Authoring a compiler* for a new format:
 
-. Implement `io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler`.
+. Implement `io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler`.
   `rawSchemaType()` is the raw schema-type token your registry reports (e.g. `"AVRO"`,
   `"JSON"`), matched case-insensitively. `treeType()` names the tree ecosystem your
   artifact speaks — a `TreeType` with a stable, lower-case, hyphenated `name()` and value
@@ -71,7 +71,7 @@ normally), or when no compiler is loaded for the raw type.
 . Declare `formatLimitKeys()`: the namespaced `ParseOptions.formatLimits` keys your
   artifact honours (e.g. `avro.maxDeclaredItems`). Keys are checked at configure time.
 . Register: `@Plugin(configType = …)` on the implementation class, and
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler`
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler`
   naming it. Never shade that entry.
 . Meet the obligations (the javadoc is the contract): bounded compile; no I/O and no
   resolution outside the supplied schema text — a compiler that fetches a remote `$ref` is

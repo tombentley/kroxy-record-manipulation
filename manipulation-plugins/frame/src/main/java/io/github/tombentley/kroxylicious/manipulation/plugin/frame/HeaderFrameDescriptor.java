@@ -7,19 +7,19 @@
 package io.github.tombentley.kroxylicious.manipulation.plugin.frame;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.framing.HeaderFraming;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Framing;
 
 /**
  * The out-of-band descriptor for a member whose schema identity travels in a record header —
  * minted by the resolving step for the {@code framing: header} family, attached to the produced
- * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload.SchemaTagged} payload.
+ * {@link io.github.tombentley.kroxylicious.manipulation.core.payload.Payload.SchemaTagged} payload.
  * It names the header, the identity width and the wire encoding (never a schema, never a parsed
  * artefact); the record-scope bridge consults it at the write-back to re-emit (or leave absent) the
  * header with the carried id, exactly as it does for the descriptors the header shells mint.
  *
  * <p>Instances are immutable and thread-safe. Not public — the resolving step mints it, consumers
- * only read it through {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload#framing()}.</p>
+ * only read it through {@link io.github.tombentley.kroxylicious.manipulation.core.payload.Payload#framing()}.</p>
  */
 final class HeaderFrameDescriptor implements Framing {
 
@@ -67,9 +67,9 @@ final class HeaderFrameDescriptor implements Framing {
     /**
      * Narrows the carried identity to the wire's signed int32 — the same narrowing the header
      * shells apply: a {@link Long}, a
-     * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId} or a
-     * {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32}; anything else
-     * — including a {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId} —
+     * {@link io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId} or a
+     * {@link io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32}; anything else
+     * — including a {@link io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId} —
      * is permanent, naming the offending type, never an opaque cast failure.
      */
     private static int intId(Object schemaId) {
@@ -81,10 +81,10 @@ final class HeaderFrameDescriptor implements Framing {
             }
             return longId.intValue();
         }
-        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId contentId) {
             return contentId.value();
         }
-        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+        if (schemaId instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32 globalId) {
             return globalId.value();
         }
         String simple = schemaId == null ? "null" : schemaId.getClass().getSimpleName();

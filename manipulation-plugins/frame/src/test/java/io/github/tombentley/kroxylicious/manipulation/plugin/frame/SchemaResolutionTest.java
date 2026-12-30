@@ -27,25 +27,25 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.plugin.frame.config.SchemaResolutionConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.ConfluentJsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaParser;
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 import static io.github.tombentley.kroxylicious.manipulation.plugin.frame.FrameTestSupport.JSON_SCHEMA;
 import static io.github.tombentley.kroxylicious.manipulation.plugin.frame.FrameTestSupport.STRING_SCHEMA;
@@ -88,17 +88,17 @@ class SchemaResolutionTest {
         PayloadContext simple = PayloadContext.simple();
         return new PayloadContext() {
             @Override
-            public <T> T read(Payload payload, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<T> codec) {
+            public <T> T read(Payload payload, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec<T> codec) {
                 return simple.read(payload, codec);
             }
 
             @Override
-            public <T> Payload write(io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<T> codec, T tree) {
+            public <T> Payload write(io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec<T> codec, T tree) {
                 return simple.write(codec, tree);
             }
 
             @Override
-            public <T> Payload writeFramed(io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<T> codec, T tree,
+            public <T> Payload writeFramed(io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec<T> codec, T tree,
                                            ByteBuffer originalMember) {
                 return simple.writeFramed(codec, tree, originalMember);
             }
@@ -166,8 +166,8 @@ class SchemaResolutionTest {
         assertThat(tagged.schemaId()).isEqualTo(new ContentId(42));
         assertThat(tagged.rawSchemaType()).isEqualTo("AVRO");
         // the carried entry is authoritative: it is the fetched entry, compiled at fetch time
-        assertThat(tagged.resolvedSchema()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry.class);
-        var entry = (io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry) tagged.resolvedSchema();
+        assertThat(tagged.resolvedSchema()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry.class);
+        var entry = (io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry) tagged.resolvedSchema();
         assertThat(entry.compiledAs(AvroSchemaParser.class, TreeType.AvroGeneric.INSTANCE)).isNotNull();
         // verbatim round trip: member bytes untouched, framed bytes == payload bytes + prefix
         assertThat(copy(tagged.bytes())).containsExactly(member);
@@ -256,7 +256,7 @@ class SchemaResolutionTest {
         Payload payload = payloadOf(transform.apply(Payload.ofBytes(Buffer(member)), PayloadContext.simple()));
         // resolution succeeded — the unsupported entry is a fetch-time fact, not a resolution failure
         assertThat(((Payload.SchemaTagged) payload).resolvedSchema())
-                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry.class);
+                .isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry.class);
     }
 
     // --- the confluent (magic-byte) family, JSON ---
@@ -521,7 +521,7 @@ class SchemaResolutionTest {
     @Test
     void aFileConfiguredAvroPipelineResolvesWithoutAnyRegistry() {
         String path = schemaFile("orders.avsc", STRING_SCHEMA);
-        Map<String, io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> compilers = Map.of("AvroSchemaCompiler", new AvroSchemaCompiler());
+        Map<String, io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler> compilers = Map.of("AvroSchemaCompiler", new AvroSchemaCompiler());
         SchemaResolutionConfig.Schema schema = new SchemaResolutionConfig.Schema(path, "AVRO", "AvroSchemaCompiler",
                 null, null);
         PayloadTransform transform = new SchemaResolution().configure(
@@ -539,14 +539,14 @@ class SchemaResolutionTest {
         assertThat(copy(tagged.bytes())).containsExactly(member); // wire bytes verbatim, no frame
         assertThat(copy(tagged.unframedBytes())).containsExactly(member);
         assertThat(tagged.framing()).isNull();
-        assertThat(((io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry) tagged.resolvedSchema())
+        assertThat(((io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry) tagged.resolvedSchema())
                 .compiledAs(AvroSchemaParser.class, TreeType.AvroGeneric.INSTANCE)).isNotNull();
     }
 
     @Test
     void aFileConfiguredJsonPipelineResolvesWithoutAnyRegistry() {
         String path = schemaFile("orders.schema.json", JSON_SCHEMA);
-        Map<String, io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> compilers = Map.of("JsonSchemaCompiler", new JsonSchemaCompiler());
+        Map<String, io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler> compilers = Map.of("JsonSchemaCompiler", new JsonSchemaCompiler());
         SchemaResolutionConfig.Schema schema = new SchemaResolutionConfig.Schema(path, "JSON", "JsonSchemaCompiler",
                 null, null);
         PayloadTransform transform = new SchemaResolution().configure(
@@ -556,7 +556,7 @@ class SchemaResolutionTest {
         Payload payload = payloadOf(transform.apply(Payload.ofBytes(Buffer(member)), PayloadContext.simple()));
         assertThat(payload.schemaId()).isInstanceOf(FileSchemaId.class);
         assertThat(((FileSchemaId) payload.schemaId()).rawSchemaType()).isEqualTo("JSON");
-        assertThat(((io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry) payload.resolvedSchema())
+        assertThat(((io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry) payload.resolvedSchema())
                 .compiledAs(JsonSchemaParser.class, TreeType.Jackson2.INSTANCE)).isNotNull();
     }
 
@@ -564,14 +564,14 @@ class SchemaResolutionTest {
     void anIdenticalFileContentSharesAnIdentityAcrossPaths() {
         String path1 = schemaFile("one.avsc", STRING_SCHEMA);
         String path2 = schemaFile("two.avsc", STRING_SCHEMA);
-        Map<String, io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> compilers = Map.of("AvroSchemaCompiler", new AvroSchemaCompiler());
+        Map<String, io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler> compilers = Map.of("AvroSchemaCompiler", new AvroSchemaCompiler());
         SchemaId first = identityOf(path1, compilers);
         SchemaId second = identityOf(path2, compilers);
         assertThat(first).isEqualTo(second);
     }
 
     private static FileSchemaId identityOf(String path,
-                                           Map<String, io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> compilers) {
+                                           Map<String, io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler> compilers) {
         SchemaResolutionConfig.Schema schema = new SchemaResolutionConfig.Schema(path, "AVRO", "AvroSchemaCompiler",
                 null, null);
         PayloadTransform transform = new SchemaResolution().configure(

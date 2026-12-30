@@ -15,22 +15,15 @@ and signing — as an ordered pipeline of single-purpose plugins.
 
 | Module | Description |
 |---|---|
-| `manipulation-core` | Core engine (batch/record views, edit model, byte-splicing encoder, async bounded-window driver — ported from Kroxylicious), the plugin SPIs (record scope and payload scope; the named-service contract `ServiceFactory`), the schema model a registry serves (typed schema ids, tree types, the compiler SPI and the compiled-schema container) and `SchemaValidation`, the payload-scope conformance step — one module, depends on nothing in-repo |
-| `manipulation-sdk` | SDK helpers for plugin developers |
-| `manipulation-budget` | Inflight byte-permit budget bounding record-processing memory |
-| `manipulation-filter` | The Kroxylicious filter plugin itself |
-| `manipulation-plugins` | Built-in plugins (e.g. `InjectHeader`, `OnError`, the presence gates `FailOnNull`/`RemoveMemberOnNull`/`SynthesizeIfNull`) |
-| `manipulation-path-core` | Format-agnostic path selection: the compiled selector grammar, RFC 6901 locators and the `Match` API consumed by every path-based feature (internal library) |
-| `manipulation-json-path` | The path-core binding over Jackson `JsonNode`: the tree walk, the RFC 6901 locator and `Match` delivery for JSON trees (internal library) |
-| `manipulation-avro-path` | The path-core binding over Avro generic data: the schema-context tree walk, RFC 6901 locators from field names, map keys and array indices, and the schema-enumeration mode for zero-candidate gating (internal library) |
+| `manipulation-core` | The covered contract surface: the plugin SPIs (record scope and payload scope; the failure model; the named-service contract `ServiceFactory`), the views/edit model they are written over, the schema model a registry serves and the format-agnostic path-selection library (`manipulation.core.path`) — depends on nothing in-repo |
+| `manipulation-filter` | The Kroxylicious filter plugin and host: pipeline, YAML configuration, inflight byte-permit budget, and the wire engine (`manipulation.filter.engine`) |
+| `manipulation-plugins` | Aggregator (packaging `pom`) for the plugin modules; plugins may not depend on `manipulation-filter` or on `manipulation.core.internal.**` (enforced) |
+| `manipulation-steps` | The general-purpose plugins: composition and flow (`Chain`, `ApplyTo`, `OnError`, the presence gates `FailOnNull`/`RemoveMemberOnNull`/`SynthesizeIfNull`) and utilitarian (`InjectHeader`, `SchemaValidation`) |
+| `manipulation-frame` | `SchemaResolution` and `Reframe` — the payload-scope framing pipeline: resolves the schema identity at the head, strips framing once, re-frames at the boundary |
+| `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact; the JsonNode path binding; `JsonDomainValidate` |
+| `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and its parser artifact; the Avro path binding, `AvroMask` and `AvroDomainValidate` |
 | `manipulation-validation-check` | The check engine for business-domain validation: the neutral `CheckValue` model, the `Check` SPI and the CEL backend that evaluates configured checks (internal library) |
-| `manipulation-json-validate` | `JsonDomainValidate`, the payload-scope JSON domain-validation step (CEL predicates over configured paths; unframed or framed JSON) |
-| `manipulation-avro-validate` | `AvroDomainValidate`, the payload-scope Avro domain-validation step (CEL predicates over configured paths; exhaustiveness-gated; framed or configured-schema Avro) |
-| `manipulation-avro-mask` | `AvroMask`, the payload-scope Avro masking step (YAML literals coerced to the position's schema; framed or configured-schema Avro) |
-| `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact |
-| `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and its parser artifact (payload validation against a registry schema) |
 | `manipulation-registry-confluent` | Confluent framing-family library: wire framing, the registry client/cache and the named-service factory that creates it (not a plugin) |
-| `manipulation-frame` | `SchemaResolution` and `Reframe` — the payload-scope framing pipeline: resolves the schema identity at the head, strips framing once, re-frames at the boundary (not a library) |
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
 

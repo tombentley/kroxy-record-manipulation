@@ -19,15 +19,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.ValidationException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonDomainValidateConfig;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
 /**
  * Unframed-mode behaviour: the mode is decided by {@code service} presence and nothing else; unframed members are

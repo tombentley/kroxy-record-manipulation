@@ -8,7 +8,7 @@
  * The JSON (Jackson {@code JsonNode}) binding for path selection.
  *
  * <h2>What this is for</h2>
- * <p>This package is the per-format binding of {@code manipulation-path-core} to Jackson trees: it owns the
+ * <p>This package is the per-format binding of {@code manipulation.core.path} to Jackson trees: it owns the
  * walk over a {@link com.fasterxml.jackson.databind.JsonNode}, consumes the compiled program produced by
  * {@code PathProgram.compile(String)} and delivers the core's {@code Match} contract for every position the
  * program selects. The grammar, the compiler, the locator builder and the depth cap live in the core; nothing

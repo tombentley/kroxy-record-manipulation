@@ -21,28 +21,28 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathCompileException;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.ValidationException;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathCompileException;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ParseOptions;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonDomainValidateConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonDomainValidateConfig.SubCheck;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonDomainValidateConfig.Validation;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.path.JsonPathBinding;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CheckContext;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CheckOutcome;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CheckValue;
@@ -397,7 +397,7 @@ public final class JsonDomainValidate implements PayloadTransformService<JsonDom
                                 + "built-in JSON compiler produces");
             }
             @Nullable
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
+            io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId carried = member.schemaId();
             if (carried != null && !carried.equals(entry.schemaId())) {
                 throw new PermanentTransformException(
                         "the member's carried identity disagrees with its carried entry (" + carried

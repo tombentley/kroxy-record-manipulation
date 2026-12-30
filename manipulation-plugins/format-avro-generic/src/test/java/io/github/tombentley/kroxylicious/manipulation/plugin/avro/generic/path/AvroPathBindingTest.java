@@ -20,9 +20,9 @@ import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.util.Utf8;
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

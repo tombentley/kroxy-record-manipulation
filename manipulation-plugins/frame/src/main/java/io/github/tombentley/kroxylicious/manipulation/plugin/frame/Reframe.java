@@ -17,18 +17,18 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.plugin.frame.config.ReframeConfig;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 /**
  * The slim re-framing capability: re-tags a member a resolving step has seen, for a target schema id, under the
@@ -128,7 +128,7 @@ public final class Reframe implements PayloadTransformService<ReframeConfig> {
                 throw new PluginConfigurationException(
                         "the schema registry service '" + config.targetService() + "' resolved to null");
             }
-            List<io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler> loaded = client.compilers().all();
+            List<io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler> loaded = client.compilers().all();
             FramingSupport.requireAnyCompilers(loaded);
         }
         else {
@@ -158,7 +158,7 @@ public final class Reframe implements PayloadTransformService<ReframeConfig> {
                 return CompletableFuture.completedFuture(Result.value(member));
             }
             // byte-carrying member a resolving step produced ahead of this one
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carriedId = member.schemaId();
+            io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId carriedId = member.schemaId();
             if (carriedId == null) {
                 return CompletableFuture.failedFuture(new PermanentTransformException(
                         "member carries no schema identity; re-framing requires a resolved member (prepend SchemaResolution)"));
@@ -170,7 +170,7 @@ public final class Reframe implements PayloadTransformService<ReframeConfig> {
                                 + "reader for its raw type (ReadAvro / ReadJson)"));
             }
             @edu.umd.cs.findbugs.annotations.Nullable
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
+            io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing = member.framing();
             if (framing == null) {
                 // an unframed member has no framing to re-emit; introducing one is not this step's job
                 return CompletableFuture.failedFuture(new PermanentTransformException(
@@ -184,10 +184,10 @@ public final class Reframe implements PayloadTransformService<ReframeConfig> {
                                 + "'; this writer supports the header framing and the confluent magic-byte framing only"));
             }
             final int carriedIdValue;
-            if (carriedId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId contentId) {
+            if (carriedId instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId contentId) {
                 carriedIdValue = contentId.value();
             }
-            else if (carriedId instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32 globalId) {
+            else if (carriedId instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32 globalId) {
                 carriedIdValue = globalId.value();
             }
             else {
@@ -242,7 +242,7 @@ public final class Reframe implements PayloadTransformService<ReframeConfig> {
 
         private Result<Payload> reframe(Payload member, @edu.umd.cs.findbugs.annotations.Nullable SchemaEntry target, int carriedId,
                                         int targetId, String carriedEncoding, String carriedRawType, String encoding) {
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
+            io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing = member.framing();
             String family = framing.family();
             String headerName = framing.header();
             int idBytes = framing.idBytes();
@@ -284,15 +284,15 @@ public final class Reframe implements PayloadTransformService<ReframeConfig> {
         }
 
         /** The typed identity for the target id — the same kind as the carried one. */
-        private static io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId targetIdOf(int carriedId, int targetId, Payload member) {
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
+        private static io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId targetIdOf(int carriedId, int targetId, Payload member) {
+            io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId carried = member.schemaId();
             if (carriedId == targetId) {
                 return carried;
             }
-            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32) {
-                return new io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32(targetId);
+            if (carried instanceof io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32) {
+                return new io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32(targetId);
             }
-            return new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(targetId);
+            return new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(targetId);
         }
 
         private @edu.umd.cs.findbugs.annotations.Nullable String rawTypeOf(String encoding) {

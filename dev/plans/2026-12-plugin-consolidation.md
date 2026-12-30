@@ -1,8 +1,9 @@
 # Plugin/module consolidation and package regularisation
 
-**Status:** in execution — phases 1 and 2 are done (2026-12-30). D7 and D8 were amended by maintainer ruling
+**Status:** in execution — phases 1, 2 and 3 are done (2026-12-30). D7 and D8 were amended by maintainer ruling
 during phase 2 so the shared edit-model internals stay in `manipulation-core` as `manipulation.core.internal`
-instead of moving to the engine (see the ruling note under D7).
+instead of moving to the engine (see the ruling note under D7). Phase 3 moved `manipulation-path-core` into
+`manipulation-core` as `manipulation.core.path` (D5) as part of the package rename.
 **Date:** 2026-12-30
 **Owner:** repository maintainer
 

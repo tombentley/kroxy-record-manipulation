@@ -29,11 +29,6 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-path-core</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
             <groupId>dev.cel</groupId>
             <artifactId>cel</artifactId>
         </dependency>

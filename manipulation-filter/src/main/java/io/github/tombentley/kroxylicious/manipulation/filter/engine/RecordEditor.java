@@ -8,9 +8,9 @@ package io.github.tombentley.kroxylicious.manipulation.filter.engine;
 
 import java.util.concurrent.CompletionStage;
 
-import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

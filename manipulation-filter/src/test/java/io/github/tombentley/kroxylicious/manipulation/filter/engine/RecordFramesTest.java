@@ -30,9 +30,9 @@ import io.kroxylicious.kafka.common.record.internal.SimpleRecord;
 import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 import io.kroxylicious.testing.filter.record.RecordTestUtils;
 
-import io.github.tombentley.kroxylicious.manipulation.records.BatchEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits.WhenAbsent;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.BatchEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderEdits.WhenAbsent;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;

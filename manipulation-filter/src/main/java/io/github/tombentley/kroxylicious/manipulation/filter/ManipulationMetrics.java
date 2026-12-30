@@ -32,7 +32,7 @@ public final class ManipulationMetrics {
     public static final String CATEGORY_LABEL = "category";
 
     /** The name of the counter of records processed by the manipulation pipeline. */
-    public static final String RECORDS = "manipulation.records";
+    public static final String RECORDS = "manipulation.core.record";
     /** The name of the counter of failures observed while applying manipulations. */
     public static final String ERRORS = "manipulation.errors";
     /** The name of the counter of failures absorbed while applying manipulations. */

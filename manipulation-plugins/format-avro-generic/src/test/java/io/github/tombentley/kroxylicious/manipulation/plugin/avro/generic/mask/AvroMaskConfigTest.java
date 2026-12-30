@@ -16,8 +16,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroMaskConfig;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 
 /**
  * Startup behaviour: configuration is bound and validated before the registry is ever consulted. Every

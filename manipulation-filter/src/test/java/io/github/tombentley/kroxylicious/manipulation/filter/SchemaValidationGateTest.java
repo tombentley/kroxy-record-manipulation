@@ -18,6 +18,11 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.ApplyTo;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.Chain;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.FailOnNull;
@@ -26,11 +31,6 @@ import io.github.tombentley.kroxylicious.manipulation.plugin.steps.SchemaValidat
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ChainConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.SchemaValidationConfig;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 /**
  * The composition the presence model exists for: {@code Chain[FailOnNull, SchemaResolution, ReadAvro, SchemaValidation, …]}
@@ -119,7 +119,7 @@ class SchemaValidationGateTest {
         }
         catch (Exception e) {
             Throwable cause = unwrap(e);
-            Assertions.assertThat(cause).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
+            Assertions.assertThat(cause).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class);
             Assertions.assertThat(cause.getMessage()).contains("FailOnNull");
             Assertions.assertThat(registry.requestCount())
                     .as("the gate failed before the resolver fetched anything")
@@ -151,6 +151,6 @@ class SchemaValidationGateTest {
         StepOutcome outcome = transform.transform(
                 input(null, SchemaValidationSupport.framed(1, SchemaValidationSupport.avroWidget("gadget", 7)))).toCompletableFuture().get();
 
-        Assertions.assertThat(outcome).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit.class);
+        Assertions.assertThat(outcome).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit.class);
     }
 }

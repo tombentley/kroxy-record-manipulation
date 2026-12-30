@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CompiledValidation;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.ValidationEntry;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.ValidationSubCheck;

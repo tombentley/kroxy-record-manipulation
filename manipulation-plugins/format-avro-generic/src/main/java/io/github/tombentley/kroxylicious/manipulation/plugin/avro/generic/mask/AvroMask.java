@@ -21,27 +21,27 @@ import org.slf4j.LoggerFactory;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathCompileException;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathCompileException;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.CarriedAvro;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroMaskConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroMaskConfig.Mask;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.path.AvroPathBinding;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.path.AvroSchemaEnumeration;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -374,7 +374,7 @@ public final class AvroMask implements PayloadTransformService<AvroMaskConfig> {
          * absent, the masking fails permanently naming the key rather than corrupt the re-encoded bytes.
          */
         private PayloadCodec<Object> outputShell(Payload member, Schema schema) {
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
+            io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing = member.framing();
             if (framing != null) {
                 return CarriedAvro.shellFor(framing, member.schemaId(), schema, framing.encoding());
             }

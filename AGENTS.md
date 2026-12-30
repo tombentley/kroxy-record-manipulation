@@ -8,15 +8,11 @@ per-module README requirement, in detail. Everything else defers to `CONTRIBUTIN
 **Every module in this repository carries a `README.md`, and every future module must carry one from its first
 commit.** For this rule, "module" means any of:
 
-- each entry in `<modules>` of the parent `pom.xml` (today: `manipulation-core`, `manipulation-sdk`,
-  `manipulation-budget`, `manipulation-filter`, `manipulation-plugins`,
-  `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`,
+- each entry in `<modules>` of the parent `pom.xml` (today: `manipulation-core`,
+  `manipulation-filter`, `manipulation-plugins` (the aggregator, with the children `steps`, `frame`,
+  `format-json-jackson2`, `format-avro-generic` — one `manipulation-plugins` subtree, one README per module),
+  `manipulation-validation-check`,
   `manipulation-registry-confluent`,
-  `manipulation-avro-mask`,
-  `manipulation-frame`,
-  `manipulation-path-core`,
-  `manipulation-json-path`, `manipulation-avro-path`,
-  `manipulation-validation-check`, `manipulation-json-validate`, `manipulation-avro-validate`,
   `manipulation-test-plugins`, `manipulation-it`, `docs`);
 - everything under `demo/` (`demo/rig/`, the shared infrastructure, and each scenario directory —
   standalone demonstrations, not reactor modules).

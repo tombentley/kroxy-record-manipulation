@@ -7,7 +7,7 @@ package io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.path;
 
 import org.apache.avro.Schema;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;

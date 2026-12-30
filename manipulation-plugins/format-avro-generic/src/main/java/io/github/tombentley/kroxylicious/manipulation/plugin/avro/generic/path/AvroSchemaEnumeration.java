@@ -13,9 +13,9 @@ import java.util.Set;
 
 import org.apache.avro.Schema;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Segment;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Selector;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Segment;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Selector;
 
 /**
  * The schema-enumeration mode of the Avro binding: decides, from the type graph of a compiled

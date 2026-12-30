@@ -72,7 +72,7 @@ the wiring are internal and carry comments, not API commitments.
 | NFR-SAFE-02 | `passthrough` is opt-in, never default; configuration errors fail startup. | `ErrorPolicy` (`config`); `proxy-user-reference.adoc#startup-validation` |
 | NFR-PERF-01 | Steps do not block the assembly thread; stages may complete on any thread and are marshalled back to the assembly executor. | `RecordManipulationFilter`; `TransformOptions#executor` |
 | NFR-RES-01 | Record-processing memory is bounded by `resourceControl.inflightBudgetBytes` (default 128 MiB) by admission, never by dropping records — the reservation is an *estimate* (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating), not a heap quota, and `available()` may read negative while an oversized acquisition is outstanding; waiters never time out (the proxy's ~20 s deferred-stage timeout is the enclosing design's backstop, not this module's); decode caps (`decompressedBatchLimitBytes`, `maxRecordsPerBatch`) are the decompression-bomb backstop. | `ResourceControl`, `MessageCharge` (`manipulation-filter`), `filter.budget.InflightBudget`, `manipulation.filter.engine.RecordStreamDecoder` |
-| NFR-OBS-01 | Publishes `manipulation.records`, `manipulation.errors{policy,category}`, `manipulation.absorbed{absorber,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags — and the budget meters `manipulation.budget.permits_held`, `.waiters`, `.acquire_wait`, `.releases` on the Micrometer global registry (no per-tenant/per-topic tags — cardinality is bounded). | `ManipulationMetrics`, `filter.budget.BudgetMetrics` |
+| NFR-OBS-01 | Publishes `manipulation.core.record`, `manipulation.errors{policy,category}`, `manipulation.absorbed{absorber,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags — and the budget meters `manipulation.budget.permits_held`, `.waiters`, `.acquire_wait`, `.releases` on the Micrometer global registry (no per-tenant/per-topic tags — cardinality is bounded). | `ManipulationMetrics`, `filter.budget.BudgetMetrics` |
 | NFR-OBS-02 | Every failure is logged at WARN with topic, partition, direction, policy, category, stepIndex and plugin; every absorption is logged at WARN (once per failed block) with the origin attribution (stepIndex, plugin) and the absorber's attribution (policy, or absorber and absorberStepIndex). | `reportFailure`, the `FailureReporter` in `recordTransformFor` |
 
 Collaborates on: FR-PLG-01 (`ApplyTo` and its YAML binding `ApplyToConfig` live in `manipulation-steps`).
@@ -149,7 +149,7 @@ failures (`UNKNOWN_SERVER_ERROR`) — the filter does not hide them.
 
 Proxy Users: [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) is the configuration reference — schema,
 selection semantics, error handling, resource control, metrics. Plugin developers: read
-[docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) and the `spi.record` package documentation; this
+[docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) and the `core.record` package documentation; this
 module is not an API surface for them. This repo's own plugins (`manipulation-steps`,
 `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`) are the worked examples.
 

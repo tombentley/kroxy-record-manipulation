@@ -13,7 +13,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,9 +42,9 @@ class CoEvaluationTest {
     /**
      * The orchestration a format plugin performs — one member, one entry, a known match list.
      */
-    private static List<io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem> overMember(
-                                                                                                                 CompiledValidation compiled,
-                                                                                                                 List<Integer> matchedValues) {
+    private static List<io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem> overMember(
+                                                                                                                  CompiledValidation compiled,
+                                                                                                                  List<Integer> matchedValues) {
         ValidationEntry entry = compiled.entry();
         ProblemCollector collector = new ProblemCollector();
         long count = matchedValues.size();
@@ -71,7 +71,7 @@ class CoEvaluationTest {
     @Test
     void minMatchesOneRejectsAnAbsentRequiredPositionWithoutChecking() {
         CompiledValidation compiled = intEntry(entry("$.card.number", "card-number-format", 1, null));
-        List<io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem> problems = overMember(compiled, List.of());
+        List<io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem> problems = overMember(compiled, List.of());
         assertThat(problems).singleElement().satisfies(p -> {
             assertThat(p.code()).isEqualTo("card-number-format");
             assertThat(p.locator()).isEmpty();
@@ -88,7 +88,7 @@ class CoEvaluationTest {
     @Test
     void minMatchesZeroChecksTheValueWhenPresent() {
         CompiledValidation compiled = intEntry(entry("$.nickname", "nickname-rule", 0, null));
-        List<io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem> problems = overMember(compiled, List.of(3));
+        List<io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem> problems = overMember(compiled, List.of(3));
         assertThat(problems).singleElement().satisfies(p -> {
             assertThat(p.code()).isEqualTo("nickname-rule");
             assertThat(p.locator()).isEqualTo("/x0");
@@ -98,7 +98,7 @@ class CoEvaluationTest {
     @Test
     void maxMatchesRejectsExcessMatchesButStillChecksEachElement() {
         CompiledValidation compiled = intEntry(entry("$.phones", "too-many-phones", 0, 2L));
-        List<io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem> problems = overMember(compiled, List.of(1, 7, 3)); // three matches, two failing the check, max 2
+        List<io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem> problems = overMember(compiled, List.of(1, 7, 3)); // three matches, two failing the check, max 2
         // one cardinality problem + two check failures, cardinality first
         assertThat(problems).extracting(p -> p.locator() + "|" + p.code())
                 .containsExactly("|too-many-phones", "/x0|too-many-phones", "/x2|too-many-phones");
@@ -108,7 +108,7 @@ class CoEvaluationTest {
     void maxMatchesZeroAssertsAbsenceAndFailsOnAnyMatch() {
         CompiledValidation compiled = intEntry(entry("$.fax", "no-fax", 0, 0L));
         assertThat(overMember(compiled, List.of())).isEmpty();
-        List<io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem> problems = overMember(compiled, List.of(1)); // one match, failing the check too
+        List<io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem> problems = overMember(compiled, List.of(1)); // one match, failing the check too
         assertThat(problems).hasSize(2);
         assertThat(problems.get(0).locator()).isEmpty(); // cardinality first
         assertThat(problems.get(1).locator()).isEqualTo("/x0");
@@ -117,7 +117,7 @@ class CoEvaluationTest {
     @Test
     void minFailureSkipsTheCheckNoDoubleReport() {
         CompiledValidation compiled = intEntry(entry("$.a", "code-a", 2, null));
-        List<io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem> problems = overMember(compiled, List.of(1)); // one match, min two, value failing
+        List<io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem> problems = overMember(compiled, List.of(1)); // one match, min two, value failing
         assertThat(problems).singleElement().satisfies(p -> assertThat(p.locator()).isEmpty());
     }
 

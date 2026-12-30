@@ -22,17 +22,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.ValidationException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonDomainValidateConfig;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 /**
  * Framed-mode behaviour: the member is Confluent-framed JSON; the registry is consulted for the schema (used
@@ -115,7 +115,7 @@ class JsonDomainValidateFramedTest {
     }
 
     /** The entry the resolving step would have fetched and compiled, fetched from the in-process registry. */
-    private io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry carriedEntry(int schemaId) {
+    private io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry carriedEntry(int schemaId) {
         try {
             return client.schemaForIdAsync(schemaId).toCompletableFuture().join();
         }
@@ -141,7 +141,7 @@ class JsonDomainValidateFramedTest {
         return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.ConfluentJsonCodec(schemaId),
                 tree, ByteBuffer.wrap(framed),
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "JSON",
+                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(schemaId), "JSON",
                 carriedEntry(schemaId));
     }
 

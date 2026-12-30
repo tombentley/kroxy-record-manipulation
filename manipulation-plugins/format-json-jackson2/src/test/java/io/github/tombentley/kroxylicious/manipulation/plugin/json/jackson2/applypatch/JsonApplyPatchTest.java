@@ -22,14 +22,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.ReadTrackingContext;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonApplyPatchConfig;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -525,23 +525,24 @@ class JsonApplyPatchTest {
 
     // ── framed members: an edit must re-emit the framing with the carried identity ──
 
-    private static final io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId FILE_ID = new io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId(
+    private static final io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId FILE_ID = new io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId(
             "JSON", "ab".repeat(32));
 
-    private static io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry jsonEntry(
-                                                                                                     io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId id) {
+    private static io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry jsonEntry(
+                                                                                                    io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId id) {
         Object artifact = new io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaCompiler()
                 .compile(id, "{\"type\":\"object\"}");
-        return io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry.of(
+        return io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry.of(
                 id, "JSON",
-                Map.of(io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType.Jackson2.INSTANCE, artifact),
+                Map.of(io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType.Jackson2.INSTANCE, artifact),
                 Map.of());
     }
 
     /** Builds a framed member by reading it the way the pipeline does: the identity rides the tree. */
     private static Payload readFramed(long id, String document) {
-        io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId schemaId = new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId((int) id);
-        io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry entry = jsonEntry(schemaId);
+        io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId schemaId = new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(
+                (int) id);
+        io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry entry = jsonEntry(schemaId);
         byte[] body = document.getBytes(StandardCharsets.UTF_8);
         byte[] member = frame(id, body);
         Payload.SchemaTagged tagged = Payload.SchemaTagged.of(entry.schemaId(), "JSON", entry,
@@ -589,7 +590,7 @@ class JsonApplyPatchTest {
 
     @Test
     void editingAnUnframedMemberKeepsItsFileModeIdentity() {
-        io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry entry = jsonEntry(FILE_ID);
+        io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry entry = jsonEntry(FILE_ID);
         ObjectNode carried = MAPPER.createObjectNode().put("cvv", "123").put("keep", "me");
         Payload member = Payload.Tree.of(codec, carried, null, FILE_ID, "JSON", entry);
 
@@ -606,11 +607,11 @@ class JsonApplyPatchTest {
     void editingANonJsonTreeFailsNamingTheRawType() {
         ObjectNode carried = MAPPER.createObjectNode().put("cvv", "123");
         Payload member = Payload.Tree.of(codec, carried, null,
-                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(7), "AVRO", null);
+                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(7), "AVRO", null);
 
         Throwable t = failureOf(configure("[{\"op\":\"remove\",\"path\":\"/cvv\"}]").apply(member, PayloadContext.simple()));
 
-        assertThat(t).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException.class);
+        assertThat(t).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException.class);
         assertThat(t.getMessage()).contains("AVRO");
     }
 }

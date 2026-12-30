@@ -41,13 +41,13 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.records.HeaderEdits;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderEdits;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
 
 @Plugin(configType = StaticHeader.Config.class)
 public final class StaticHeader implements RecordTransformService<StaticHeader.Config> {
@@ -85,7 +85,7 @@ can usefully act on a failure — clear the member, stamp an error marker — ov
 `recover(failure, input)` and complete it with a `StepEdit`; that absorbs the failure.
 See <<errors>>.
 . Register the plugin by putting its fully-qualified class name in your jar's
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService`:
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService`:
 +
 [source]
 ----

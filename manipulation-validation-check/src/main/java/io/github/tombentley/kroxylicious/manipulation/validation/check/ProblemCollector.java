@@ -9,8 +9,8 @@ package io.github.tombentley.kroxylicious.manipulation.validation.check;
 import java.util.ArrayList;
 import java.util.List;
 
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ParseOptions;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
 
 /**
  * Assembles the problems for one member: one {@link ValidationProblem} per failing sub-check per position, plus

@@ -11,7 +11,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

@@ -20,22 +20,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.ReadJsonConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.WriteJsonConfig;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -300,7 +300,7 @@ class WriteJsonTest {
     }
 
     private record ForeignFramingJsonCodec(String encoding)
-            implements PayloadCodec<JsonNode>, io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec {
+            implements PayloadCodec<JsonNode>, io.github.tombentley.kroxylicious.manipulation.core.payload.FramedCodec {
         @Override
         public CodecTag tag() {
             return new CodecTag(ForeignFramingJsonCodec.class, 42L);
@@ -322,8 +322,8 @@ class WriteJsonTest {
         }
 
         @Override
-        public @edu.umd.cs.findbugs.annotations.Nullable io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing() {
-            return new io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing() {
+        public @edu.umd.cs.findbugs.annotations.Nullable io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing() {
+            return new io.github.tombentley.kroxylicious.manipulation.core.payload.Framing() {
                 @Override
                 public String family() {
                     return "glue";
@@ -358,7 +358,7 @@ class WriteJsonTest {
     }
 
     private record MalformedConfluentJsonCodec(String encoding, @edu.umd.cs.findbugs.annotations.Nullable String headerOverride)
-            implements PayloadCodec<JsonNode>, io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec {
+            implements PayloadCodec<JsonNode>, io.github.tombentley.kroxylicious.manipulation.core.payload.FramedCodec {
         @Override
         public CodecTag tag() {
             return new CodecTag(MalformedConfluentJsonCodec.class, 42L);
@@ -380,8 +380,8 @@ class WriteJsonTest {
         }
 
         @Override
-        public @edu.umd.cs.findbugs.annotations.Nullable io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing() {
-            return new io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing() {
+        public @edu.umd.cs.findbugs.annotations.Nullable io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing() {
+            return new io.github.tombentley.kroxylicious.manipulation.core.payload.Framing() {
                 @Override
                 public String family() {
                     return "confluent";

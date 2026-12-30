@@ -15,13 +15,13 @@ import org.apache.avro.Schema;
 import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericRecord;
 
-import io.github.tombentley.kroxylicious.manipulation.path.core.DepthGuard;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Locator;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Match;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.path.core.PathTooDeepException;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Segment;
-import io.github.tombentley.kroxylicious.manipulation.path.core.Selector;
+import io.github.tombentley.kroxylicious.manipulation.core.path.DepthGuard;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Locator;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Segment;
+import io.github.tombentley.kroxylicious.manipulation.core.path.Selector;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

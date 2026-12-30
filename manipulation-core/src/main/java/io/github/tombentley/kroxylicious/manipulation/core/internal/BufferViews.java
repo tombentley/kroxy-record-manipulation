@@ -11,7 +11,7 @@ import java.nio.ByteBuffer;
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * Helpers for the buffer-view contract stated in the {@code manipulation.records} package documentation:
+ * Helpers for the buffer-view contract stated in the {@code manipulation.core.record} package documentation:
  * every buffer the views hand out is an independent read-only view; position and limit belong to the caller.
  *
  * <p>Internal to the project: public only so the edit model and the wire encoder (in {@code manipulation-filter})

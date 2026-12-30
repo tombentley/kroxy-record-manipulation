@@ -28,11 +28,6 @@
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-core</artifactId>
         </dependency>
-        <!-- The path grammar (the selection library) -->
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-path-core</artifactId>
-        </dependency>
         <!-- The check engine: CheckValue, CompiledValidation (untyped), ProblemCollector, ValidationEntry -->
         <dependency>
             <groupId>${project.groupId}</groupId>

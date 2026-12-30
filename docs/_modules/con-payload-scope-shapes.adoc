@@ -23,7 +23,7 @@ do the work, and return `Payload.ofBytes(...)` — see <<byte-oriented>>.
 write it back — see <<codec-using>>.
 
 Both shapes are payload-scope plugins: they are registered through
-`META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`,
+`META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService`,
 referenced from configuration only as the `via:` of an `ApplyTo` step — never directly
 in `steps:` — and they are the units a `Chain` composes.
 

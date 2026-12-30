@@ -31,14 +31,14 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.RegistryUnavailableException;
-import io.github.tombentley.kroxylicious.manipulation.schema.model.exception.SchemaNotFoundException;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryUnavailableException;
+import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaNotFoundException;
+import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

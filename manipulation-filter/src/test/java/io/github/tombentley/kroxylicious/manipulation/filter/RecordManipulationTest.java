@@ -19,6 +19,11 @@ import io.kroxylicious.proxy.authentication.User;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.kroxylicious.proxy.plugin.UnknownPluginInstanceException;
 
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.CompressionTarget;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
@@ -35,11 +40,6 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.ApplyTo;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
-import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.EchoPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.RecordingPlugin;
 
@@ -288,7 +288,7 @@ class RecordManipulationTest {
     void payloadScopePluginCannotBeAddressedDirectlyFromSteps() {
         // EchoPayload is a payload-scope (L2) plugin; steps are record-scope (L1) plugins
         var context = new FakeFactoryContext()
-                .with(io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService.class, "EchoPayload", new EchoPayload());
+                .with(io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService.class, "EchoPayload", new EchoPayload());
         var config = config(manipulation(when(Direction.INTO_CLUSTER),
                 new Then(null, null, List.of(new StepConfig("EchoPayload", java.util.Map.of())), null)));
 
@@ -328,7 +328,7 @@ class RecordManipulationTest {
     void applyToViaAPayloadScopePluginIsConfiguredAtStartup() {
         var context = new FakeFactoryContext()
                 .with(RecordTransformService.class, "ApplyTo", new ApplyTo())
-                .with(io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService.class, "EchoPayload", new EchoPayload());
+                .with(io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService.class, "EchoPayload", new EchoPayload());
         var config = config(manipulation(when(Direction.INTO_CLUSTER),
                 new Then(null, null, List.of(applyTo("EchoPayload", new EchoPayload.Config())), null)));
 

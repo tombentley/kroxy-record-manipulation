@@ -11,7 +11,7 @@
  * <p>{@link io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaCompiler
  * AvroSchemaCompiler} is discovered by the proxy runtime as a {@code @Plugin} of the schema model's
  * {@code SchemaCompiler} plugin type (listed in
- * {@code META-INF/services/io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler}); it is
+ * {@code META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler}); it is
  * the open extension point for the flavor, not a code path inside a client. Its artifact is
  * {@link io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaParser
  * AvroSchemaParser}: a {@code PayloadParser<Object>} owning the strict pre-flight walk (bounded item budget,
@@ -25,7 +25,7 @@
  * <p>{@link io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ReadAvro ReadAvro} is the
  * Avro arm of the read stage, discovered by the proxy runtime as a {@code @Plugin} of the SPI's
  * {@code PayloadTransformService} plugin type (listed in
- * {@code META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService};
+ * {@code META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService};
  * the plugin type name is {@code ReadAvro}). It requires a member a resolving step has already attached an
  * identity to ({@code Payload.SchemaTagged} of raw type AVRO, with the compiled entry riding it), decodes the
  * member exactly once — binary through the bounded validating artifact read (the pre-flight walk always on),

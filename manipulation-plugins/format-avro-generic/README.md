@@ -10,7 +10,7 @@ runtime; the reader, the writer, `AvroDomainValidate` and `AvroMask` are configu
 
 ## What this module does
 
-`AvroSchemaCompiler` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler`)
+`AvroSchemaCompiler` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler`)
 compiles a registry-served `AVRO` schema document into a compiled artifact at fetch time. Its artifact is
 `AvroSchemaParser`, one object owning parse and check — a `PayloadParser<Object>` consumed by the pipeline as a
 payload-scope step's head, exposing the compiled `Schema` for the codec plan. The parse is two passes: an
@@ -19,7 +19,7 @@ materialising read bounded by the walk. For a caller that carries the datum alre
 once at its head), `AvroSchemaParser#validate(Object, ParseOptions)` checks the tree structurally — no re-read,
 no re-decode. The raw type (`AVRO`) and the tree token (`avro-generic`) are stable.
 
-`ReadAvro` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`;
+`ReadAvro` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService`;
 the plugin type name is `ReadAvro`) is the read stage for Avro members. It requires a member a resolving step
 has already seen — a `Payload.SchemaTagged` of raw type `AVRO` with the compiled entry riding it — decodes the
 member exactly once (binary: through the bounded validating artifact read, the pre-flight walk always on and
@@ -51,11 +51,11 @@ the inner encodings the framed shells wrap — and the shells themselves, one fi
 `manipulation-registry-confluent`; registry access is the compiler's business and it fetches nothing;
 validation for other formats is not here.
 
-The `path` subpackage (`plugin.avro.generic.path`) is the Avro binding of `manipulation-path-core`: the
+The `path` subpackage (`plugin.avro.generic.path`) is the Avro binding of `manipulation-core`'s path-selection library (`core.path`): the
 schema-context walk over Avro generic trees, the RFC 6901 locator built from record field names, map keys and
 array indices, `Match` delivery with the position pinned to the Avro `Schema`, and the schema-enumeration mode
 (`AvroSchemaEnumeration`) that decides — from the type graph alone — whether a selector can ever select a
-position (the engine behind zero-candidate poisoning). It depends on `manipulation-path-core` and
+position (the engine behind zero-candidate poisoning). It depends on `manipulation-core` (`core.path`) and
 `org.apache.avro:avro` only.
 
 `AvroDomainValidate` (`@Plugin`, payload-scope; `plugin.avro.generic.validate`) runs business-domain checks — CEL
@@ -153,7 +153,7 @@ duplicate capabilities fail configuration).
 - **`formatLimitKeys()` declares what the artifact honours** — `avro.maxDeclaredItems`, `avro.preFlightWalk`;
   keys are matched at configure time against the pipeline's limits.
 - **Dependency direction:** format → schema-model, format → framing (the shells compose the framing
-  primitives), format → `manipulation-path-core` and format → `manipulation-validation-check`; framing never
+  primitives), format → `manipulation-core` (`core.path` — the grammar) and format → `manipulation-validation-check`; framing never
   depends on format — no cycles. Plugins never depend on `manipulation-filter` (enforced by the aggregator's
   W1/W2 rules). The reader depends on nothing in-repo beyond those and the SPI.
 - **The wire encoding is a reader concern, configured on the reader, never on the resolver.** `ReadAvro{encoding}`
@@ -207,7 +207,7 @@ documentation — is the contract.
 - `manipulation-registry-confluent` — the wire framing and the registry client
 - `manipulation-plugins/frame` (`manipulation-frame`) — `SchemaResolution`, the resolving head whose `SchemaTagged` members `ReadAvro` decodes
 - `manipulation-plugins/format-json-jackson2` — the sibling format module (JSON)
-- `manipulation-path-core` — the selector grammar the `.path` binding executes
+- `manipulation-core` (`manipulation.core.path`) — the selector grammar the `.path` binding executes
 - `manipulation-validation-check` — the check engine `AvroDomainValidate` runs
 - `manipulation-steps` — `ApplyTo`/`Chain`, under which this module's plugins are typically nested
 - [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) — the enforcer section

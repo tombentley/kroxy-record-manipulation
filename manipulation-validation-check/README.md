@@ -101,10 +101,10 @@ file) is the Proxy User's call to make.
 - **`this` is the whole document.** Cross-field invariants (`this['end'] >= this['start']`) need no grammar
   change; one sub-check = one position-kind = one message.
 - **Problems are data; the exception is elsewhere.** This module produces `ValidationProblem`s; the plugin
-  throws `ValidationException` (spi.error) when problems exist — never `SchemaConformanceException`. The two
+  throws `ValidationException` (core.error) when problems exist — never `SchemaConformanceException`. The two
   are distinct failure classes by ruling.
-- **No path-core leak, no format leak.** The entry holds the compiled `PathProgram` (that is the one
-  path-core type this module needs); locators are plain strings end-to-end, as in the SPI.
+- **No path-library leak beyond the one type, and no format leak.** The entry holds the compiled
+  `PathProgram` (the one `core.path` type this module needs); locators are plain strings end-to-end, as in the SPI.
 
 ## Using it
 
@@ -121,7 +121,7 @@ exists so you know where to read.
 
 - the format path bindings (not yet landed) — they own the walk and produce the `Match`es
 - `manipulation-core` — `ValidationException`, `ValidationProblem`, `ParseOptions` (the sink bounds)
-- `manipulation-path-core` — the selector grammar and RFC 6901 locators the entry holds
+- `manipulation-core` (`manipulation.core.path`) — the selector grammar and RFC 6901 locators the entry holds
 - `dev/plans/2026-12-domain-validation.md` — the owning plan; the Avro/Protobuf/JSON companions carry the
   per-format conversion matrices
 - `dev/adrs/0026-domain-validation-kind-discriminated-checks.md` — the nested grammar, exhaustiveness and the
