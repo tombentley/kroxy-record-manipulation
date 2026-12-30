@@ -1,6 +1,6 @@
 # 0016. Framing is an unfrozen library, one module per framing family; codecs live in format modules
 
-Status: Superseded in part by 0023; 0027 (header framing landed as anticipated: `HeaderFraming` in the family module; the out-of-band descriptor contract generalises it)
+Status: Superseded in part by 0023; 0027 (header framing landed as anticipated: `HeaderFraming` in the family module; the out-of-band descriptor contract generalises it); 0029 (the family module is renamed `manipulation-registry-confluent`)
 Date: 2026-12-17 (decided 2026-12-15)
 Origin: `dev/plans/2026-12-spi-redesign.md` F1–F4, S7, the open-`SchemaEntry` follow-up, G6 (deleted;
 see git history); `026befb`, `fc4bb7d`

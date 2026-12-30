@@ -28,14 +28,15 @@ The refusals, in one place:
 * *Decode-time caps are fail-closed.* Exceeding `decompressedBatchLimitBytes` or
   `maxRecordsPerBatch` aborts the transform before the offending bytes are materialized —
   even under `onError: passthrough`. See <<resource-control>>.
-* *Framing is deframed once, at the head; a framed step without it fails every member permanently.*
+* *Framing is resolved once, at the head; a framed step without it fails every member permanently.*
   Both the magic-byte payload framing (one `0x00` byte, a big-endian 32-bit id, then the
   payload) and the header-carried id framing (a signed big-endian integer — 4 bytes,
   Confluent-style, or 8 bytes, Apicurio-native-style — in a record header, the member's
-  bytes exactly the payload) are supported via the built-in `Deframe` step, which strips
-  the framing once and lets the schema identity ride the payload. Every framed step behind
-  it (`SchemaValidation`, the domain validators, `AvroMask`) fails members permanently, naming
-  the missing step, when the member was not deframed first. See <<deframe>>.
+  bytes exactly the payload) are supported via the built-in `SchemaResolution` step, which
+  reads the id once and lets the schema entry ride the payload. Every step behind it that
+  needs the framing gone — the readers, `SchemaValidation`, the domain validators, `AvroMask`
+  — fails members permanently, naming the missing step, when the member was not resolved first.
+  See <<schema-resolution>>.
 * *`PROTOBUF` schema types are unsupported* and fail the step permanently, by design.
 * *Topic-id resolution failure leaves the topic untouched.* If the proxy cannot resolve
   the name for a topic id, the topic matches no manipulation; the failure is counted

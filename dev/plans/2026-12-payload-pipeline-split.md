@@ -15,7 +15,8 @@ and the new `targetService` both optional, no registry I/O without `targetServic
 compose `SchemaResolution → ReadAvro`/`ReadJson`, the flagship `schema-registry-validate` demo splits AVRO and JSON
 members across two topics (`orders`, `orders-json`; a pipeline names one read step, so one chain cannot read both),
 `DeframeIT` folded into `SchemaResolutionIT`, and `missing-deframe.yaml` renamed
-`missing-schema-resolution.yaml`; all framed demos re-walked end-to-end in the rig. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
+`missing-schema-resolution.yaml`; all framed demos re-walked end-to-end in the rig. PR 7a (docs — ADR 0029; the
+plugin reference pages rewritten for the split head; a migration table module) implemented 2026-12-30. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
 the configured `schema:` block was misplaced — the Avro wire encoding is a reader concern and now lives on
 `ReadAvro` (D8); the resolver carries no encoding. Supersedes the
 `Deframe` / `SchemaRegistryValidate` two-plugin core laid down by ADR 0027 (it amends 0027; it does not undo the
@@ -338,6 +339,25 @@ depend on all three. Core depends on nothing in-repo.
     `ref-plugin-schema-resolution.adoc`, `ref-plugin-read-json.adoc`, `ref-plugin-read-avro.adoc`,
     `ref-plugin-write-*.adoc`, `ref-plugin-schema-validation.adoc`; rewrite `ref-plugin-deframe/schema-registry-validate/reframe.adoc`),
     `con-payload-scope-shapes.adoc`, `proxy-user-reference.adoc` assembly, migration table old → new, `spi-compatibility.adoc`. ~1.5k lines.
+    *(As implemented 2026-12-30: ADR 0029 added and the status lines of 0027/0023/0016 re-pointed to it (the ADRs
+    themselves not rewritten). New pages `ref-plugin-schema-resolution.adoc` (anchor `schema-resolution`),
+    `ref-plugin-read-avro.adoc`, `ref-plugin-read-json.adoc`, `ref-plugin-write-avro.adoc`, `ref-plugin-write-json.adoc`
+    (anchors `read-avro`/`read-json`/`write-avro`/`write-json`) and `ref-migration.adoc` (anchor `migration` — the
+    old → new table, module renames, a migration checklist; included in the Proxy User reference ahead of
+    troubleshooting). `ref-plugin-deframe.adoc` deleted; `ref-plugin-schema-validation.adoc` and
+    `ref-plugin-reframe.adoc` rewritten (the validation anchor `schema-registry-validate` is kept — it is a live
+    link target; the deframe anchor is gone, all `<<deframe>>` references re-pointed to `<<schema-resolution>>`).
+    Every plugin page whose example pipeline named the fused head re-walked (`avro-mask`, `avro-domain-validate`,
+    `json-domain-validate` — pipeline examples gain the read step; failure-table rows and ordering prose updated);
+    `proc-installing.adoc`'s jar table names the new plugins per format module; `con-payload-scope-shapes.adoc`
+    gained the four-stage pipeline framing for plugin authors; `proxy-user-reference.adoc` includes the new pages
+    (head → readers → validation → writers → reframe) and the migration table. `spi-compatibility.adoc` needed no
+    change — the pre-freeze entries already cover the split (PR 1c + PR 4's `PayloadValidatingParser`/`tree()`), and
+    this PR changes no SPI; the touched pages render warning-free under the docs build (`attribute-missing: warn`,
+    fail-on-INFO). The domain-validator and mask pages note the read step ahead of them, and the tree-reuse
+    caveat is worded to match the code of the fetch-path plugins (`AvroMask`, `AvroDomainValidate`,
+    `JsonDomainValidate` — they reuse the carried tree only when a framing descriptor rides the payload, i.e.
+    header framing; otherwise they re-decode the unframed bytes once through the bounded artifact).)*
 11. **PR 7b — Module READMEs + demo READMEs + root README table** per AGENTS.md skeleton (frame module gone;
     core/registry-confluent rows; threat tables: resolution's configure-time compile of trusted local files;
     `ReadJson` override maps as trusted config; unframed passthrough). ~1k lines.

@@ -27,12 +27,24 @@ Both shapes are payload-scope plugins: they are registered through
 referenced from configuration only as the `via:` of an `ApplyTo` step — never directly
 in `steps:` — and they are the units a `Chain` composes.
 
+*Where in the pipeline* a step sits matters as much as its shape. The built-in steps compose a
+four-stage pipeline for schemaful members: **resolve** — `SchemaResolution` attaches the schema
+identity at the head (framed members: strip the framing and fetch the entry; unframed members: attach
+the configured schema) and never parses; **read** — `ReadAvro`/`ReadJson` decode the bytes to a tree,
+exactly once; **operate** — the schema-aware steps (`SchemaValidation`, the domain validators,
+`AvroMask`) consume the carried tree; **write** — the boundary re-encodes via the carried codec (an
+unedited member ships its original bytes verbatim), or an explicit writer step normalises the encoding.
+Your plugin belongs to one of these stages by what it reads: `Payload.Bytes` means "before the read",
+`Payload.SchemaTagged` means "after resolve, before read", `Payload.Tree` means "after read". Payload
+cases are sealed — case-split them explicitly, and treat a case your plugin cannot serve as a
+permanent mis-wiring naming the missing step, never as a silently skipped member.
+
 *Ordering conformance, domain checks and mutation.* Steps cannot enforce ordering across
 `ApplyTo`s or `Chain`s, so when a pipeline both checks and destroys values, compose
-deliberately: **deframing** (`Deframe`) **→ conformance** (`SchemaValidation`) **→
-domain validation** (`AvroDomainValidate`/`JsonDomainValidate`) **→ masking/encryption**.
-The deframer sits at the head — everything behind it sees an unframed member whose schema
-identity rides the payload. The rules of thumb: a check belongs on conforming data — run it after
+deliberately: **resolve** (`SchemaResolution`) **→ read** (`ReadAvro`/`ReadJson`) **→
+conformance** (`SchemaValidation`) **→ domain validation** (`AvroDomainValidate`/`JsonDomainValidate`)
+**→ masking/encryption**. The resolving step sits at the head — everything behind it sees a
+member whose schema identity rides the payload; the read step decodes it exactly once. The rules of thumb: a check belongs on conforming data — run it after
 conformance so it can trust the tree; a check that reads a value belongs before the step that
 destroys it — a mask turns a PAN into a fixed-length stand-in, and every downstream step sees
 the stand-in. The two failure classes stay distinct by construction — a payload that fails its

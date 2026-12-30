@@ -1,7 +1,10 @@
 # 0027. Framing is deframed at the head; the payload carries the schema identity; the carried codec re-frames at the boundary
 
-Status: Accepted
-Date: 2026-12-24
+Status: Superseded in part by 0029 — the fused head is gone (`Deframe` deleted; resolve → read → op →
+write); 0029 keeps this ADR's head/carry/boundary decisions (framing stripped once at the head, the identity
+rides the payload, the boundary re-frames via the carried codec, header framing first-class). This ADR is
+amended, not rewritten
+Date: 2026-12-24 (decided 2026-12-24)
 Origin: `dev/plans/2026-12-framing-pipeline.md` (owner rulings settled 2026-12-24; D2, D3, D6, D7 as
 settled then, module named `manipulation-frame`). Supersedes the per-plugin framing-plumbing pattern;
 amends ADR 0016 (header framing landed as anticipated there) and ADR 0023 (validation on deframed members)

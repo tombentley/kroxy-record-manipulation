@@ -29,9 +29,10 @@ include::../_snippets/snip-services-yaml.adoc[]
   they never construct it themselves. Two manipulations that both reference `registry`
   share one client, one cache and one lifecycle.
 * *Individual services are documented with their types.* The one named service this
-  release ships is `SchemaRegistryClientFactory` — consumed by `Deframe` (the resolving
+  release ships is `SchemaRegistryClientFactory` — consumed by `SchemaResolution` (the resolving
   step, which fetches and compiles the entry at the head of the pipeline), the domain
-  validators and `AvroMask`; see <<schema-registry-validate>> and <<avro-mask>>.
+  validators and `AvroMask` (which re-resolve the carried id for their own artifacts); see
+  <<schema-registry-validate>> and <<avro-mask>>.
 
 // Reused-in: modules/proc-writing-a-named-service.adoc (developer guide) shares the
 // services YAML example through _snippets/snip-services-yaml.adoc.

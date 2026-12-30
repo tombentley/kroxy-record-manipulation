@@ -1,0 +1,90 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#read-avro]
+= ReadAvro
+
+[role="_abstract"]
+The built-in payload-scope `ReadAvro` step is the Avro arm of the read stage: it decodes one `AVRO`
+member from bytes to a generic datum tree, exactly once per member, and carries the identity
+end-to-end. It is nested in an `ApplyTo` step targeting the record's key and/or value — one `ApplyTo`
+per member — right behind a resolving step (`SchemaResolution`). Validation belongs to
+`SchemaValidation`; this step is a strict, bounded decoder, nothing more.
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: SchemaResolution
+            config: { framing: confluent, service: registry }
+          - plugin: ReadAvro
+            config:
+              encoding: binary             # optional; binary (default) | json
+              avroMaxDecodedItems: 1000000 # optional; binary only; 0 disables
+----
+
+== What it accepts, and what it produces
+
+* `Payload.Null` passes through reference-identical, uninspected.
+* `Payload.Empty` — zero bytes is not a conformant payload for any schema — fails permanently.
+* `Payload.Bytes` — a resolving step is not configured — fails permanently naming it
+  (`SchemaResolution`).
+* `Payload.SchemaTagged` of a foreign raw type, or one carrying an id without its entry — fails
+  permanently naming it.
+* `Payload.Tree` — already decoded — fails permanently naming the case (this step belongs right behind
+  the resolving step).
+* On success the member continues as a `Payload.Tree` tagged with the shell for the member's framing — the
+  Confluent shell (magic byte) for an in-band member, the header shell for an out-of-band (header-carried)
+  identity, or the framing-free codec for an unframed member — retaining the original member bytes verbatim
+  (framing included), so an unedited member re-emits byte-identically without re-encoding. The identity triple
+  (`schemaId()`, `rawSchemaType()`, `resolvedSchema()`) rides the tree end-to-end, as it rode the input. One
+  tree per member across the chain: every later step reaches the carried tree through tag equality and never
+  re-parses.
+
+== The wire encoding (`encoding`)
+
+The wire encoding is a reader concern, configured here — never on the resolver (a resolver attaches the
+identity; it does not parse):
+
+* `encoding: binary` (the default) decodes through the bounded validating artifact read. The pre-flight
+  walk is always on for the binary encoding, and `avroMaxDecodedItems` bounds the total number of
+  array/map elements a payload may declare across all blocks of all arrays and maps (default `1000000`;
+  `0` disables, for trusted topics). Bytes left over after the datum fail as ordinary non-conformance. A
+  payload that declares more repetitions than the bound fails before any allocation exists. The walk is a
+  binary-decoder concept and does not apply to the JSON encoding.
+* `encoding: json` decodes through Avro's JSON decoder (`GenericDatumReader` over `jsonDecoder`) — the
+  encoding Avro defines for JSON payloads written against a schema; not interchangeable with JSON Schema
+  documents. No item-count bound exists for the JSON encoding; values are materialised as the reader
+  encounters them. A bare `"null"`-typed schema fails closed rather than producing a null datum, exactly as
+  on the binary path.
+
+A mismatch between the configured encoding and the bytes on the wire fails as ordinary non-conformance,
+permanently — never as a temporary or a registry failure. Configuring `avroMaxDecodedItems` with
+`encoding: json` fails configuration, because the JSON encoding has no declared-items bound to apply to.
+
+The built-in Avro compiler's artifact always honours `avro.maxDeclaredItems`. A member whose `AVRO` entry
+carries no `avro-generic` flavor — none compiled, or one that failed at fetch time — fails permanently at
+record time.
+
+== Failure semantics
+
+Null passes through; empty fails permanently; a missing or foreign identity, or an undecodable member,
+fails permanently — framed or unframed, silently mis-parsed members are not a thing. Registry transport
+failures surface at the resolving step, never here; this step performs no registry I/O of any kind. Failure
+messages carry code + locator only, never payload content or schema text.
+
+.Additional resources
+* <<schema-resolution>> — the head this step composes with
+* <<schema-registry-validate>> — the validation step that consumes the tree
+* <<read-json>> — the JSON sibling
+* <<write-avro>> — the Avro write step, including encoding migration

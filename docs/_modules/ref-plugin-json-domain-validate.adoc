@@ -41,8 +41,10 @@ manipulations:
               plugin: Chain
               config:
                 steps:
-                  - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
+                  - plugin: SchemaResolution   # 1. schema resolved once, at the head — no parse (see <<schema-resolution>>)
                     config: { service: registry, framing: confluent }
+                  - plugin: ReadJson           # 2. the member decoded once, at the read step
+                    config: {}
                   - plugin: JsonDomainValidate
                     config:
                       service: registry              # optional — omit for unframed JSON (no registry)
@@ -58,7 +60,7 @@ manipulations:
                               message: postcode is not a GB format
 ----
 
-For unframed JSON, drop the `services:` block and the `Deframe` step, and drop `service:` from
+For unframed JSON, drop the `services:` block and the `SchemaResolution`/`ReadJson` steps, and drop `service:` from
 the plugin — the member is then parsed as strict JSON:
 
 [source,yaml]
@@ -135,13 +137,14 @@ never an artifact poisoning (`additionalProperties`, `patternProperties`, open o
 [#json-domain-validate-modes]
 == The two modes
 
-**Framed mode** (`service` configured): the member arrives **deframed** — a `Deframe` step ahead
-of this one stripped the Confluent envelope and the payload carries its schema identity
-(`Payload#schemaId()`). The schema, when present, is consulted only for the best-effort
+**Framed mode** (`service` configured): the member arrives **resolved and read** — a `SchemaResolution`
+step ahead of this one attached the schema identity and stripped the framing, and a read step
+(`ReadJson`) decoded the member. The schema, when present, is consulted only for the best-effort
 warning above — this plugin never re-checks conformance; run <<schema-registry-validate>> ahead
-of it if you want schema enforcement. The member is the tree the head decoded, reached through
-the member's own codec tag (no re-parse). A member that was not deframed — raw framed bytes with
-no schema identity — fails permanently naming the missing `Deframe` step, failing closed.
+of it if you want schema enforcement. The tree the read step decoded is reused where the member's
+tag matches; otherwise the member's unframed bytes are parsed once here. A member that was not
+resolved — raw framed bytes with
+no schema identity — fails permanently naming the missing `SchemaResolution` step, failing closed.
 `treeType` pins the flavor when more than one JSON compiler is wired; unconfigured, the
 built-in Jackson 2 compiler applies.
 
@@ -152,7 +155,7 @@ no schema, no framing bytes are read or written. Framed magic-byte members in th
 malformed JSON (fail closed, correct). Duplicate object keys are rejected by the strict parser
 before this plugin ever sees the tree.
 
-There is no half-framed ambiguity: presence of `service` plus a deframed member *is* the
+There is no half-framed ambiguity: presence of `service` plus a resolved member *is* the
 declaration of framing.
 
 == What is checked, per member
@@ -196,7 +199,7 @@ first (configuration order), then check failures in encounter order.
 |===
 | Cause | Category
 
-| Member not deframed (no `Deframe` step ahead; `service` configured) | Permanent
+| Member not resolved (no `SchemaResolution` step ahead; `service` configured) | Permanent
 | Framed bytes in unframed mode (or vice versa) | Permanent (malformed)
 | Schema id not registered (HTTP 404; framed mode) | Permanent
 | The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
@@ -213,7 +216,7 @@ two into one label.
 
 == Ordering with conformance and masking
 
-See <<ordering>> — the rule is the same as for Avro: **deframing → conformance → domain
+See <<ordering>> — the rule is the same as for Avro: **resolve → read → conformance → domain
 validation → masking/encryption**. Domain checks belong on conforming data and before anything
 destroys the values being checked. The JSON steps compose identically:
 
@@ -226,13 +229,15 @@ destroys the values being checked. The JSON steps compose identically:
       plugin: Chain
       config:
         steps:
-          - plugin: Deframe                      # 1. framing stripped once, at the head
+          - plugin: SchemaResolution               # 1. schema resolved once, at the head
             config: { service: registry, framing: confluent }
-          - plugin: SchemaValidation        # 2. the payload conforms to its schema
+          - plugin: ReadJson                     # 2. the member decoded once, at the read step
             config: {}
-          - plugin: JsonDomainValidate            # 3. the values satisfy the business rules
+          - plugin: SchemaValidation        # 3. the payload conforms to its schema
+            config: {}
+          - plugin: JsonDomainValidate            # 4. the values satisfy the business rules
             config: { service: registry, validations: [ … ] }
-          # 3. then any masking/encryption step    # the values may be destroyed only after the checks ran
+          # 5. then any masking/encryption step   # the values may be destroyed only after the checks ran
 ----
 
 == Limitations and notes

@@ -13,7 +13,7 @@
 The built-in payload-scope `SchemaValidation` step enforces that the carried tree conforms
 to the schema resolved for it. It is nested in an `ApplyTo` step targeting the
 record's key and/or value — one `ApplyTo` per member — behind a resolving step and a read
-step in the same pipeline (e.g. `Deframe`, or `SchemaResolution` → `ReadAvro`/`ReadJson`).
+step in the same pipeline (`SchemaResolution` → `ReadAvro`/`ReadJson`).
 
 Typical use is an `INTO_CLUSTER` manipulation with `onError: { policy: respond }`
 (or `fail`): non-conforming records are rejected instead of written to the cluster. The
@@ -21,8 +21,8 @@ step never talks to a registry — the schema entry rides the payload, resolved 
 head of the pipeline — so no named service is configured on this step.
 
 The named service (and its `url`, credentials, cache tuning) is configured on the resolving
-step that fetches the schema — `Deframe` today (`SchemaResolution` in the split pipeline).
-This step needs no service and no `service:` key — the carried entry is authoritative:
+step that fetches the schema — `SchemaResolution`. This step needs no service and no
+`service:` key — the carried entry is authoritative:
 
 [source,yaml]
 ----
@@ -46,13 +46,15 @@ manipulations:
               plugin: Chain
               config:
                 steps:
-                  - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
+                  - plugin: SchemaResolution    # 1. framing stripped, identity attached — no parse (see <<schema-resolution>>)
                     config:
                       service: registry         # required; name of the named service above
                       framing: confluent       # required; confluent | header
-                  - plugin: SchemaValidation   # 2. the carried tree conforms to its schema
+                  - plugin: ReadAvro            # 2. the member decoded once, at the read step (see <<read-avro>>)
+                    config: {}
+                  - plugin: SchemaValidation   # 3. the carried tree conforms to its schema
                     config:
-                      treeType: avro-generic         # optional; pin the flavor (see below)
+                      treeType: avro-generic    # optional; pin the flavor (see below)
 ----
 
 == What is checked
@@ -68,7 +70,7 @@ Per targeted member — the `ApplyTo`'s `recordMember`, one member per step:
   position, unions resolved as the writer resolves them, enum symbols within the schema's
   symbols, fixed bytes of exactly the schema's size, `int` values within int32 and whole).
   For `JSON` the tree is validated against the schema — the strict parse is not re-run; the
-  tree parsed at the head of the pipeline is checked as it is, including after edits by
+  tree parsed at the read step of the pipeline is checked as it is, including after edits by
   earlier steps (the dialect named by the schema's `$schema` keyword is
   honoured — defaulting to 2020-12).
 * Avro additionally offers JVM-global system properties (`org.apache.avro.limits.*`)
@@ -88,7 +90,7 @@ Per targeted member — the `ApplyTo`'s `recordMember`, one member per step:
 | `org.apache.avro.limits.bytes.maxLength` | Length of an individual bytes value (default ~2 billion).
 |===
 +
-The defaults change nothing unless set. The reader step's declared-items bound
+The defaults change nothing unless set. The read step's declared-items bound
 (`avroMaxDecodedItems`, on `ReadAvro`) bounds declared array/map repetition counts at
 decode time; a tree already materialised has no declared repetition counts to bound —
 this step's check is allocation-free.
@@ -105,7 +107,7 @@ this step's check is allocation-free.
 The plugin sees the member's presence case and acts on it:
 
 * **absent** (`Payload.Null` — a tombstone, a keyless record): passes through
-  reference-identical, without inspection or framing — tombstones pass by default. To
+  reference-identical, without inspection — tombstones pass by default. To
   fail them, prepend a `FailOnNull` gate in a `Chain` nested in the `ApplyTo`'s `via:`
   — see <<presence-gates>>;
 * **zero-byte** (`Payload.Empty` — the member exists but carries no bytes): not
@@ -136,7 +138,7 @@ record time, naming the candidates — not at startup.
 == Caching and registry I/O
 
 This step performs no registry I/O at all — no fetch, no compile, no parse. The schema
-entry resolved once at the head of the pipeline (`Deframe` / `SchemaResolution`) rides
+entry resolved once at the head of the pipeline (`SchemaResolution`) rides
 the payload; the per-record cost is one tree check, never a fetch or a compile. Fetch,
 compile and cache semantics belong to the resolving step and its named service: schemas
 are fetched once per id and cached for the life of the service, 404 and registry-content
@@ -204,7 +206,7 @@ spelled as gates and steps — there is no auto-conversion of old configuration:
 | `recordMembers: [recordValue]` | one `ApplyTo` targeting `recordValue` with `SchemaValidation` nested in `via:`
 | `recordMembers: [recordKey, recordValue]` | two `ApplyTo` steps — one per member — each with `SchemaValidation` nested in `via:`
 | `onAbsentMember: skip` (the default) | nothing — absent members pass through by default
-| `onAbsentMember: fail` | prepend `FailOnNull` in a `Chain`: `Chain[FailOnNull, SchemaValidation]`
+| `onAbsentMember: fail` | prepend `FailOnNull` in a `Chain`: `Chain[FailOnNull, …, SchemaValidation]`
 | `onAbsentMember: fail`, key target | the same, in the `ApplyTo` targeting `recordKey`
 |===
 
@@ -213,6 +215,13 @@ fails configuration binding as an unknown key — the loud backstop for configur
 written against the old plugin. A *valid* configuration with no `FailOnNull` gate passes
 tombstoned members silently — the behaviour change to note when migrating produce flows
 that must not write tombstones.
+
+== Migrating from the fused head (`Deframe`)
+
+`Deframe` is removed. A pipeline that read `Deframe → SchemaValidation` now reads
+`SchemaResolution → ReadAvro` (or `ReadJson`) `→ SchemaValidation` — the parse moved into
+the read step; the conformance check is unchanged. See <<migration>> for the full old → new
+table, including framed and unframed schemas-from-a-file configurations.
 
 == Notes and limitations
 
@@ -226,8 +235,8 @@ that must not write tombstones.
   `basicAuthUserInfo` is stored in the proxy configuration in plaintext — there is no
   secret-resolution surface yet, so protect the file (file permissions). Kroxylicious
   will gain a secret-resolution surface eventually.
-* Header framing is supported through `Deframe` with `framing: header` (id in a record
-  header, member's bytes exactly the payload) — see <<deframe>>. This step does not read
+* Header framing is supported through `SchemaResolution` with `framing: header` (id in a record
+  header, member's bytes exactly the payload) — see <<schema-resolution>>. This step does not read
   headers itself; the carried identity is all it sees, of whichever family resolved it.
 * `PROTOBUF` schema types are currently unsupported and fail the step permanently, by
   design (fail-closed).

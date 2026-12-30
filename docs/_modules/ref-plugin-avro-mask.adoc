@@ -11,9 +11,9 @@
 
 [role="_abstract"]
 The built-in payload-scope `AvroMask` step rewrites the values at selected positions of
-deframed Avro payloads in flight — masking a PAN, blanking a CVV — leaving the rest of the
+resolved Avro payloads in flight — masking a PAN, blanking a CVV — leaving the rest of the
 record untouched. It is nested in an `ApplyTo` step targeting the record's key and/or value —
-one `ApplyTo` per member — behind a `Deframe` step in the same pipeline. Replacements are
+one `ApplyTo` per member — behind a `SchemaResolution` (+ `ReadAvro`) step in the same pipeline. Replacements are
 coerced to the position's schema, so the masked record is schema-valid by construction. A
 member whose paths select nothing is returned reference-identical.
 
@@ -40,9 +40,11 @@ manipulations:
               plugin: Chain
               config:
                 steps:
-                  - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
+                  - plugin: SchemaResolution   # 1. schema resolved once, at the head — no parse (see <<schema-resolution>>)
                     config: { service: registry, framing: confluent }
-                  - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                  - plugin: ReadAvro           # 2. the member decoded once, at the read step
+                    config: {}
+                  - plugin: SchemaValidation   # 3. the payload conforms to its schema
                     config: {}
                   - plugin: AvroMask
                     config:
@@ -106,10 +108,12 @@ permanently.
 
 == What happens to the member
 
-The member arrives deframed — it carries its schema identity (`Payload#schemaId()`), so a
-`Deframe` step (or an equivalent) ran ahead of this one; a member that was not deframed fails
-permanently naming the missing step. The datum is the tree the head decoded, reached through
-the member's own codec tag (no re-parse); the registry is consulted for schema *resolution* only.
+The member arrives resolved and read — it carries its schema identity (`Payload#schemaId()`), so a
+`SchemaResolution` step (or an equivalent) ran ahead of this one; a member that was not resolved fails
+permanently naming the missing step. The datum is the tree the read step decoded, reached through the
+member's own codec tag where the member's framing descriptor allows it (an out-of-band, header-carried
+identity); otherwise — an in-band confluent member, or an unframed one — the member's unframed bytes are
+re-decoded once through the bounded artifact here. The registry is consulted for schema *resolution* only.
 
 * Each configured entry: walk (the entry's path) → coerce → splice in place. Masks apply in
   configured order; overlapping selections are last-write-wins.
@@ -159,7 +163,7 @@ replacement cannot be coerced to string`.
 |===
 | Cause | Category
 
-| Member not deframed (no `Deframe` step ahead) | Permanent
+| Member not resolved (no `SchemaResolution` step ahead) | Permanent
 | Schema id not registered (HTTP 404) | Permanent
 | The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
 | A configured selector can never match anything in the schema (zero candidates) | Permanent — the artifact is poisoned; every record under it fails identically
@@ -191,13 +195,15 @@ must run first. Example configuration showing the full order:
       plugin: Chain
       config:
         steps:
-          - plugin: Deframe                      # 1. framing stripped once, at the head
+          - plugin: SchemaResolution           # 1. schema resolved once, at the head
             config: { service: registry, framing: confluent }
-          - plugin: SchemaValidation        # 2. the payload conforms to its schema
+          - plugin: ReadAvro                   # 2. the member decoded once, at the read step
             config: {}
-          - plugin: AvroDomainValidate            # 3. the values satisfy the business rules
+          - plugin: SchemaValidation        # 3. the payload conforms to its schema
+            config: {}
+          - plugin: AvroDomainValidate            # 4. the values satisfy the business rules
             config: { service: registry, validations: [ … ] }
-          - plugin: AvroMask                      # 4. then destroy the values, never before
+          - plugin: AvroMask                      # 5. then destroy the values, never before
             config: { service: registry, masks: [ … ] }
 ----
 

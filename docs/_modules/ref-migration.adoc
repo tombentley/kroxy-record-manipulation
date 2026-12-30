@@ -1,0 +1,87 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#migration]
+= Migrating from the fused head (old → new)
+
+[role="_abstract"]
+The pipeline head was split: the fused `Deframe` step is gone, replaced by `SchemaResolution` (attach the
+schema identity at the head — no parse) plus a per-format read step (`ReadAvro` / `ReadJson`) that does the
+decode exactly once. `SchemaRegistryValidate` is now `SchemaValidation` and never names a registry. There is
+no compatibility shim, and no release carries both shapes — migrate configuration explicitly, key by key.
+
+== The canonical rewrites
+
+[cols="2,2",options="header"]
+|===
+| Old (fused head) | New (split pipeline)
+
+| `Deframe` `{ framing: confluent, service: registry }` | `SchemaResolution` `{ framing: confluent, service: registry }` + `ReadAvro` (or `ReadJson` for JSON)
+| `Deframe` `{ framing: header, service: registry, idHeader: __value_schema_id, idBytes: 4 }` | `SchemaResolution` with the same keys + the matching read step
+| `Deframe`'s `avroMaxDecodedItems` | `ReadAvro`'s `avroMaxDecodedItems` (default 1000000; `0` disables)
+| `Deframe`'s `treeType` (flavor pin) | `SchemaValidation`'s `treeType` (the read step takes no flavor pin)
+| `Deframe`'s parse of the member | `ReadAvro` / `ReadJson` — the read step is where the bytes are decoded, exactly once per member
+| `Deframe` + `ReadAvro`/`ReadJson` in the same pipeline | remove `Deframe` — `SchemaResolution` is the head now; the read step follows it
+| A framed JSON pipeline with no read step | `SchemaResolution → ReadJson → SchemaValidation` — JSON members must be parsed before they can be checked
+| A tombstone-only deployment of `Deframe` | unchanged — `Null` members pass reference-identical in every step
+| `SchemaValidation` `{ service: registry, … }` | drop `service:` — the carried entry is authoritative; validation performs no registry I/O
+| `SchemaRegistryValidate` (the pre-rename plugin name) | `SchemaValidation`
+| `SchemaValidation`'s `avroMaxDecodedItems`, `compilerDefaults`, `preFlightWalk` | deleted — `avroMaxDecodedItems` lives on `ReadAvro`; the pre-flight walk is always on for the binary encoding; compiler wiring is per compiler plugin, not per step
+| Framed pipeline with no resolving step | still fails permanently, naming the missing step — now named `SchemaResolution`
+| The `missing-deframe.yaml` demo config | `missing-schema-resolution.yaml`
+|===
+
+== New capabilities, not just renames
+
+[cols="2,2",options="header"]
+|===
+| Goal | Configuration
+
+| Unframed, schemaless JSON — no registry anywhere | `ReadJson` alone at the head (`readFeatures`/`deserializationFeatures` optional)
+| Unframed, schemaful members — schema from a file | `SchemaResolution` `{ schema: { file: …, rawType: AVRO, compiler: AvroSchemaCompiler } }` + the matching read step. File faults fail startup; no registry is named anywhere
+| Unframed, schemaful members — schema from a registry reference | `SchemaResolution` `{ schema: { service: registry, contentId: 1234 } }` + the matching read step. Probed at startup; a transport fault at startup degrades to a record-time fetch with a warning
+| Encoding migration (Avro binary in, Avro JSON out) | `WriteAvro` `{ encoding: json }` somewhere after the read step — the carried id is unchanged
+| Encoding normalisation at the boundary (JSON) | `WriteJson` — canonical re-encode; unframed members no longer re-emit their original bytes verbatim
+| Re-targeting a pre-registered registry id (schema migration) | `Reframe` `{ targetId: 1234 }` — no registration happens; `targetService:` only if the target entry must be adopted (fetched at record time)
+|===
+
+== Module and artifact renames
+
+[cols="2,2",options="header"]
+|===
+| Old module | New module
+
+| `manipulation-records` + `manipulation-spi` + `manipulation-schema-model` | `manipulation-core`
+| `manipulation-framing-confluent` | `manipulation-registry-confluent`
+| `manipulation-schema-registry` (dissolved) | its validator moved into `manipulation-core` as `SchemaValidation`
+| `manipulation-frame` (`Deframe` + `Reframe`) | `manipulation-frame` (`SchemaResolution` + slim `Reframe`)
+|===
+
+== Checklist
+
+. Find every `Deframe` in the configuration; replace it with `SchemaResolution` (same framing keys) and add
+   the read step for the member's format directly behind it (`ReadAvro` or `ReadJson`).
+. Drop `service:` from `SchemaValidation` — leaving it fails configuration binding as an unknown key.
+. Move `avroMaxDecodedItems` from wherever it sits to `ReadAvro`.
+. If any step carried `treeType`, put it on `SchemaValidation` (the reader takes none).
+. Replace `Reframe`'s `service:` with `targetService:` — and only if the migration needs the target entry
+   adopted; otherwise drop it and the pipeline names no registry for re-framing at all.
+. Replace any `Reframe { encoding: … }` you used as an encoding migration with `WriteAvro { encoding: … }`
+   (`WriteJson` has no knobs — JSON has one encoding).
+. Update classpath jars per <<installing>>: `manipulation-registry-confluent` replaces
+   `manipulation-framing-confluent`; `manipulation-core` replaces the three merged modules.
+. Start the proxy: framed steps without a resolving step now fail at record time naming the missing step —
+   configure `SchemaResolution` and the pipeline starts producing.
+
+.Additional resources
+* <<schema-resolution>> — the two configuration shapes (framed; configured schema)
+* <<read-avro>> — the Avro read step, and where `avroMaxDecodedItems` lives now
+* <<read-json>> — the JSON read step, and the schemaless entry point
+* <<schema-registry-validate>> — validating the carried tree (and migrating from `SchemaRegistryEnforce`)
+* <<reframe>> — slim re-framing to a target registry id
+* <<installing>> — the jars to put on the classpath

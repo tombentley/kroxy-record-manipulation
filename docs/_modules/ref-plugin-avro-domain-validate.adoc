@@ -11,9 +11,9 @@
 
 [role="_abstract"]
 The built-in payload-scope `AvroDomainValidate` step enforces business-domain rules — postcode
-formats, numeric bounds, cross-field invariants — on deframed Avro payloads in flight. It is
+formats, numeric bounds, cross-field invariants — on resolved Avro payloads in flight. It is
 nested in an `ApplyTo` step targeting the record's key and/or value — one `ApplyTo` per member —
-behind a `Deframe` step in the same pipeline. It never edits a member: on success the member is
+behind a `SchemaResolution` (+ `ReadAvro`) step in the same pipeline. It never edits a member: on success the member is
 returned reference-identical; on failure the member fails permanently and never reaches the cluster.
 
 It complements <<schema-registry-validate>>: the registry step says a payload *conforms to its
@@ -39,8 +39,10 @@ manipulations:
               plugin: Chain
               config:
                 steps:
-                  - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
+                  - plugin: SchemaResolution   # 1. schema resolved once, at the head — no parse (see <<schema-resolution>>)
                     config: { service: registry, framing: confluent }
+                  - plugin: ReadAvro           # 2. the member decoded once, at the read step
+                    config: {}
                   - plugin: AvroDomainValidate
                     config:
                       service: registry              # required; name of the named service above
@@ -119,11 +121,14 @@ with it.
 
 == What is checked, per member
 
-* The member arrives deframed — it carries its schema identity (`Payload#schemaId()`), so a
-  `Deframe` step (or an equivalent) ran ahead of this one; a member that was not deframed fails
-  permanently naming the missing step. The schema id is registered; the datum is the tree the head
-  decoded, reached through the member's own codec tag (no re-parse). Non-conformance fails as a
-  permanent `SchemaConformanceException`, exactly as at `Deframe`/`SchemaValidation` — those
+* The member arrives resolved and read — it carries its schema identity (`Payload#schemaId()`), so a
+  `SchemaResolution` step (or an equivalent) ran ahead of this one; a member that was not resolved fails
+  permanently naming the missing step. The schema id is registered; the datum is the tree the read step
+  decoded, reached through the member's own codec tag where the member's framing descriptor allows it
+  (an out-of-band, header-carried identity); otherwise — an in-band confluent member, or an unframed
+  one — the member's unframed bytes are re-decoded once through the bounded artifact here.
+  Non-conformance fails as a
+  permanent `SchemaConformanceException`, exactly as at `SchemaResolution`/`SchemaValidation` — those
   steps exist to enforce this; this plugin's domain checks run after them.
 * Each configured entry: walk (the entry's path) → convert → evaluate. All entries run
   (collect-all, not fail-fast), in configured order; problems are capped at 10.
@@ -167,7 +172,7 @@ first (configuration order), then check failures in encounter order.
 |===
 | Cause | Category
 
-| Member not deframed (no `Deframe` step ahead) | Permanent
+| Member not resolved (no `SchemaResolution` step ahead) | Permanent
 | Schema id not registered (HTTP 404) | Permanent
 | The registry serving something unusable (unparseable/uncompilable schema, wrong raw type) | Permanent
 | Registry-*content* compile failure for the configured entries (uncovered candidate, unreachable sub-check, zero candidates) | Permanent — the artifact is poisoned; every record under it fails identically
@@ -201,13 +206,15 @@ order:
       plugin: Chain
       config:
         steps:
-          - plugin: Deframe                      # 1. framing stripped once, at the head
+          - plugin: SchemaResolution           # 1. schema resolved once, at the head
             config: { service: registry, framing: confluent }
-          - plugin: SchemaValidation        # 2. the payload conforms to its schema
+          - plugin: ReadAvro                   # 2. the member decoded once, at the read step
             config: {}
-          - plugin: AvroDomainValidate            # 3. the values satisfy the business rules
+          - plugin: SchemaValidation        # 3. the payload conforms to its schema
+            config: {}
+          - plugin: AvroDomainValidate            # 4. the values satisfy the business rules
             config: { service: registry, validations: [ … ] }
-          - plugin: AvroMask                     # 4. then the values may be destroyed only after the checks ran
+          - plugin: AvroMask                     # 5. then the values may be destroyed only after the checks ran
             config: { service: registry, masks: [ … ] }
 ----
 

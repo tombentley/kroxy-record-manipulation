@@ -19,7 +19,7 @@ for, and where the boundary sits between conformance, validation and masking.
 
 A payload that cannot be decoded, or does not match its registered schema, is a *producer*
 fault — the record violated the contract it was written under. That failure is
-`SchemaConformanceException`, raised by the deframer/validator steps. A payload that decodes
+`SchemaConformanceException`, raised by the reader and validator steps. A payload that decodes
 and conforms, but breaks an operator-authored rule — a GB postcode that is not GB-shaped —
 is a *deployer* constraint being enforced, not a producer bug. That failure is
 `ValidationException`, raised by the domain-validation steps. Both are permanent; both fail the
@@ -29,8 +29,8 @@ types so logs and `recordErrors` can tell the two apart — never collapse them 
 
 == The ordering rule: conformance → domain → masking
 
-Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: deframe at the head,
-then `SchemaValidation` (the payload conforms), then the domain validator (the values
+Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: resolve at the head,
+then the read step (the member is decoded exactly once), then `SchemaValidation` (the payload conforms), then the domain validator (the values
 satisfy your rules), then anything that destroys the values being checked — a mask turns a PAN
 into a stand-in and every later step sees the stand-in. The worked example lives in the
 Proxy User reference (`AvroDomainValidate`, `JsonDomainValidate`); the rule itself is one

@@ -1,0 +1,72 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#write-json]
+= WriteJson
+
+[role="_abstract"]
+The built-in payload-scope `WriteJson` step is the JSON arm of the write stage. JSON has one encoding
+(RFC 8259, the strict lens of the JSON codec), so this step carries no knobs in v1 — it is the canonical
+re-encoder: a member that arrives carrying a `Payload.Tree` leaves tagged with the canonical writer for its
+framing, and the boundary re-encodes the tree through it. The carried identity (`schemaId()`, raw type and
+resolved schema) rides the tree verbatim, never retargeted — JSON members keep exactly the identity they
+arrived with; this step never touches the registry.
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: ReadJson
+            config: { readFeatures: { ALLOW_JAVA_COMMENTS: true } }
+          - plugin: WriteJson
+            config: {}
+----
+
+== What it does
+
+Two shapes transit:
+
+* **Framed members** — every framing descriptor reports its encoding, and JSON's is always `strict`, which
+is this step's canonical encoding: the carried encoding is observable and equal, so the member transits
+*reference-identical* — framing, id and retained original bytes untouched; an unedited member re-emits
+byte-for-byte. (Re-tagging would produce a tag-equal shell, so there is nothing to fix.)
+* **Unframed members** — the carried encoding is not observable through the payload contract, so the member
+is re-tagged with the shared bare codec: the boundary re-encodes the tree canonically (whitespace and
+layout are normalised), the retained original bytes are dropped, and the tag stays
+`(JsonCodec.class, null)` — downstream steps reuse the tree without re-parsing. An unedited unframed member
+does *not* re-emit verbatim once this step is configured; that is the step's point.
+
+The identity triple rides verbatim in both shapes — id, raw type and resolved schema are never retargeted;
+the retained original is dropped only where the carried encoding is not observable.
+
+== What it accepts
+
+* `Payload.Null` passes through reference-identical, uninspected.
+* `Payload.Empty` — zero bytes is not a JSON document — fails permanently, exactly as a reader would.
+* `Payload.Bytes` / `Payload.SchemaTagged` — a read step is not configured — fails permanently naming it
+  (prepend `SchemaResolution` — or not, for a schemaless pipeline — and `ReadJson`).
+* `Payload.Tree` of a raw type other than `JSON` — fails permanently naming it (a tree with no identity — a
+  schemaless member — is accepted).
+* `Payload.Tree` whose framing family this step does not know, or a framed member whose identity is not a
+  registry content id — fails permanently naming it.
+
+== No terminal write step is required
+
+An unconfigured boundary encodes via the carried codec, and an edited member is re-encoded once, memoized, at
+most once. This step exists so a pipeline can normalise JSON at a chosen point (and as the seam for a future
+writer configuration). Its configuration is empty and binds no keys — an unrecognised key fails binding.
+
+.Additional resources
+* <<read-json>> — the read step this composes behind
+* <<write-avro>> — the Avro sibling
+* <<reframe>> — re-targeting an existing registry id

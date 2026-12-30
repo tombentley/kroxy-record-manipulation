@@ -10,14 +10,15 @@
 = Reframe
 
 [role="_abstract"]
-The built-in payload-scope `Reframe` step is the explicit format/schema change capability: it re-tags a deframed
-member for a target schema id, under the same framing family and (optionally) a different encoding. It is the
-one step that changes what a member is *targeting* — everything else behind the head is framing-free and
+The built-in payload-scope `Reframe` step is the slim re-framing capability: it re-tags a member a resolving
+step has seen, for a target schema id, under the same framing family and (optionally) a different encoding.
+It is the one step that changes what a member is *targeting* — everything behind the head is framing-free and
 identity-preserving. It is nested in an `ApplyTo` step targeting the record's key and/or value.
 
-Typical use is a schema migration on a topic in flight ("this member now validates against the new id") or an
-encoding migration (Avro binary in, Avro JSON out). The output bytes on the wire carry the target framing; the
-datum itself is never converted between formats.
+Typical use is a schema migration on a topic in flight against a pre-registered, content-identical schema
+("this member now validates against the id the schema was registered under"), or an encoding migration when a
+per-format writer is not at hand. The datum itself is never converted; `AVRO` and `JSON` members are never
+bridged, and changing the schema's *content* is what `targetId` exists for.
 
 [source,yaml]
 ----
@@ -32,47 +33,71 @@ manipulations:
               plugin: Chain
               config:
                 steps:
-                  - plugin: Deframe            # 1. framing stripped once, at the head
+                  - plugin: SchemaResolution    # 1. schema resolved once, at the head
+                    config: { service: registry, framing: confluent }
+                  - plugin: ReadAvro            # 2. the member decoded once, at the read step
+                    config: {}
+                  - plugin: Reframe             # 3. re-target the member
                     config:
-                      service: registry
-                      framing: confluent
-                  - plugin: Reframe           # 2. re-target the member
-                    config:
-                      service: registry        # required; the registry the target id lives in — usually the same one
                       targetId: 1234           # optional; absent = keep the carried id
-                      encoding: binary         # optional; Avro: binary | json; JSON Schema: strict (the default)
-                  - plugin: SchemaValidation   # 3. conformance against the target (usually)
+                      encoding: binary         # optional; Avro: binary | json; JSON Schema: strict; absent = keep carried
+                      targetService: registry  # optional; absent = no registry I/O — the carried entry rides under the new id
+                  - plugin: SchemaValidation   # 4. conformance against the target
                     config: {}
 ----
+
+== Two modes, selected by `targetService`
+
+* **No registry I/O (default)** — `targetService` absent. The member is re-tagged in place: the carried entry
+rides on under the new id and the datum is not re-read. This is the shape of a registry migration against a
+pre-registered, content-identical schema — you assert the target id refers to the same schema document, and the
+proxy takes that on trust exactly as it takes the rest of the configuration. No registry is named anywhere, so
+this mode works for a registryless pipeline whose only registry coupling is the framing itself.
+* **Adopt the target entry** — `targetService: <name>`. At record time the target entry is resolved by id
+from the named registry (coalesced, cached and negative-cached by the shared client, exactly as at the head),
+and the member re-tags with it — id *and* entry together, so the carried pair is never torn. The member is
+re-encoded from its tree under the target schema at the boundary; the target must therefore be able to encode
+the carried datum (in practice: content-identical, or an evolution both directions of which encode the datum) —
+an incompatible target fails permanently. An id the target registry does not know is permanent; a transport
+failure is temporary, retriable. This mode is the sanctioned exception to "the registry is only named on the
+head": it exists for the migration case, it is explicit in the configuration, and it never re-registers
+anything (registration is an operator/CI concern, not a record-time one).
 
 == What changes and what does not
 
 * The member's carried identity becomes `targetId` (or the carried id when `targetId` is absent). At the
-  boundary the framing re-emits for the target: a `framing: confluent` member re-frames with the target id
-  (magic byte + id + payload); a `framing: header` member's id header is rewritten at the write-back with the
-  target id — or left absent if some step removed it, exactly as for an unedited member.
-* The datum is not converted. `AVRO` and `JSON` members are never bridged; changing the schema's *content* with
-  the same encoding is what `targetId` is for. An encoding change (`binary` ↔ `json` for Avro) re-encodes the
-  datum under the same schema.
+boundary the framing re-emits for the target: a `framing: confluent` member re-frames with the target id
+(magic byte + id + payload); a `framing: header` member's id header is rewritten at the write-back with the
+target id — or left absent if some step removed it, exactly as for an unedited member.
+* The datum is not converted. `AVRO` and `JSON` members are never bridged; switching the schema's *content*
+is what `targetId` is for. An encoding change (`binary` ↔ `json` for Avro) re-encodes the datum under the
+same schema.
 * A member that already carries the target id and the same encoding transits reference-identical — a no-op
-  re-frame costs nothing.
-* An absent member (a tombstone) and a zero-byte member pass through unchanged; conformance enforcement is
-  `Deframe`'s and `SchemaValidation`'s job, not this step's.
-* A member that carries no framing descriptor (not produced by `Deframe`) fails permanently, naming the missing
-  step.
+re-frame costs nothing. (With `targetService` configured the target entry is fetched first — an unknown target
+id fails permanently rather than silently passing through.)
+* An absent member (a tombstone) and a zero-byte member pass through unchanged; conformance enforcement is the
+readers' and `SchemaValidation`'s job, not this step's.
 
 == Configuration and failure semantics
 
-* `service` (required) — the registry the target id lives in; usually the same one the head used.
-* `targetId` (optional) — the target schema id; absent = keep the carried id. A `targetId` the registry does
-  not know fails permanently (404, negative-cached); a registry transport failure fails temporarily
-  (retriable `UNKNOWN_SERVER_ERROR`).
-* `encoding` (optional) — the format's encoding variants: Avro `binary` | `json`; JSON Schema `strict` (the
-  default). Unknown token: startup failure; an encoding that does not fit the format: permanent at record time.
-  Cross-format re-framing (Avro → JSON or the reverse) fails permanently naming both formats.
-* `treeType` (optional) — pin the flavor of the target artifact (e.g. `avro-generic`, `jackson2`); absent: the
-  single loaded compiler per raw type is used. An unknown token fails startup; an ambiguous raw type fails
-  permanently at record time naming the candidates.
+* `targetId` (optional) — the target schema id, bound as a JSON number; non-negative at binding, and it must
+fit a signed 32-bit int at record time (the in-scope framing families carry signed 32-bit registry content
+ids) — a wider value fails permanently naming the range. Absent = keep the carried id. The binding is
+deliberately left wide so a wider id type can land later without a configuration-surface change.
+* `encoding` (optional) — the target encoding: Avro `binary` | `json`; JSON Schema `strict`. Absent = keep the
+carried encoding. An encoding that does not fit the carried format fails permanently; an unknown token fails
+configuration.
+* `targetService` (optional) — the name of the `SchemaRegistryClientFactory` named service the target id
+lives in. Absent = no registry I/O (see above). The service resolves the target at record time; an unknown
+target id is permanent (404, negative-cached); a transport failure is temporary (retriable).
+
+A member that carries no schema identity fails permanently naming the resolving step. A pre-parse member (a
+`SchemaTagged` ahead of the read step) fails permanently naming the missing read step — this step never parses.
+A resolved but unframed member fails permanently naming that there is no framing to re-emit — encoding changes
+on unframed members are the writers' job (`WriteAvro` / `WriteJson`). A file-configured schema identity (a
+`FileSchemaId`, not a registry content id) cannot be re-framed — re-framing re-targets registry content ids
+only. A member whose framing family this step does not know fails permanently naming it. Failure messages carry
+no payload content.
 
 == Why it is a separate step
 
@@ -81,6 +106,7 @@ thing no implicit mechanism can do. Making it an explicit, named step keeps the 
 re-framing is visible in the config, not hidden in a codec wrap.
 
 .Additional resources
-* <<deframe>> — the head this step composes with
+* <<schema-resolution>> — the head this step composes with
 * <<schema-registry-validate>> — validating against the target
-* <<named-services>> — the registry named service the target id lives in
+* <<write-avro>> — encoding migration via the writer step instead
+* <<named-services>> — the registry named service `targetService` names

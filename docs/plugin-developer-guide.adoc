@@ -77,7 +77,10 @@ include::_modules/con-stability.adoc[leveloffset=+1]
   (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
   (`manipulation-format-json-jackson2`, payload scope), `FailOnNull`, `RemoveMemberOnNull`
   and `SynthesizeIfNull` (`manipulation-plugins`, the presence gates — the minimal
-  presence-aware payload plugins), `SchemaValidation`
+  presence-aware payload plugins), `SchemaResolution` (`manipulation-frame`, payload scope —
+  the worked example of a head step: framed and configured-schema shapes, configure-time
+  compilation), `ReadAvro`/`ReadJson` (the format modules, payload scope — the worked example
+  of a read step), `SchemaValidation`
   (`manipulation-core`, payload scope — the worked example of a step that
   consumes a registry-compiled parser), `AvroMask` (`manipulation-avro-mask`, payload scope —
   the worked example of a step that *rewrites* a member, with coercion and write-back), `ApplyTo`

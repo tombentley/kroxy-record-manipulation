@@ -1,0 +1,104 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#read-json]
+= ReadJson
+
+[role="_abstract"]
+The built-in payload-scope `ReadJson` step is the JSON arm of the read stage: it parses one JSON member
+from bytes to a Jackson `JsonNode` tree, exactly once per member, and carries the identity end-to-end where
+one exists. It is nested in an `ApplyTo` step targeting the record's key and/or value — one `ApplyTo` per
+member. Validation belongs to `SchemaValidation`; this step is a strict Jackson reader, nothing more — it
+never touches the schema, let alone the validating artifact.
+
+Two shapes are accepted — the schemaless shape is the new capability the fused head could not express:
+
+* **Schemaless** — `Payload.Bytes`: parse the member as RFC 8259 JSON and go. No schema, no registry, no
+  framing. The tree carries no identity.
+* **Schemaful** — `Payload.SchemaTagged` of raw type `JSON` (case-insensitive), with the resolved schema
+  riding it (built-in resolvers attach a schema entry). The *validating artifact is never read* — the raw
+  type is dispatched on, the bytes are parsed, and the entry rides the tree back out verbatim.
+
+[source,yaml]
+----
+# Unframed, schemaless JSON — no registry anywhere:
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: ReadJson
+            config:
+              readFeatures: { ALLOW_JAVA_COMMENTS: true }    # optional; JsonReadFeature by enum-constant name
+              deserializationFeatures: { FAIL_ON_READING_DUP_TREE_KEY: false }   # optional; DeserializationFeature by enum-constant name
+          - plugin: JsonRemoveProperties
+            config: { remove: ["$.card.cvv"] }
+----
+
+[source,yaml]
+----
+# Framed or configured-schema JSON — right behind SchemaResolution:
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: SchemaResolution
+            config: { framing: confluent, service: registry }
+          - plugin: ReadJson
+            config: {}
+----
+
+== What it accepts, and what it produces
+
+* `Payload.Null` passes through reference-identical, uninspected.
+* `Payload.Empty` — zero bytes is not JSON — fails permanently.
+* `Payload.Bytes` — the schemaless parse.
+* `Payload.SchemaTagged` of a foreign raw type, one carrying an id without its entry, or carrying a
+  non-`SchemaEntry` resolved schema — fails permanently naming it.
+* `Payload.Tree` — already decoded — fails permanently naming the case (this step belongs right behind the
+  resolving step, or at the head of a schemaless pipeline).
+* On success the member continues as a `Payload.Tree` tagged for the member's framing — the Confluent shell
+  (magic byte) for an in-band member, the header shell for an out-of-band (header-carried) identity, or the
+  bare codec for an unframed member — retaining the original member bytes verbatim (framing included), so an
+  unedited member re-emits byte-identically without re-encoding. For a schemaful member the identity triple
+  (`schemaId()`, `rawSchemaType()`, `resolvedSchema()`) rides the tree end-to-end, exactly as it rode the
+  input. One tree per member across the chain: every later step reaches the carried tree through tag equality
+  and never re-parses.
+
+== Parsing is strict
+
+Parsing is strict, on the shared strict mapper: UTF-8 only (a single leading BOM is tolerated), no trailing
+content after the root value, no duplicate object keys, floating-point numbers read as `BigDecimal`, and the
+pinned `StreamReadConstraints` (nesting depth, document length, string/number/name lengths) — see the
+format module's `FeatureConfigurations`. Two override maps relax or adjust the mapper, keyed by the Jackson
+enum constant names — `readFeatures` names a `JsonReadFeature`, `deserializationFeatures` a
+`DeserializationFeature` — e.g. `readFeatures: { ALLOW_JAVA_COMMENTS: true }` for a peer that emits comments.
+An unknown name fails configuration naming the valid ones; the constraints have no feature switch and are
+never relaxed.
+
+An empty document — zero bytes, or all-whitespace — and any other parse failure are ordinary
+non-conformance: permanent, with a static problem (code + locator, never payload content or Jackson's
+message text). A mismatch between the configured overrides and the bytes on the wire is ordinary
+non-conformance too, permanently.
+
+== Failure semantics
+
+Null passes through; empty fails permanently; malformed JSON fails permanently; a missing or foreign
+identity fails permanently naming the missing step. This step performs no registry I/O of any kind. Failure
+messages carry code + locator only, never payload content.
+
+.Additional resources
+* <<schema-resolution>> — the head this step composes with (and the configured-schema shape)
+* <<schema-registry-validate>> — the validation step that consumes the tree
+* <<read-avro>> — the Avro sibling
+* <<write-json>> — the JSON write step

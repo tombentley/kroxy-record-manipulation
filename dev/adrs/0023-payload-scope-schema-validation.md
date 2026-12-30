@@ -1,6 +1,8 @@
 # 0023. Payload-scope schema validation supersedes record-scope enforcement
 
-Status: Accepted; parse path amended by 0027 (validation on deframed members; the head strips framing)
+Status: Accepted; parse path amended by 0027 (validation on deframed members; the head strips framing);
+validation step reworked by 0029 (`SchemaRegistryValidate` → `SchemaValidation`; tree-only, carried entry
+authoritative, `service:` dropped)
 Date: 2026-12-21 (decided 2026-12-17 – 2026-12-18)
 Origin: `dev/plans/2026-12-format-extraction.md` (deleted; see git history; steps 1–10 and 12
 landed as `8a6873d`…`cbcccec`, `a3ef93b`); owner decision 2026-12-17/18 to reopen ADR 0018 with no benchmark gate; release notes

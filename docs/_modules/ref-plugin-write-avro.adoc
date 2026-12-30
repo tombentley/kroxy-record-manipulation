@@ -1,0 +1,74 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#write-avro]
+= WriteAvro
+
+[role="_abstract"]
+The built-in payload-scope `WriteAvro` step is the Avro arm of the write stage: it re-tags a tree an
+`AVRO` member has been read into, with the writer codec selected by this plugin's configuration —
+`encoding: binary` (the default) or `encoding: json`. The carried identity (`schemaId()` and the entry
+riding the payload) is never retargeted: the member keeps exactly the identity it arrived with; only the
+encoding of the bytes changes. `WriteAvro{encoding: json}` is the Avro binary→Avro-JSON encoding
+migration (id unchanged).
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: SchemaResolution
+            config: { framing: confluent, service: registry }
+          - plugin: ReadAvro
+          - plugin: WriteAvro
+            config:
+              encoding: json            # optional; binary (default) | json
+----
+
+== What it does
+
+The output is a `Payload.Tree` tagged with the writer shell for the member's framing — the Confluent
+shell (magic byte) for an in-band member, the header shell for an out-of-band (header-carried) identity,
+or the framing-free inner codec for an unframed member — so the framing, where there is one, is re-emitted
+at the boundary byte-for-byte as for a member this step never saw. The schema travels by the carried
+entry; the writer never touches the registry, and a pipeline that configures this step names no registry
+for it either.
+
+Configuring the encoding the member already carries is a no-op: where the carried encoding can be observed
+(a framed member — every framing descriptor reports its encoding) and equals the configured one, the member
+transits reference-identical and its retained original bytes (if any) re-emit verbatim. An unframed
+member's carried encoding cannot be observed through the payload contract, so an unframed member is always
+re-tagged; the re-tag is tag-compatible with the usual carrier codecs, so no step re-parses, and the
+boundary re-encodes at most once — the retained original bytes are dropped, because they may be in the
+wrong encoding for the configured one. A tree re-tagged by this step with a different encoding is
+re-encoded from the tree at the boundary; the datum itself is never converted.
+
+== What it accepts
+
+* `Payload.Null` passes through reference-identical, uninspected.
+* `Payload.Empty` — zero bytes carries no datum to write — fails permanently.
+* `Payload.Bytes` / `Payload.SchemaTagged` — a read step is not configured — fails permanently naming it
+  (prepend `SchemaResolution` and `ReadAvro`).
+* `Payload.Tree` of a raw type other than `AVRO`, an absent identity, or one carrying an id without its
+  entry — fails permanently naming it.
+* `Payload.Tree` whose entry carries no compiled `avro-generic` flavor — fails permanently (the writer
+  needs the schema, not the datum).
+
+== No terminal write step is required
+
+An unconfigured boundary encodes via the carried codec, and an unedited member ships its original bytes
+verbatim. This step exists for the encoding migration — and as the seam for a future writer configuration.
+
+.Additional resources
+* <<read-avro>> — the read step this composes behind
+* <<reframe>> — re-targeting an existing registry id (no conversion, no registration)
+* <<write-json>> — the JSON sibling
