@@ -35,16 +35,14 @@ mvn verify
 |===
 | Jar | Provides
 
-| `manipulation-filter` | The filter plugin itself.
-| `manipulation-core`, `manipulation-budget` | The engine, the plugin SPIs (record scope, payload scope and the named-service contract), the schema model and the memory budget.
-| `manipulation-plugins` | `InjectHeader` and `OnError`, and the presence gates (`FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`).
-| `manipulation-format-json-jackson2` | `JsonRemoveProperties` and `JsonApplyPatch`; additionally required by the validation step (its built-in JSON Schema compiler and parser artifact), and it provides `ReadJson` and `WriteJson` (only if used)
+| `manipulation-filter` | The filter plugin itself — the Kroxylicious host, the pipeline, the YAML configuration, the inflight byte-permit budget and the wire engine (`manipulation.filter.engine`).
+| `manipulation-core` | The plugin SPIs (record scope, payload scope and the named-service contract), the views and edit model they are written over, the schema model a registry serves and the path-selection library (`manipulation.core.path`).
+| `manipulation-steps` | `InjectHeader`, `Chain`, `ApplyTo` and `OnError`, `SchemaValidation`, and the presence gates (`FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`).
+| `manipulation-format-json-jackson2` | `JsonRemoveProperties` and `JsonApplyPatch`, `JsonDomainValidate`, and `ReadJson` and `WriteJson` (only if used); also required by the validation step (its built-in JSON Schema compiler and parser artifact).
 | `manipulation-registry-confluent` | The Confluent wire framing, the shared registry client `SchemaResolution` resolves against and the named-service factory that hands the client to the filter.
 | `manipulation-frame` | The `SchemaResolution` and `Reframe` steps (only if used) — required ahead of every framed step in a pipeline.
-| `manipulation-format-avro-generic` | The built-in Avro schema compiler and parser artifact — additionally required by the validation and masking steps; provides `ReadAvro` and `WriteAvro` (only if used).
-| `manipulation-avro-validate` | `AvroDomainValidate`, the Avro domain-validation step (only if used). Brings `manipulation-validation-check`, `manipulation-avro-path` and `manipulation-path-core` (the check engine and the walk) transitively when copied with dependencies.
-| `manipulation-avro-mask` | `AvroMask`, the Avro masking step (only if used). Brings `manipulation-avro-path` and `manipulation-path-core` (the walk and the grammar) transitively when copied with dependencies.
-| `manipulation-json-validate` | `JsonDomainValidate`, the JSON domain-validation step (only if used). Brings `manipulation-validation-check`, `manipulation-json-path` and `manipulation-path-core` transitively when copied with dependencies. Works unframed (no registry needed) and framed.
+| `manipulation-format-avro-generic` | `AvroDomainValidate`, `AvroMask`, and `ReadAvro` and `WriteAvro` (only if used); its built-in `AVRO` schema compiler and parser artifact are also required by the validation and masking steps.
+| `manipulation-validation-check` | The check engine the two domain-validation steps evaluate configured checks with — comes transitively with the format modules when copied with dependencies.
 |===
 +
 The JSON plugins additionally need `com.jayway.jsonpath:json-path`,
@@ -57,14 +55,16 @@ The `SchemaValidation` step additionally needs the two format modules
 `com.networknt:json-schema-validator`, `org.apache.avro:avro` and their transitive dependencies,
 such as `commons-compress`, `itu` and `jackson-dataformat-yaml`) on the classpath. The Avro
 domain-validation step needs `manipulation-format-avro-generic` (for the strict Avro artifact)
-and `org.apache.avro:avro`; the check engine and the path binding come with
-`manipulation-avro-validate`. The Avro masking step needs
+and `org.apache.avro:avro`; the check engine and the AVRO path binding come with the format
+module itself. The Avro masking step needs
 `manipulation-format-avro-generic` (for the strict Avro artifact and the shells) and
-`org.apache.avro:avro`; the path binding and the grammar come with `manipulation-avro-mask`.
+`org.apache.avro:avro`; the path binding comes with the format module itself, and the grammar is
+part of `manipulation-core` (`manipulation.core.path`).
 The JSON domain-validation step needs
 `manipulation-format-json-jackson2` (for the strict JSON artifact; in framed mode also its
-JSON Schema artifact); the check engine and the path binding come with
-`manipulation-json-validate`. Unframed JSON needs no registry service at all.
+JSON Schema artifact); the check engine comes with `manipulation-validation-check` (transitively,
+with the format module) and the JSON path binding comes with the format module itself. Unframed
+JSON needs no registry service at all.
 +
 include::../_snippets/snip-kroxylicious-pin.adoc[]
 +

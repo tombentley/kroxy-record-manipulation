@@ -61,8 +61,15 @@ no compatibility shim, and no release carries both shapes — migrate configurat
 
 | `manipulation-records` + `manipulation-spi` + `manipulation-schema-model` | `manipulation-core`
 | `manipulation-framing-confluent` | `manipulation-registry-confluent`
-| `manipulation-schema-registry` (dissolved) | its validator moved into `manipulation-core` as `SchemaValidation`
+| `manipulation-schema-registry` (dissolved) | its validator moved into the steps module as `SchemaValidation`
 | `manipulation-frame` (`Deframe` + `Reframe`) | `manipulation-frame` (`SchemaResolution` + slim `Reframe`)
+| `manipulation-plugins` (the pre-consolidation steps module) | renamed `manipulation-steps`, now a child of the new `manipulation-plugins` aggregator (artifactId `manipulation-plugin-parent`)
+| `manipulation-budget` | folded into `manipulation-filter` as `manipulation.filter.budget`
+| `manipulation-sdk` | folded into `manipulation-steps` as `manipulation.plugin.steps` (`RecordMemberTarget`)
+| `manipulation-path-core` | folded into `manipulation-core` as `manipulation.core.path`
+| `manipulation-json-path` + `manipulation-json-validate` | merged into `manipulation-format-json-jackson2` (packages `.path`, `.validate`)
+| `manipulation-avro-path` + `manipulation-avro-validate` + `manipulation-avro-mask` | merged into `manipulation-format-avro-generic` (packages `.path`, `.validate`, `.mask`)
+| `manipulation-frame`, `manipulation-format-json-jackson2`, `manipulation-format-avro-generic` | unchanged artifactIds; now children of the `manipulation-plugins` aggregator
 |===
 
 == Checklist
@@ -82,7 +89,10 @@ no compatibility shim, and no release carries both shapes — migrate configurat
 . Replace any `Reframe { encoding: … }` you used as an encoding migration with `WriteAvro { encoding: … }`
    (`WriteJson` has no knobs — JSON has one encoding).
 . Update classpath jars per <<installing>>: `manipulation-registry-confluent` replaces
-   `manipulation-framing-confluent`; `manipulation-core` replaces the three merged modules.
+   `manipulation-framing-confluent`; `manipulation-core` replaces the three merged modules;
+   `manipulation-steps` replaces the old `manipulation-plugins` jar (now an aggregator); the format
+   modules absorb the path/validate/mask jars; `manipulation-budget` and `manipulation-sdk` are gone
+   (folded into `manipulation-filter` and `manipulation-steps`).
 . Start the proxy: framed steps without a resolving step now fail at record time naming the missing step —
    configure `SchemaResolution` and the pipeline starts producing.
 

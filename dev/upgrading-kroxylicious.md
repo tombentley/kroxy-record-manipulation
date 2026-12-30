@@ -31,19 +31,19 @@ Compile (`main`) dependencies:
 
 | Module | Artifact(s) | Used for |
 |---|---|---|
-| `manipulation-core` | `kroxylicious-api` | The engine lives here (the records package): it is built directly on Kroxylicious's vendored Kafka record model (`io.kroxylicious.kafka.common.record.internal.*`) and shared utilities. This module is where the coupling concentrates — see [where-the-binding-lives](#where-the-binding-lives). |
-| `manipulation-core` | `kroxylicious-api` (provided), `kroxylicious-identity-api` (provided) | `PluginConfigurationException`, thrown from the public `RecordTransformService.configure` signature, and `io.kroxylicious.identity.Subject`, exposed by `StepInput.subject()` / `PayloadContext.subject()`. Part of this project's published API (the `spi` packages). `provided` scope: the proxy supplies them at runtime, and they do not reach consumers transitively (they arrive via `manipulation-core`'s engine packages, or via the BOM). The SPI deliberately references the stable `Subject`, not the deprecated `Identity` bridge. |
+| `manipulation-filter` | `kroxylicious-api` | The wire engine lives here (`manipulation.filter.engine`): it is built directly on Kroxylicious's vendored Kafka record model (`io.kroxylicious.kafka.common.record.internal.*`) and shared utilities (views, encoder, driver, decompression-limit decoder). This module is where the coupling concentrates — see [where-the-binding-lives](#where-the-binding-lives). |
+| `manipulation-core` | `kroxylicious-api` (normal scope), `kroxylicious-identity-api` (provided) | `PluginConfigurationException`, thrown from the public `RecordTransformService.configure` signature, and `io.kroxylicious.identity.Subject`, exposed by `StepInput.subject()` / `PayloadContext.subject()`. Part of this project's published API (the `core` packages). `kroxylicious-api` is a normal (compile) dependency by design: the record-scope SPI signatures expose record types, so plugin developers resolve it transitively regardless, and `core.record` surfaces two vendored types in covered signatures (`BatchView.compression()` returns the internal `CompressionType`; `BatchView.timestampType()` the vendored `TimestampType`). The provided-scope identity API is supplied by the proxy at runtime. The SPI deliberately references the stable `Subject`, not the deprecated `Identity` bridge. |
 | `manipulation-filter` | `kroxylicious-api`, `kroxylicious-identity-api` | The proxy filter interfaces (`ProduceRequestFilter`, `FetchResponseFilter`, `ShareFetchResponseFilter`, `FilterFactory`, …), the plugin/config annotations, the generated message classes (`ProduceRequestData`, `FetchResponseData`, `ShareFetchResponseData`, `ProduceResponseData`, and `Errors`), `TopicNameMapping` for topic-id resolution, and the `Identity`/`Principal` types matched by the `clientSubject` predicate. |
-| `manipulation-core`, `manipulation-plugins`, `manipulation-frame`, `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`, `manipulation-test-plugins` | `kroxylicious-api` | The plugin annotations (`@Plugin`, `@PluginImpl`, `@PluginImplConfig`, `@PluginImplName`). |
-| `manipulation-sdk`, `manipulation-budget` | — | No direct Kroxylicious dependency. `manipulation-sdk` references no Kroxylicious types either (the `kroxylicious-api` on its compile classpath arrives transitively via `manipulation-core`). |
-| `manipulation-registry-confluent` | — | No direct Kroxylicious dependency either. It sees the SPI through its `manipulation-core` dependency; it does not reference the proxy, the engine or the vendored record model. |
-| `manipulation-core` (schema-model packages) | — | No direct Kroxylicious dependency either. It sees the SPI through its sibling `spi` packages in `manipulation-core` (the failure cases its exceptions subclass); it does not reference the proxy, the engine or the vendored record model. |
+| `manipulation-core`, `manipulation-filter`, `manipulation-steps`, `manipulation-frame`, `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`, `manipulation-registry-confluent`, `manipulation-test-plugins` | `kroxylicious-api` | The plugin annotations (`@Plugin`, `@PluginImpl`, `@PluginImplConfig`, `@PluginImplName`). |
+| `manipulation-validation-check` | — | No direct Kroxylicious dependency. The neutral `CheckValue`/`Check` model and the CEL backend reference nothing from the proxy. |
+| `manipulation-registry-confluent` | `kroxylicious-api` (provided) | The plugin annotations for the `SchemaRegistryClientFactory` named service and nothing else — it sees the SPI through its `manipulation-core` dependency and does not reference the proxy, the engine or the vendored record model. |
+| `manipulation-core` (`core.schema` packages) | — | No direct Kroxylicious dependency either. It sees the SPI through its sibling `core` packages in `manipulation-core` (the failure cases its exceptions subclass); it does not reference the proxy, the engine or the vendored record model. |
 
 Test dependencies (not part of the shipped jars):
 
 | Module | Artifact(s) | Used for |
 |---|---|---|
-| engine, filter, plugins, test plugins | `kroxylicious-filter-test-support` (BOM-managed) | `MockFilterContext` and record-building helpers for unit tests. |
+| `manipulation-filter`, the plugin modules, `manipulation-test-plugins` | `kroxylicious-filter-test-support` (BOM-managed) | `MockFilterContext` and record-building helpers for unit tests. |
 | `manipulation-filter` | `kroxylicious-runtime` (BOM-managed, test scope) | The proxy's own configuration parser, used to assert binding behaviour end-to-end; never on the main classpath. |
 | `manipulation-it` | `kroxylicious-integration-test-support` (BOM-managed) | `KroxyliciousTester` et al. — the in-process proxy harness. |
 | `manipulation-it` | `testing-junit5-extension` (`kroxylicious.testing.version`) | Annotation-driven provisioning of the in-VM KRaft Kafka cluster. |
@@ -61,9 +61,9 @@ In rough order of risk. "No stability promise" means what it says: Kroxylicious 
 
 Kroxylicious tracks Apache Kafka upstream through a vendoring toolchain rather than maintaining a stable facade of its own; the 0.25.1 artifact carries a record model built from the Apache Kafka 4.3.0 sources. A Kroxylicious release can therefore change these classes for reasons that have nothing to do with this filter — the vendored Kafka moved — and it can change them without notice.
 
-`manipulation-core` (the records packages) is built directly on these types (views, encoder, driver, decompression-limit decoder), and `manipulation-filter` imports them too (`BaseRecords`, `MemoryRecords`, `MutableRecordBatch`, `CompressionType`). A bump that renames, moves or changes the behaviour of any of these classes fails at compile time. Fix the code; do not paper over drift with casts, reflection or `@SuppressWarnings`.
+`manipulation-filter` (`manipulation.filter.engine`) is built directly on these types (the view implementations, encoder, driver, decompression-limit decoder), and `manipulation-core`'s covered `core.record` views expose two of them in covered signatures (`CompressionType`, `TimestampType`). `manipulation-filter` also imports them directly (`BaseRecords`, `MemoryRecords`, `MutableRecordBatch`, `CompressionType`). A bump that renames, moves or changes the behaviour of any of these classes fails at compile time. Fix the code; do not paper over drift with casts, reflection or `@SuppressWarnings`.
 
-One subtlety worth knowing before you start: some of these internal types surface in this project's *published* signatures — `BatchView.compression()` returns the internal `CompressionType`, `RecordFrames.of(BaseRecords)` is public, `RecordFrames.applyAsync(...)` returns `CompletionStage<MemoryRecords>`, and the record-scope SPI's `RecordTransformService.configure` throws `PluginConfigurationException`. Records and views do **not** expose Kroxylicious's vendored `Header`: headers cross the engine and both contracts as `manipulation-core`'s own `HeaderView`, so the pinned `io.kroxylicious.kafka.common.header(.internals).*` classes stay an implementation detail of the encoder, decoder and views.
+One subtlety worth knowing before you start: two of these internal types surface in `manipulation-core`'s *covered* signatures — `BatchView.compression()` returns the internal `CompressionType`, `BatchView.timestampType()` the vendored `TimestampType` — and the record-scope SPI's `RecordTransformService.configure` throws `PluginConfigurationException`. (The engine itself — `RecordFrames`, `BatchTransform`, … — moved to `manipulation-filter` in the 2026-12 consolidation; it is not covered by the SPI policy, so `RecordFrames.of(BaseRecords)` is no longer a covered signature.) Records and views do **not** expose Kroxylicious's vendored `Header`: headers cross the engine and both contracts as `manipulation-core`'s own `HeaderView`, so the pinned `io.kroxylicious.kafka.common.header(.internals).*` classes stay an implementation detail of the encoder, decoder and views.
 That coupling is deliberate (an adapter layer over the record model would re-implement Kafka's formats) and is discussed under [japicmp](#japicmp).
 
 ### The generated message classes (internal, no stability promise)
@@ -81,15 +81,15 @@ Drift here takes two forms: a class or accessor that moved (compile failure — 
 `io.kroxylicious.identity.Identity` and friends are the 0.25.x bridge types for the `clientSubject` predicate, and they are deprecated for removal in 0.25.x; this project compiles against them with `@SuppressWarnings("removal")`. **Check this on every upgrade**: when the bridge is removed, the predicate needs to move to whatever replaces it, and that is a real change to `CompiledManipulation`/`RecordManipulation`, not a version bump. The plugin SPIs are insulated from this: they expose `io.kroxylicious.identity.Subject`, the stable identity model (`kroxylicious-identity-api`, `provided` scope), and the filter converts at the seam (`new Subject(identity.principals())`), so bridge removal moves only the predicate and the conversion, never the frozen SPI.
 
 <a id="where-the-binding-lives"></a>
-## Where the binding lives, and why `manipulation-core` is the blast radius
+## Where the binding lives, and why `manipulation-filter` is the blast radius
 
-`manipulation-core` (the records packages) is the blast radius not because it is fragile but because of how it is built: the engine was ported from Kroxylicious's own record-processing code and operates directly on the vendored model — there is deliberately no adapter layer between the engine and the record model. Consequences:
+`manipulation-filter` (`manipulation.filter.engine`) is the blast radius not because it is fragile but because of how it is built: the engine was ported from Kroxylicious's own record-processing code and operates directly on the vendored model — there is deliberately no adapter layer between the engine and the record model. `manipulation-core` is the seam: its covered `core.record` views expose two vendored types (`CompressionType`, `TimestampType`), so a drift there is a covered-signature issue, not just a compile error. Consequences:
 
-- a drift in the internal packages is, in the vast majority of cases, a compile error in this one module (plus the corresponding test expectations);
-- the blast radius is auditable in one step: `grep -r 'io.kroxylicious' manipulation-core/src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record`;
-- no other module carries this degree of coupling. `manipulation-plugins` touches only the plugin surface; `manipulation-registry-confluent` and `manipulation-core`'s schema-model packages reference nothing from Kroxylicious at all.
+- a drift in the internal packages is, in the vast majority of cases, a compile error in `manipulation-filter` (plus the corresponding test expectations) and in `manipulation-core`'s `core.record` package;
+- the blast radius is auditable in two steps: `grep -r 'io.kroxylicious' manipulation-filter/src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine` and `grep -r 'io.kroxylicious' manipulation-core/src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record`;
+- no other module carries this degree of coupling. The plugin modules under `manipulation-plugins/` touch only the plugin surface; `manipulation-registry-confluent` uses Kroxylicious solely for the plugin annotations; `manipulation-core`'s `core.schema` packages reference nothing from Kroxylicious at all.
 
-`manipulation-filter` is the second concentration point: the generated message classes and the filter interfaces. The rest of the project follows from there.
+`manipulation-filter` is also the concentration point for the generated message classes and the filter interfaces. The rest of the project follows from there.
 
 <a id="aligned-dependencies"></a>
 ## Dependencies that are not managed by the Kroxylicious BOM
@@ -117,7 +117,7 @@ Test-only; aligned with what the testing project builds against (currently 4.3.0
 
 ### `micrometer`, `jackson`, `slf4j`
 
-Aligned with the Kroxylicious 0.25.x build (1.17.1, 2.22.3, 2.0.20 respectively) and in the `dependencyManagement` as BOM imports. The proxy supplies micrometer at runtime (this project's `manipulation-budget` and `manipulation-filter` build meters against the global registry, `provided` scope), the proxy's configuration parser supplies Jackson databind at runtime (this project depends on `jackson-annotations` only), and the proxy provides SLF4J. Running a second, different version of any of these inside our jars — or testing without matching them — would be testing a configuration we never ship. Move them when Kroxylicious moves them, and cite the Kroxylicious release's own property values.
+Aligned with the Kroxylicious 0.25.x build (1.17.1, 2.22.3, 2.0.20 respectively) and in the `dependencyManagement` as BOM imports. The proxy supplies micrometer at runtime (this project's `manipulation-filter` builds meters against the global registry, `provided` scope), the proxy's configuration parser supplies Jackson databind at runtime (this project depends on `jackson-annotations` only), and the proxy provides SLF4J. Running a second, different version of any of these inside our jars — or testing without matching them — would be testing a configuration we never ship. Move them when Kroxylicious moves them, and cite the Kroxylicious release's own property values.
 
 <a id="the-upgrade-procedure"></a>
 ## The upgrade procedure
@@ -126,7 +126,7 @@ Aligned with the Kroxylicious 0.25.x build (1.17.1, 2.22.3, 2.0.20 respectively)
 2. **Read upstream's release notes** for the range you are crossing, in particular for the record model, the message specifications and the identity bridge. Kroxylicious's notes will not call out everything that matters to this project (it cannot see our usage), so treat them as a starting point, not a guarantee.
 3. **Change the property** in the parent `pom.xml`. If the new Kroxylicious release also moved micrometer/jackson/slf4j, move those in the same edit.
 4. **Check the testing rail.** If a newer `testing-junit5-extension` exists for the Kroxylicious line you are moving to — or if the one you have builds against a different Kafka — align `kroxylicious.testing.version`, `kafka-broker.version` (and `awaitility.version` / `log4j.version` if they moved).
-5. **Build.** Expect compile failures localized in `manipulation-core` (the records packages), in `manipulation-filter`'s message-class usage, or in the identity-predicate code. Fix them properly. If a fix appears to require changing the *meaning* of the engine (not merely its source), stop: that is an engineering task with its own review, not an upgrade commit.
+5. **Build.** Expect compile failures localized in `manipulation-filter` (the `manipulation.filter.engine` package and its message-class usage), in `manipulation-core`'s `core.record` package, or in the identity-predicate code. Fix them properly. If a fix appears to require changing the *meaning* of the engine (not merely its source), stop: that is an engineering task with its own review, not an upgrade commit.
 6. **Run the gate.** [the-gate](#the-gate) is not optional for this change.
 7. **Update the docs that quote the pin** — the README's "currently **0.25.1**" line and the installing section of the Proxy User reference. They quote the version by hand.
 8. **Land it as one commit** — `build: bump kroxylicious.version 0.25.1 → <target>` — with the testing-rail alignments in the same commit if they moved. Splitting the pin from its testing-rail consequences strands the ITs on a mismatched broker.
@@ -145,7 +145,7 @@ For inner-loop iteration `mvn verify -DskipITs` is fine, but a bump is never *me
 Two practical notes:
 
 - When iterating on `manipulation-it` itself, resolve sibling modules from the reactor (`mvn -pl manipulation-it -am verify`), never from stale artifacts in your local repository — a stale jar produces an "unknown plugin instance for name" failure at startup, not a hint that your jar is out of date.
-- `manipulation.budget` and `manipulation-filter` build meters against micrometer's global registry exactly as the proxy wires it; the pin alignment rules in [aligned-dependencies](#aligned-dependencies) are what keep that faithful.
+- `manipulation-filter` (the `manipulation.filter.budget` meters) builds meters against micrometer's global registry exactly as the proxy wires it; the pin alignment rules in [aligned-dependencies](#aligned-dependencies) are what keep that faithful.
 
 <a id="japicmp"></a>
 ## How the japicmp gate relates
@@ -154,7 +154,7 @@ The API-compatibility gate described in the [SPI compatibility policy](../docs/s
 
 Note that this project's published API already exposes Kroxylicious types in public signatures (see [what-drifts](#what-drifts)). The consequences, in the order they will actually happen:
 
-1. an upstream change to one of those types — say, a removal or a package move — fails compilation of `manipulation-core` (records or spi packages) first. That is the signal, and it arrives whether or not any release has ever been cut;
+1. an upstream change to one of those types — say, a removal or a package move — fails compilation of `manipulation-filter` (the engine) or `manipulation-core` (`core.record`) first. That is the signal, and it arrives whether or not any release has ever been cut;
 2. if the repair changes a public signature of a covered module, this project's artifacts now differ from its last release, and the japicmp gate fails the build — by design. That outcome is a release decision with the options spelled out in the [SPI compatibility policy](../docs/spi-compatibility.adoc#breaking-the-policy-on-purpose), not something to silence with `-Djapicmp.skip`;
 3. if the repair does not change any public signature, the gate is silent and correct: nothing downstream of this project can tell the bump happened.
 

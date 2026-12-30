@@ -29,14 +29,18 @@ annotation, configuration, registration.
 +
 [source,java]
 ----
-package com.example.manipulation;
+// package com.example.manipulation.config;
+public record StaticHeaderConfig(@JsonProperty("key") String key, @JsonProperty("value") String value) {}
 
+// package com.example.manipulation;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+
+import com.example.manipulation.config.StaticHeaderConfig;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
@@ -49,17 +53,15 @@ import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
 
-@Plugin(configType = StaticHeader.Config.class)
-public final class StaticHeader implements RecordTransformService<StaticHeader.Config> {
-
-    public record Config(@JsonProperty("key") String key, @JsonProperty("value") String value) {}
+@Plugin(configType = StaticHeaderConfig.class)
+public final class StaticHeader implements RecordTransformService<StaticHeaderConfig> {
 
     public StaticHeader() {
         // created by the plugin framework
     }
 
     @Override
-    public RecordTransform configure(Config config, RecordInitializationContext context) {
+    public RecordTransform configure(StaticHeaderConfig config, RecordInitializationContext context) {
         Objects.requireNonNull(config, "config must not be null");
         if (config.key() == null || config.key().isEmpty()) {
             throw new PluginConfigurationException("key must be configured and non-empty");

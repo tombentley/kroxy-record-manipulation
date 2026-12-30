@@ -26,7 +26,7 @@ artifact build that uses one.
 
 **None.** Nothing here is an API; the configuration is deliberately hard-wired. The plugin's configuration
 contract — exhaustiveness, artifact poisoning, `kind: any` — is documented in the Proxy User reference and the
-`manipulation-avro-validate` README; those are the contract, not this walkthrough.
+`manipulation-format-avro-generic` README; those are the contract, not this walkthrough.
 
 ## Requirements
 
@@ -204,7 +204,7 @@ mechanism you just exercised, aimed at a moving schema.
 
 - `demo/avro-domain-validate` — the flagship: the composed, correct configuration and every failure shape
 - `demo/proxy-misconfiguration` — the startup-time half: unknown plugins, missing `minMatches`, JSON CEL errors
-- `manipulation-avro-validate` — the plugin; its README carries exhaustiveness and poisoning in full
+- `manipulation-format-avro-generic` — the plugin; its README carries exhaustiveness and poisoning in full
 - [Proxy User reference](../../docs/proxy-user-reference.adoc) — failure semantics and the ordering rule
 - `dev/adrs/0026-domain-validation-kind-discriminated-checks.md` — the kind-discriminated grammar and the exhaustiveness ruling
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure

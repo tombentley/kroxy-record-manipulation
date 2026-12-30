@@ -24,24 +24,30 @@ resolved by plugins by name. This module shows how to write one.
 
 . Create the factory class. It implements `ServiceFactory<C, S extends AutoCloseable>`,
   where `C` is the configuration record for the service and `S` the service type, and
-  it carries `@Plugin(configType = C.class)` naming the create config's type. A public
+  it carries `@Plugin(configType = C.class)` naming the create config's type. The
+  configuration record is a top-level class in your module's `config` subpackage,
+  named `<Factory>Config` — the YAML-bound `services:` block is deserialized by the
+  proxy, so the class is part of your plugin's public configuration contract (house
+  convention, shared with the in-repo plugins). A public
   no-argument constructor is required. `create` takes the service's configuration and a
   `ServiceInitializationContext` — the runtime's view of its own plugin registry,
   valid only for the duration of the call, on the startup thread; never retain it:
 +
 [source,java]
 ----
-@Plugin(configType = RegistryFactory.Config.class)
-public final class RegistryFactory implements ServiceFactory<RegistryFactory.Config, Registry> {
+// package com.example.manipulation.config;
+public record RegistryFactoryConfig(@JsonProperty("url") String url) {}
 
-    public record Config(@JsonProperty("url") String url) {}
+// package com.example.manipulation;
+@Plugin(configType = RegistryFactoryConfig.class)
+public final class RegistryFactory implements ServiceFactory<RegistryFactoryConfig, Registry> {
 
     public RegistryFactory() {
         // created by the plugin framework
     }
 
     @Override
-    public Registry create(Config config, ServiceInitializationContext context) {
+    public Registry create(RegistryFactoryConfig config, ServiceInitializationContext context) {
         // Called once at startup, on the startup thread.
         // context is valid only for the duration of this call — do not retain it.
         // Throw an unchecked exception (for example PluginConfigurationException) to

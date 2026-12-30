@@ -288,8 +288,8 @@ position/value mismatch (coercion); non-conformant bytes = the head fails closed
 
 - [Proxy User reference](../../docs/proxy-user-reference.adoc) — the `AvroMask` entry, the coercion table,
   the ordering rule and the fetch-path failure semantics
-- `manipulation-avro-mask` — the plugin; its README carries the threat model and the zero-candidate poison
-  policy in full; `manipulation-avro-path` is the walk and the enumeration the poison policy consumes
+- `manipulation-format-avro-generic` — the plugin; its README carries the threat model and the zero-candidate poison
+  policy in full; its `.path` package (`AvroPathBinding`, `AvroSchemaEnumeration`) is the walk and the enumeration the poison policy consumes
 - `demo/avro-domain-validate` — the conformance-then-destroy ordering lesson; `demo/avro-domain-validate-exhaustiveness` is the artifact poisoning, validation side
 - `demo/json-remove-properties` — the JSON sibling (unframed; JSONPath redaction)
 - `demo/proxy-misconfiguration` — the startup-detection half of Part 4 in depth

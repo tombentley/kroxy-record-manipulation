@@ -336,4 +336,4 @@ When you're done: `demo/rig/down.sh`.
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure these demos run on
 - `demo/json-domain-validate` — business-rule validation (unframed schemaless, or framed JSON Schema in a registry)
 - `demo/proxy-misconfiguration` — when and how a broken proxy configuration is detected
-- `manipulation-core` — the plugin this scenario exercises
+- `manipulation-steps` — the `SchemaValidation` plugin this scenario exercises

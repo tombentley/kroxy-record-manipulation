@@ -11,7 +11,7 @@
 
 [role="_abstract"]
 If your plugin acts on a record member, reuse the shared `RecordMemberTarget` type from
-`manipulation-sdk` instead of inventing your own spelling — it parses the same grammar
+`manipulation-steps` instead of inventing your own spelling — it parses the same grammar
 Proxy Users already know.
 
 Values:

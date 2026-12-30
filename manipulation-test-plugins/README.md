@@ -42,7 +42,7 @@ and no network access.
 | Threat | Mitigation |
 |---|---|
 | Proxy User accidentally configures `ScriptedFailurePlugin` in production (records always failing, or silently passing through failures) | **No technical mitigation** — the plugin is in the jar; the class javadoc and the module README scream "not for production"; deployments must not install this artifact. This is a packaging, not a code, control |
-| Test plugin masks real failure semantics (absorb/cooperate confusion across versions) | Test plugins get zero compatibility promise; the built-in plugins (`manipulation-plugins`) carry the Proxy User-facing semantics |
+| Test plugin masks real failure semantics (absorb/cooperate confusion across versions) | Test plugins get zero compatibility promise; the built-in plugins (`manipulation-steps`, the format modules and `manipulation-frame`) carry the Proxy User-facing semantics |
 | Fabricated failures pollute metrics/logs in tests | Test-scoped process; `target/surefire-reports` and logs are thrown away |
 | A test plugin becomes a covert channel (records saw a member) | RecordingPlugin exists precisely to observe members — in tests only; it never leaves the test JVM |
 
@@ -68,4 +68,4 @@ wrong module.
 ## See also
 
 - `manipulation-it` — the integration suites that consume these plugins
-- `manipulation-plugins` — the production built-ins whose behaviour these plugins must not be confused with
+- `manipulation-plugins` — the aggregator for the production built-ins (`manipulation-steps`, the format modules, `manipulation-frame`) whose behaviour these plugins must not be confused with

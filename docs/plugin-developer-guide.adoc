@@ -74,14 +74,15 @@ include::_modules/con-stability.adoc[leveloffset=+1]
 * link:spi-compatibility.adoc[SPI compatibility policy] — the freeze policy for
   `manipulation-core` and the SPI packages
 * Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
-  (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
+  (`manipulation-steps`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
   (`manipulation-format-json-jackson2`, payload scope), `FailOnNull`, `RemoveMemberOnNull`
-  and `SynthesizeIfNull` (`manipulation-plugins`, the presence gates — the minimal
+  and `SynthesizeIfNull` (`manipulation-steps`, the presence gates — the minimal
   presence-aware payload plugins), `SchemaResolution` (`manipulation-frame`, payload scope —
   the worked example of a head step: framed and configured-schema shapes, configure-time
   compilation), `ReadAvro`/`ReadJson` (the format modules, payload scope — the worked example
   of a read step), `SchemaValidation`
-  (`manipulation-core`, payload scope — the worked example of a step that
-  consumes a registry-compiled parser), `AvroMask` (`manipulation-avro-mask`, payload scope —
-  the worked example of a step that *rewrites* a member, with coercion and write-back), `ApplyTo`
-  (`manipulation-filter`, the framework's own cross-scope bridge)
+  (`manipulation-steps`, payload scope — the worked example of a step that
+  consumes a registry-compiled parser), `AvroMask` (`manipulation-format-avro-generic`, payload
+  scope — the worked example of a step that *rewrites* a member, with coercion and
+  write-back), `ApplyTo`
+  (`manipulation-steps`, the framework's own cross-scope bridge)

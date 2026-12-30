@@ -25,17 +25,21 @@ member's bytes, transforming them, and returning a new payload.
 +
 [source,java]
 ----
-@Plugin(configType = Shout.Config.class)
-public final class Shout implements PayloadTransformService<Shout.Config> {
+// package com.example.manipulation.config;
+public record ShoutConfig() {}
 
-    public record Config() {}
+// package com.example.manipulation;
+import com.example.manipulation.config.ShoutConfig;
+
+@Plugin(configType = ShoutConfig.class)
+public final class Shout implements PayloadTransformService<ShoutConfig> {
 
     public Shout() {
         // created by the plugin framework
     }
 
     @Override
-    public PayloadTransform configure(Config config, PayloadInitializationContext context) {
+    public PayloadTransform configure(ShoutConfig config, PayloadInitializationContext context) {
         return (member, ctx) -> {
             if (member instanceof Payload.Null || member instanceof Payload.Empty) {
                 // presence passthrough: leave absent and zero-byte members alone

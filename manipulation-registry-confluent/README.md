@@ -18,7 +18,7 @@ supplied to the client as a resolved `SchemaCompilers` by the caller (the factor
 Deliberately **not** in it: the registry *model* — typed schema ids, tree types, the compiler SPI, the
 per-flavor container, the shared failure types — lives in `manipulation-core`; the built-in
 compilers (Avro, JSON Schema) live in the format modules (`manipulation-format-avro-generic`,
-`manipulation-format-json-jackson2`); the validation plugin lives in `manipulation-core`. No codecs (they
+`manipulation-format-json-jackson2`); the validation plugin lives in `manipulation-steps`. No codecs (they
 belong to format modules, `format → framing` never the reverse), no Confluent-specific registry API
 (Apicurio ccompat is the same `/schemas/ids/{id}` surface — configuration only), and no AWS Glue (a different
 family — would be a `manipulation-registry-glue`-style module if ever committed). Confluent Platform
@@ -44,7 +44,7 @@ Javadoc is the contract — the two packages document it: `framing` (the envelop
 | FR-SR-03 | Content failures are permanent (`RegistryContentException`), transport failures temporary (`RegistryUnavailableException`), 404 permanent-but-own-type (`SchemaNotFoundException`); categorisation never diverges between client, validation and consumers. | `core.error` (`manipulation-core`); `registryOutageYieldsUnknownServerError` (`manipulation-it`) |
 | NFR-PERF-02 | Registry fetch and compile run on an internal executor, never the calling thread; the calling thread is never blocked. | `SchemaRegistryClient`; `schemaForIdAsync` |
 | NFR-SEC-01 (collaborates) | Registry-served schemas never trigger outbound requests from this module; auth is HTTP Basic; TLS trust from JVM properties. The compilers (the network-activity-capable party) enforce their own no-remote-`$ref` rule — see the format modules' READMEs. | `SchemaRegistryClient`; `JsonSchemaCompiler` (`manipulation-format-json-jackson2`) |
-| UC-3 | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-core`). | `SchemaValidationIT` |
+| UC-3 | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-steps`). | `SchemaValidationIT` |
 
 Collaborates on: FR-SR-01/02 (the validation plugin consumes everything here), FR-SR-06 (dialect rules live with
 `JsonSchemaCompiler`, `manipulation-format-json-jackson2`), NFR-DEP-01. The header-framing wire primitives
