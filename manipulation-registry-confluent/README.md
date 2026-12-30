@@ -44,7 +44,7 @@ Javadoc is the contract — the two packages document it: `framing` (the envelop
 | FR-SR-03 | Content failures are permanent (`RegistryContentException`), transport failures temporary (`RegistryUnavailableException`), 404 permanent-but-own-type (`SchemaNotFoundException`); categorisation never diverges between client, validation and consumers. | `schema.model.exception` (`manipulation-core`); `registryOutageYieldsUnknownServerError` (`manipulation-it`) |
 | NFR-PERF-02 | Registry fetch and compile run on an internal executor, never the calling thread; the calling thread is never blocked. | `SchemaRegistryClient`; `schemaForIdAsync` |
 | NFR-SEC-01 (collaborates) | Registry-served schemas never trigger outbound requests from this module; auth is HTTP Basic; TLS trust from JVM properties. The compilers (the network-activity-capable party) enforce their own no-remote-`$ref` rule — see the format modules' READMEs. | `SchemaRegistryClient`; `JsonSchemaCompiler` (`manipulation-format-json-jackson2`) |
-| UC-3 | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-core`). | `SchemaRegistryValidateIT` |
+| UC-3 | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-core`). | `SchemaValidationIT` |
 
 Collaborates on: FR-SR-01/02 (the validation plugin consumes everything here), FR-SR-06 (dialect rules live with
 `JsonSchemaCompiler`, `manipulation-format-json-jackson2`), NFR-DEP-01. The header-framing wire primitives
@@ -114,6 +114,6 @@ for the co-install list). `jackson-databind` is `provided`; the proxy supplies i
 
 ## See also
 
-- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the SchemaRegistryValidate section (what Proxy Users see)
+- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the SchemaValidation section (what Proxy Users see)
 - `manipulation-core` — the registry model (ids, tree types, compilers, entries, failure types) and the validation plugin
 - [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the freeze policy

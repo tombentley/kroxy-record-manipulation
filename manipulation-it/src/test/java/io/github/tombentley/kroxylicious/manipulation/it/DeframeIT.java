@@ -153,7 +153,7 @@ class DeframeIT extends BaseIT {
                         : Map.of("service", "registry", "framing", "header", "idHeader", "__value_schema_id"));
     }
 
-    private static final Map<String, Object> VALIDATE = Map.of("plugin", "SchemaRegistryValidate", "config", Map.of("service", "registry"));
+    private static final Map<String, Object> VALIDATE = Map.of("plugin", "SchemaValidation", "config", Map.of());
 
     private ConsumerRecords<String, byte[]> consumeBytes(io.kroxylicious.testing.integration.tester.KroxyliciousTester tester,
                                                          String topic) {
@@ -400,8 +400,8 @@ class DeframeIT extends BaseIT {
                 manipulation(topic.name(), List.of(applyTo("recordValue",
                         chain(Map.of("plugin", "Deframe",
                                 "config", Map.of("service", "registry", "framing", "header", "idHeader", "__value_schema_id")),
-                                Map.of("plugin", "SchemaRegistryValidate",
-                                        "config", Map.of("service", "registry", "treeType", "jackson2"))))))),
+                                Map.of("plugin", "SchemaValidation",
+                                        "config", Map.of("treeType", "jackson2"))))))),
                 "respond"));
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)

@@ -77,8 +77,8 @@ include::_modules/con-stability.adoc[leveloffset=+1]
   (`manipulation-plugins`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
   (`manipulation-format-json-jackson2`, payload scope), `FailOnNull`, `RemoveMemberOnNull`
   and `SynthesizeIfNull` (`manipulation-plugins`, the presence gates — the minimal
-  presence-aware payload plugins), `SchemaRegistryValidate`
-  (`manipulation-schema-registry`, payload scope — the worked example of a step that
+  presence-aware payload plugins), `SchemaValidation`
+  (`manipulation-core`, payload scope — the worked example of a step that
   consumes a registry-compiled parser), `AvroMask` (`manipulation-avro-mask`, payload scope —
   the worked example of a step that *rewrites* a member, with coercion and write-back), `ApplyTo`
   (`manipulation-filter`, the framework's own cross-scope bridge)

@@ -97,7 +97,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *       warning naming the entry. The warning is never an error, and the artifact is never poisoned: JSON Schema
  *       is open ({@code additionalProperties}, {@code patternProperties}, open objects), and an unpinnable
  *       position simply yields no warning. Conformance is <em>the previous step's job</em> — if schema
- *       enforcement is wanted, run {@code SchemaRegistryValidate} first (or after); this plugin never
+ *       enforcement is wanted, run {@code SchemaValidation} first (or after); this plugin never
  *       re-checks it.</li>
  *   <li><strong>{@code service} absent</strong> — the member is unframed strict JSON: no registry, no framing
  *       bytes are read or written, and a framed member fails closed as malformed JSON.</li>

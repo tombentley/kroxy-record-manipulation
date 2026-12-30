@@ -39,7 +39,6 @@ mvn verify
 | `manipulation-core`, `manipulation-budget` | The engine, the plugin SPIs (record scope, payload scope and the named-service contract), the schema model and the memory budget.
 | `manipulation-plugins` | `InjectHeader` and `OnError`, and the presence gates (`FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`).
 | `manipulation-format-json-jackson2` | `JsonRemoveProperties` and `JsonApplyPatch` (only if used); additionally required by the validation step (its built-in JSON Schema compiler and parser artifact)
-| `manipulation-schema-registry` | `SchemaRegistryValidate`, the Confluent Schema Registry validation step (only if used).
 | `manipulation-registry-confluent` | The Confluent wire framing, the shared registry client the validation step consumes and the named-service factory that hands the client to the filter.
 | `manipulation-frame` | The `Deframe` and `Reframe` steps (only if used) — required ahead of every framed step in a pipeline.
 | `manipulation-format-avro-generic` | Additionally required by the validation steps: the built-in Avro schema compiler and parser artifact (only if used).

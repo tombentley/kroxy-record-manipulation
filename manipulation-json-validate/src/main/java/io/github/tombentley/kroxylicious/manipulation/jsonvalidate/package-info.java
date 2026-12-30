@@ -23,7 +23,7 @@
  *       {@code schemaForIdAsync} &rarr; the carried tree (no parse in this step) &rarr; domain checks only.
  *       A member that was not deframed fails permanently naming the missing step. The schema in play is used
  *       <em>only</em> for the best-effort pinned-type warning (see {@code PinnedTypes}); conformance is the
- *       previous steps' job ({@code Deframe}, then {@code SchemaRegistryValidate}), never re-checked here.</li>
+ *       previous steps' job ({@code Deframe}, then {@code SchemaValidation}), never re-checked here.</li>
  *   <li>{@code service} absent — the member is unframed strict JSON: no registry, no framing bytes are read
  *       or written, a framed member fails as malformed JSON (fail closed).</li>
  * </ul>

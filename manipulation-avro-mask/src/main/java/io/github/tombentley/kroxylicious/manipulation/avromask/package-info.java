@@ -21,7 +21,7 @@
  * {@code context.write(carriedCodec, tree)}. Unless nothing matched, the member is written back with the
  * carried shell codec, which re-frames at the enclosing {@code ApplyTo}'s boundary — this step never parses,
  * produces or re-applies framing itself. Conformance is the previous steps' job; a payload that does not
- * conform fails at {@code Deframe} or at {@code SchemaRegistryValidate}, never reaches the mask. A payload
+ * conform fails at {@code Deframe} or at {@code SchemaValidation}, never reaches the mask. A payload
  * that is not ours (no tag match) falls back to the strict artifact parse; such a member that <em>does</em>
  * match a mask fails permanently — there is no honest framing to hand the masked datum back with.</p>
  *

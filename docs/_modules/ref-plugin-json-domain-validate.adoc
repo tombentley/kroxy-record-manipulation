@@ -137,7 +137,7 @@ never an artifact poisoning (`additionalProperties`, `patternProperties`, open o
 
 **Framed mode** (`service` configured): the member arrives **deframed** — a `Deframe` step ahead
 of this one stripped the Confluent envelope and the payload carries its schema identity
-(`Payload#schemaKey()`). The schema, when present, is consulted only for the best-effort
+(`Payload#schemaId()`). The schema, when present, is consulted only for the best-effort
 warning above — this plugin never re-checks conformance; run <<schema-registry-validate>> ahead
 of it if you want schema enforcement. The member is the tree the head decoded, reached through
 the member's own codec tag (no re-parse). A member that was not deframed — raw framed bytes with
@@ -228,8 +228,8 @@ destroys the values being checked. The JSON steps compose identically:
         steps:
           - plugin: Deframe                      # 1. framing stripped once, at the head
             config: { service: registry, framing: confluent }
-          - plugin: SchemaRegistryValidate        # 2. the payload conforms to its schema
-            config: { service: registry }
+          - plugin: SchemaValidation        # 2. the payload conforms to its schema
+            config: {}
           - plugin: JsonDomainValidate            # 3. the values satisfy the business rules
             config: { service: registry, validations: [ … ] }
           # 3. then any masking/encryption step    # the values may be destroyed only after the checks ran

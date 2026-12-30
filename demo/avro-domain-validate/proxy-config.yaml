@@ -5,7 +5,7 @@
 #
 
 # Kroxylicious demo proxy: INTO_CLUSTER conformance THEN domain validation, composed as a Chain
-# inside an ApplyTo nesting SchemaRegistryValidate ahead of AvroDomainValidate.
+# inside an ApplyTo nesting SchemaValidation ahead of AvroDomainValidate.
 # Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
 #
 # __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
@@ -66,9 +66,8 @@ filterDefinitions:
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
-                          config:
-                            service: registry
+                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                          config: {}
                         - plugin: AvroDomainValidate       # 2. the values satisfy the business rules
                           config:
                             service: registry

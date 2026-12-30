@@ -2,7 +2,13 @@
 
 **Status:** proposed — settled in owner review 2026-12-29 (rulings D1–D16 below); PR 1a (SPI additions), PR 1b (consumer
 migration) and PR 1c (old case removed) implemented 2026-12-29; PR 2 (`SchemaResolution`, no parse) implemented
-2026-12-30; PR 3a (`ReadAvro`) and PR 3b (`ReadJson`) implemented 2026-12-30; nothing else implemented yet. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
+2026-12-30; PR 3a (`ReadAvro`) and PR 3b (`ReadJson`) implemented 2026-12-30; PR 4 (`SchemaValidation`) implemented
+2026-12-30 — in two stages: the D7/E1–E3 module map landed first as a mechanical restructure (`manipulation-records` +
+`manipulation-spi` + `manipulation-schema-model` → `manipulation-core`, packages unchanged;
+`manipulation-framing-confluent` → `manipulation-registry-confluent`; `manipulation-schema-registry` dissolved —
+`SchemaRegistryClientFactory` + `CompilerWirings` moved into registry-confluent with the client, the factory's
+proxy-parser binding test moved into `manipulation-filter` to avoid an in-reactor cycle), then the plugin reworked in
+`manipulation-core` as `validation.SchemaValidation`. Nothing else implemented yet. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
 the configured `schema:` block was misplaced — the Avro wire encoding is a reader concern and now lives on
 `ReadAvro` (D8); the resolver carries no encoding. Supersedes the
 `Deframe` / `SchemaRegistryValidate` two-plugin core laid down by ADR 0027 (it amends 0027; it does not undo the
@@ -283,7 +289,17 @@ depend on all three. Core depends on nothing in-repo.
    JSON dispatch for `SchemaTagged`. ~1.2k lines.
 7. **PR 4 — `SchemaValidation`** (renamed plugin; core). Tree-only; carried entry authoritative; `service:` and
    the whole byte-path/`compilerDefaults`/`avroMaxDecodedItems`/`preFlightWalk` machinery deleted; `schemaKey()`
-   sites updated to `schemaId()`; tests ported and pruned; new test: no registry interaction. ~1.6k lines (mostly deletions).
+   sites updated to `schemaId()`; tests ported and pruned; new test: no registry interaction. ~1.6k lines (mostly
+   deletions). *(As implemented: the module merge landed first (the D7/E1–E3 map) as a mechanical restructure;
+   the plugin landed in `manipulation-core` under package `validation`. Two additive SPI members were required and
+   landed with it — `spi.payload.PayloadValidatingParser<T>` (the tree-typed check the carried artifacts already
+   implement: `validate(T tree, ParseOptions)`; the built-in `AvroSchemaParser`/`JsonSchemaParser` now implement
+   it) and `Payload#tree()` (the carried tree for the `Tree` case — previously reachable only through
+   `as(codec)` with a codec whose class core cannot name). Both are recorded in `spi-compatibility.adoc`
+   [#pre-freeze-changes]. The single-loaded-compiler ambiguity failure is kept, re-expressed per carried entry
+   (an entry carrying more than one flavor, absent a `treeType` pin, fails permanently naming the candidates) —
+   there is no startup enumeration any more. Pipeline-level tests (`Chain[FailOnNull, Deframe, SchemaValidation]`,
+   the batch attribution test and the full-pipeline YAML binding test) moved into `manipulation-filter`.)*
 8. **PR 5 — Writes.** `WriteAvro` (`encoding: binary|json`), `WriteJson` (default strict; no knobs v1) in format
    modules; slim `Reframe` stays in `manipulation-frame` (`targetId: <int>`, `encoding`, `targetService`);
    `ReframeTest` ported/slimmed. ~1.2k lines.

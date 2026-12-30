@@ -91,7 +91,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *   <li>a <strong>byte-carrying</strong> member ({@code Payload.Bytes}, {@code Payload.SchemaTagged} or
  *       {@code Payload.Tree}) is a deframed Avro member: the datum the
  *       head decoded is reached through the member's own codec tag — no re-parse — and walked per entry.
- *       Conformance itself is the earlier steps' job ({@code Deframe}, then {@code SchemaRegistryValidate});
+ *       Conformance itself is the earlier steps' job ({@code Deframe}, then {@code SchemaValidation});
  *       a payload that does not conform fails there, never gets past the checks. The artifact is still fetched
  *       here — a schema the registry cannot compile fails the member permanently, uncached-flavor semantics
  *       unchanged.</li>
@@ -424,7 +424,7 @@ public final class AvroDomainValidate implements PayloadTransformService<AvroDom
         }
         Map<String, Long> limits = new java.util.LinkedHashMap<>();
         limits.put(AVRO_MAX_DECLARED_ITEMS_LIMIT, avroMaxItems);
-        // the built-in Avro compiler's wiring rides the parse call, mirroring SchemaRegistryValidate: the
+        // the built-in Avro compiler's wiring rides the parse call, mirroring SchemaValidation: the
         // filter-wide preFlightWalk wiring (or its built-in default, on) is honoured for this parse too
         Object wiring = client.compilerWiring("AvroSchemaCompiler");
         if (wiring == null) {

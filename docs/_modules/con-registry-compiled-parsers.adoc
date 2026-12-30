@@ -21,7 +21,7 @@ artifact at fetch or configure time, never on a record thread. The artifact is a
 _is_ parsing, and there is no separate conformance class. The built-in examples are
 `JsonSchemaParser` (`manipulation-format-json-jackson2`) and `AvroSchemaParser`
 (`manipulation-format-avro-generic`), each produced by its compiler. A step never holds a
-schema itself; `SchemaRegistryValidate` is the worked example of a step that consumes a
+schema itself; `SchemaValidation` is the worked example of a step that consumes a
 registry-compiled parser. If your step needs no schema, this is not your module.
 
 *The artifact's contract* (`spi.payload.PayloadParser` — the javadoc is the contract):

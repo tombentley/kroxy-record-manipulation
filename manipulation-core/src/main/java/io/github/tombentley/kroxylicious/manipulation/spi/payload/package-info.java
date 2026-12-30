@@ -65,9 +65,14 @@
  *   <li><b>Parse and check.</b> A parse-and-check artifact is a
  *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser}: one object owning
  *       parse and schema check — validation <em>is</em> parsing — built by a format compiler, never wired
- *       per record. {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions} carries
+ *       per record. An artifact that can additionally check an already-materialised tree — what a read step
+ *       produced, what a validator checks — implements
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadValidatingParser}, whose
+ *       {@code validate(tree, options)} applies the same rules to the tree instead of bytes; a pipeline that
+ *       parsed a member once carries the tree and never pays a second parse.
+ *       {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions} carries
  *       only {@code maxProblems} (clamped {@code 1..MAX_PROBLEMS}) and namespaced {@code formatLimits};
- *       nothing else reaches the parse. {@code ValidationProblem} components are truncated (64 / 256 / 512)
+ *       nothing else reaches the parse or the check. {@code ValidationProblem} components are truncated (64 / 256 / 512)
  *       and control-character-escaped (a backslash-u-hex sequence); that is escaping, not redaction —
  *       payload-derived content reaches logs and {@code recordErrors} bounded and escaped. Locators are
  *       opaque to the engine (RFC 6901 for JSON, {@code /} for Avro) and {@code code} is a token, never a

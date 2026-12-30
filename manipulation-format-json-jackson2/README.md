@@ -141,7 +141,7 @@ overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonRemoveProperties` 
 [docs/proxy-user-reference.adoc#steps](../docs/proxy-user-reference.adoc#steps) and
 [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) (zero-marshalling, codec use). The
 `JsonSchemaCompiler` is wired through the registry's named service — its artifact parses and checks
-registry-framed members in payload-scope validation; see `manipulation-schema-registry`. To prove a codec:
+registry-framed members in payload-scope validation; see `manipulation-core`. To prove a codec:
 run `PayloadCodecConformanceTest` from `manipulation-core`'s test-jar.
 
 ## See also

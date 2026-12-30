@@ -1,7 +1,7 @@
 # demo/avro-domain-validate
 
 Guided, interactive walkthrough: the payload-scope `AvroDomainValidate` step checking business rules on
-Deframed Avro order records in flight — after `Deframe` strips the framing and a `SchemaRegistryValidate`
+Deframed Avro order records in flight — after `Deframe` strips the framing and a `SchemaValidation`
 step has checked conformance in the same `Chain` — and rejecting the ones that break the rules with
 `INVALID_RECORD`.
 
@@ -60,7 +60,7 @@ masking) is the Proxy User's to compose — this config shows it, the plugin can
 
 ## Architecture and decisions
 
-- **Payload scope, nested in `ApplyTo`, composed in a `Chain`.** `SchemaRegistryValidate` runs first, then
+- **Payload scope, nested in `ApplyTo`, composed in a `Chain`.** `SchemaValidation` runs first, then
   `AvroDomainValidate`. Domain checks belong on conforming data; a non-conformant payload fails as a
   `SchemaConformanceException` in the first step and never reaches the checks.
 - **A nullable Avro union is one position, not an absence.** The reader materialises declared fields, so

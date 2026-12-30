@@ -60,7 +60,6 @@
         <module>manipulation-format-avro-generic</module>
         <module>manipulation-registry-confluent</module>
         <module>manipulation-frame</module>
-        <module>manipulation-schema-registry</module>
         <module>manipulation-test-plugins</module>
         <module>manipulation-it</module>
         <module>docs</module>
@@ -350,11 +349,6 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>manipulation-registry-confluent</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-schema-registry</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

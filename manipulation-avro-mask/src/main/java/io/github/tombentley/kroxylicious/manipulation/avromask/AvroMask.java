@@ -110,8 +110,8 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *         steps:
  *           - plugin: Deframe            # framing stripped once, at the head
  *             config: { service: registry, framing: confluent }
- *           - plugin: SchemaRegistryValidate
- *             config: { service: registry }
+ *           - plugin: SchemaValidation   # 2. the carried tree conforms to its schema
+ *             config: {}
  *           - plugin: AvroMask
  *             config:
  *               service: registry              # required; name of the SchemaRegistryClientFactory service to resolve the carried id against

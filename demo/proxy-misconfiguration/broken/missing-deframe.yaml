@@ -4,16 +4,16 @@
 # Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 #
 
-# Deliberately broken demo config: a framed pipeline with no deframer ahead of the framed step.
+# Deliberately broken demo config: a framed pipeline with no resolver ahead of the framed step.
 # The plugin names, keys and schema are all valid, so the proxy STARTS fine. It then fails EVERY
 # framed record at record time with INVALID_RECORD — the failure message names the missing step
-# (Deframe) — and it negative-caches nothing, so every record pays the same price.
+# (SchemaResolution) — and it negative-caches nothing, so every record pays the same price.
 #
-# This is the framed-config-without-Deframe case: record-time, not startup, by design (binding-time
-# cross-checks are a follow-up; see ADR 0027). Use with:
+# This is the framed-config-without-SchemaResolution case: record-time, not startup, by design
+# (binding-time cross-checks are a follow-up). Use with:
 #   demo/rig/up.sh --registry apicurio --config demo/proxy-misconfiguration/broken/missing-deframe.yaml
 # then produce a framed record with the flagship's `record send` command — it will be rejected with
-# InvalidRecordException naming the missing Deframe step.
+# InvalidRecordException naming the missing resolving step.
 ---
 clusterDefinitions:
   - name: demo-cluster
@@ -47,6 +47,5 @@ filterDefinitions:
                 config:
                   recordMember: recordValue
                   via:
-                    plugin: SchemaRegistryValidate
-                    config:
-                      service: registry    # <-- registry configured, but no Deframe ahead of this step
+                    plugin: SchemaValidation
+                    config: {}    # <-- no resolver ahead of this step: fails every record at record time

@@ -51,7 +51,7 @@ only the engine types and the four `spi.*` packages listed above are covered; th
 model packages (`io.github.tombentley.kroxylicious.manipulation.schema.model`) live in the
 same module and are *not* covered by this policy. The filter itself, the built-in
 plugins, the budget module, the format modules, `manipulation-registry-confluent`,
-`manipulation-frame`, `manipulation-schema-registry`,
+`manipulation-frame`,
 `manipulation-path-core`, `manipulation-json-path`,
 `manipulation-avro-path`, `manipulation-avro-mask` and the integration-test machinery are internal to the project: they may change in any release, including in ways
 that break plugins built against them. (`manipulation-path-core` is the shared path-selection library the
@@ -252,8 +252,8 @@ The gate is a floor, not a ceiling. It cannot see:
   red build; review catches that.
 * *Non-covered modules.* Changes in `manipulation-filter`, `manipulation-plugins`, the format
   modules (`manipulation-format-json-jackson2`, `manipulation-format-avro-generic`),
-  `manipulation-registry-confluent`, `manipulation-frame`,
-  `manipulation-schema-registry` and the rest are unrestricted by the gate — and within `manipulation-core`, the schema
+  `manipulation-registry-confluent`, `manipulation-frame`
+  and the rest are unrestricted by the gate — and within `manipulation-core`, the schema
   model packages are likewise unrestricted.
 
 [#running-the-gate-locally]
@@ -417,6 +417,21 @@ The *payload pipeline split* change (the case split finalised; the pre-split cas
 * The historical wording of the *payload member presence* and *framing pipeline* entries above (`Present`,
   `framedBytes()`) is superseded by this entry; they are kept as written because they record what those changes
   were.
+
+The *payload pipeline split, tree-access change* (the carried tree is reachable without a codec):
+
+* `spi.payload.PayloadValidatingParser<T>` is added — a `PayloadParser<T>` that can also check an
+  already-materialised tree (`validate(T tree, ParseOptions options)`), the same rules on a tree instead
+  of bytes: non-conformance is data (`Result.Problems`, at most `options.maxProblems()` problems sorted by
+  (locator, code)), never `Result.Clear`, never null, never throws for a bad payload, thread-safe. The
+  built-in validating artifacts (`AvroSchemaParser`, `JsonSchemaParser`) implement it. A consumer requiring
+  tree validation fails closed, naming the artifact, when the carried artifact does not implement it.
+* `Payload` gains one additive default method: `tree()` — the carried tree for the `Tree` case (the very
+  tree the payload carries, never a copy), `null` otherwise. Ownership is as for `as(PayloadCodec)`: reading
+  takes ownership of the returned tree; a step that modifies it must hand it back through `context.write`,
+  and an observe-only step must not mutate it. (The carried tree was previously reachable only through
+  `as(codec)` with a codec whose tag matched the tree's writer — impossible for a consumer that cannot name
+  the writer's codec class, which is every step that lives outside the format modules.)
 
 None of the sets is in force as a compatibility promise yet — the freezing release has not
 been designated (<<freezing-release>>). All are upstream of the freeze and inside the

@@ -32,7 +32,7 @@ This demo owns no requirements; it demonstrates the failure-detection contract:
 | — | A missing required key (`minMatches`) fails startup naming the entry | Part A3; `broken/missing-min-matches.yaml` |
 | — | Check compilation happens at startup, not mid-traffic | Part A4; `broken/cel-syntax-error.yaml` |
 | FR-ERR-03 | `onError: respond` short-circuits; temporary failures → retriable `UNKNOWN_SERVER_ERROR`, permanent → `INVALID_RECORD`; broker never sees rejected records | Part B; `demo/schema-registry-validate/proxy-config.yaml` |
-| — | A framed config without its deframer starts cleanly, then fails every framed record at record time with `INVALID_RECORD` naming the missing step | Part B4; `broken/missing-deframe.yaml` |
+| — | A framed config without its resolving step starts cleanly, then fails every framed record at record time with `INVALID_RECORD` naming the missing step | Part B4; `broken/missing-deframe.yaml` |
 
 ## Threat model
 
@@ -105,7 +105,7 @@ demo/rig/up.sh --config demo/proxy-misconfiguration/broken/stale-on-absent-membe
 ```
 
 5. **Stale key from the retired era** (`stale-on-absent-member.yaml`) — `onAbsentMember` on
-   `SchemaRegistryValidate`. The rig starts the registry first (this config references `__REGISTRY_URL__`),
+   `SchemaValidation`. The rig starts the registry first (this config references `__REGISTRY_URL__`),
    then the proxy dies at binding naming the key — watch the startup order in the output.
 
 In all five cases the last lines of `demo/rig/work/proxy.log` are the evidence; `up.sh` already printed
@@ -188,8 +188,8 @@ demo/rig/record send --bootstrap localhost:9199 --topic orders --key rec-5 --sch
 ACCEPTED partition=0 offset=…
 ```
 
-**B4 — a framed config without its deframer.** The fifth case is not a startup failure — it is the one
-that *looks* healthy until traffic arrives. A framed pipeline whose `Deframe` step was forgotten starts
+**B4 — a framed config without its resolving step.** The fifth case is not a startup failure — it is the one
+that *looks* healthy until traffic arrives. A framed pipeline whose resolving step was forgotten starts
 cleanly (plugin names, keys and schemas all valid), and then fails **every** framed record at record
 time with `INVALID_RECORD` — the failure message names the missing step:
 
@@ -202,10 +202,10 @@ demo/rig/record send --bootstrap localhost:9199 --topic orders --key rec-deframe
 ```
 
 ```text
-REJECTED InvalidRecordException: … deframing step … Deframe …
+REJECTED InvalidRecordException: … resolving step … SchemaResolution …
 ```
 
-The binding-time cross-check (refusing a framed config without `Deframe` at startup) is a deliberate
+The binding-time cross-check (refusing a framed config without a resolving step at startup) is a deliberate
 follow-up; fail-closed at record time is the honest interim (ADR 0027). Fix forward by adding the
 `Deframe` step back — the flagship `proxy-config.yaml` is the worked example.
 
@@ -224,7 +224,7 @@ edit: configuration mistakes die at startup; record-shaped problems die at recor
 
 Off-script ideas: `--timeout` the wait on an obviously-doomed config; watch `podman logs demo-registry`
 while Part B runs; move `onError: { policy: respond }` to `fail` and watch the connection drop instead of
-the partition error; set `negativeCacheTtl: 0s` in `SchemaRegistryValidate` and watch B2 consult the
+the partition error; set `negativeCacheTtl: 0s` on the `registry` service and watch B2 consult the
 registry every time.
 
 ## See also

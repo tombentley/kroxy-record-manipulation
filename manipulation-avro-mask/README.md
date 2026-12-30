@@ -52,7 +52,7 @@ proportional to the tree.
 | Non-conformant payload | Conformance is the previous steps' job; the tag-reused datum is trusted; a payload that is not ours falls back to the strict artifact parse — and one that matches a mask there fails permanently (no honest framing to hand back) |
 
 **Not a boundary:** the registry is consulted for schema *resolution* only — a Proxy User who wants schema
-conformance enforced must run `SchemaRegistryValidate` ahead of this step (this plugin never re-checks conformance).
+conformance enforced must run `SchemaValidation` ahead of this step (this plugin never re-checks conformance).
 
 ## Architecture and decisions
 

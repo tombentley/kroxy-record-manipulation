@@ -24,7 +24,7 @@
  * own codec tag (zero parses in this step) → walk → convert
  * (see {@link io.github.tombentley.kroxylicious.manipulation.validation.check.CheckValue CheckValue}) → evaluate.
  * Conformance is the previous steps' job; a payload that does not conform fails at {@code Deframe} or at
- * {@code SchemaRegistryValidate}, never reaches the checks. A payload that is not ours (no tag match) falls back
+ * {@code SchemaValidation}, never reaches the checks. A payload that is not ours (no tag match) falls back
  * to the strict artifact parse.</p>
  *
  * <h2>Threat model</h2>

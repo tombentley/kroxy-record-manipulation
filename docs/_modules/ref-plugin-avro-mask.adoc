@@ -42,8 +42,8 @@ manipulations:
                 steps:
                   - plugin: Deframe            # 1. framing stripped once, at the head (see <<deframe>>)
                     config: { service: registry, framing: confluent }
-                  - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
-                    config: { service: registry }
+                  - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                    config: {}
                   - plugin: AvroMask
                     config:
                       service: registry              # required; name of the named service above
@@ -106,7 +106,7 @@ permanently.
 
 == What happens to the member
 
-The member arrives deframed — it carries its schema identity (`Payload#schemaKey()`), so a
+The member arrives deframed — it carries its schema identity (`Payload#schemaId()`), so a
 `Deframe` step (or an equivalent) ran ahead of this one; a member that was not deframed fails
 permanently naming the missing step. The datum is the tree the head decoded, reached through
 the member's own codec tag (no re-parse); the registry is consulted for schema *resolution* only.
@@ -177,7 +177,7 @@ surface as retriable `UNKNOWN_SERVER_ERROR`.
 == Ordering with conformance and domain validation
 
 Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: **conformance
-(`SchemaRegistryValidate`) → domain validation (`AvroDomainValidate`) → masking (this step)**.
+(`SchemaValidation`) → domain validation (`AvroDomainValidate`) → masking (this step)**.
 Domain checks belong on conforming data — they run on values that exist and type; a mask turns
 a PAN into a stand-in and every later step sees the stand-in, so anything that reads the value
 must run first. Example configuration showing the full order:
@@ -193,8 +193,8 @@ must run first. Example configuration showing the full order:
         steps:
           - plugin: Deframe                      # 1. framing stripped once, at the head
             config: { service: registry, framing: confluent }
-          - plugin: SchemaRegistryValidate        # 2. the payload conforms to its schema
-            config: { service: registry }
+          - plugin: SchemaValidation        # 2. the payload conforms to its schema
+            config: {}
           - plugin: AvroDomainValidate            # 3. the values satisfy the business rules
             config: { service: registry, validations: [ … ] }
           - plugin: AvroMask                      # 4. then destroy the values, never before

@@ -41,8 +41,9 @@
         </dependency>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-schema-registry</artifactId>
-        </dependency>        <dependency>
+            <artifactId>manipulation-registry-confluent</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
             <artifactId>manipulation-frame</artifactId>
         </dependency>

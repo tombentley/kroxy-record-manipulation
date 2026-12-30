@@ -45,9 +45,8 @@ manipulations:
                       # idBytes: 4                     # optional; 4 (default) | 8 (Apicurio-native-style); header only
                       # treeType: avro-generic          # optional; pin the flavor (see below)
                       # avroMaxDecodedItems: 1000000    # optional; bound on declared array/map elements (0 disables)
-                  - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
-                    config:
-                      service: registry
+                  - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                    config: {}
 ----
 
 == The two framing families
@@ -97,16 +96,16 @@ framing. The zero-marshalling rule applies: every step behind the head that deco
 carried identity, so the payload parses exactly once per member across the whole chain. At the boundary, the
 carried codec re-frames: an unedited member's bytes go back on the wire verbatim — for `framing: header` the id
 header stays untouched; for `framing: confluent` the magic byte and id are re-emitted around the (possibly
-re-encoded) payload. `SchemaRegistryValidate` and the domain validators consume deframed members.
+re-encoded) payload. `SchemaValidation` and the domain validators consume deframed members.
 
 == Deframe in a Chain
 
 Deframe composes like any other payload-scope step: order is the composition mechanism. The canonical pipeline is
-`Deframe → SchemaRegistryValidate → …` inside an `ApplyTo`'s `via:`. A masking-only pipeline is equally valid
+`Deframe → SchemaValidation → …` inside an `ApplyTo`'s `via:`. A masking-only pipeline is equally valid
 (`Deframe → AvroMask` — see <<avro-mask>>) — conformance is not forced on a pipeline that does not want it, but the bytes are still
 bounded at the head (the pre-flight walk is always on).
 
 .Additional resources
 * <<schema-registry-validate>> — the validation step that consumes deframed members
-* link:spi-compatibility.adoc[SPI compatibility policy] — the `Payload#schemaKey()` / `framing()` surface
+* link:spi-compatibility.adoc[SPI compatibility policy] — the `Payload#schemaId()` / `framing()` surface
 * <<named-services>> — the registry named service every framed pipeline references

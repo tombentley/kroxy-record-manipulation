@@ -231,7 +231,7 @@ class GateCompositionTest {
 
     @Test
     void aValidatorShapedDownstreamStepFailsWithoutASynthesisGateAndPassesWithOne() {
-        // the SchemaRegistryValidate shape: a downstream step that rejects members it cannot chew on; without
+        // the SchemaValidation shape: a downstream step that rejects members it cannot chew on; without
         // a synthesis gate for the absent member, the chain fails; with one, it passes
         PayloadTransform withoutGate = chain(gatesAndLinks(), new Chain.Step("PresenceValidator", null));
         PayloadTransform withGate = chain(gatesAndLinks(),
@@ -321,7 +321,7 @@ class GateCompositionTest {
 
     /**
      * The downstream-validator shape: requires a byte-carrying member, fails permanently otherwise. Stands in
-     * for a SchemaRegistryValidate-style step until the format-extraction plan lands; journals "presence-validator".
+     * for a SchemaValidation-style step until the format-extraction plan lands; journals "presence-validator".
      */
     private static final class PresenceValidator implements PayloadTransformService<Object> {
 

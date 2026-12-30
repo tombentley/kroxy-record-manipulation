@@ -19,6 +19,7 @@ import com.networknt.schema.Schema;
 
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadValidatingParser;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
@@ -57,7 +58,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  * <p>{@code ParseOptions#formatLimits} carries nothing this artifact honours — the JSON flavor declares no
  * format-limit keys.</p>
  */
-public final class JsonSchemaParser implements PayloadParser<JsonNode> {
+public final class JsonSchemaParser implements PayloadValidatingParser<JsonNode> {
 
     private static final ObjectMapper MAPPER = FeatureConfigurations.strictMapper(null, null);
 

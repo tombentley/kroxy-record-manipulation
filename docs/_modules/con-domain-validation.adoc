@@ -30,7 +30,7 @@ types so logs and `recordErrors` can tell the two apart — never collapse them 
 == The ordering rule: conformance → domain → masking
 
 Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: deframe at the head,
-then `SchemaRegistryValidate` (the payload conforms), then the domain validator (the values
+then `SchemaValidation` (the payload conforms), then the domain validator (the values
 satisfy your rules), then anything that destroys the values being checked — a mask turns a PAN
 into a stand-in and every later step sees the stand-in. The worked example lives in the
 Proxy User reference (`AvroDomainValidate`, `JsonDomainValidate`); the rule itself is one

@@ -41,9 +41,8 @@ manipulations:
                       service: registry        # required; the registry the target id lives in — usually the same one
                       targetId: 1234           # optional; absent = keep the carried id
                       encoding: binary         # optional; Avro: binary | json; JSON Schema: strict (the default)
-                  - plugin: SchemaRegistryValidate   # 3. conformance against the target (usually)
-                    config:
-                      service: registry
+                  - plugin: SchemaValidation   # 3. conformance against the target (usually)
+                    config: {}
 ----
 
 == What changes and what does not
@@ -58,7 +57,7 @@ manipulations:
 * A member that already carries the target id and the same encoding transits reference-identical — a no-op
   re-frame costs nothing.
 * An absent member (a tombstone) and a zero-byte member pass through unchanged; conformance enforcement is
-  `Deframe`'s and `SchemaRegistryValidate`'s job, not this step's.
+  `Deframe`'s and `SchemaValidation`'s job, not this step's.
 * A member that carries no framing descriptor (not produced by `Deframe`) fails permanently, naming the missing
   step.
 

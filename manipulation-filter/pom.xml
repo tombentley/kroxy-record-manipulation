@@ -100,6 +100,18 @@
             <artifactId>manipulation-format-avro-generic</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- The built-in JSON Schema compiler, the JSON codec and the Avro/JSON deframer the pipeline
+             tests wire ahead of the validation step -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-format-json-jackson2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-frame</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- The shipped InjectHeader plugin, under test in the pipeline -->
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>

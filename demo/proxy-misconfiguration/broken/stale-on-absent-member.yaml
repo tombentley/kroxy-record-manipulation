@@ -44,7 +44,6 @@ filterDefinitions:
                 config:
                   recordMember: recordValue
                   via:
-                    plugin: SchemaRegistryValidate
+                    plugin: SchemaValidation
                     config:
-                      service: registry
                       onAbsentMember: fail   # <-- retired key: unknown-key rejection at startup

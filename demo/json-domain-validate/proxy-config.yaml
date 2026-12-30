@@ -9,7 +9,7 @@
 #
 # This file is the unframed mode: JsonDomainValidate runs without a registry — the member is
 # parsed as strict JSON and checked against the configured rules. The schemaful equivalent
-# (Confluent-framed JSON behind a SchemaRegistryValidate step) is proxy-config.framed.yaml;
+# (Confluent-framed JSON behind a SchemaValidation step) is proxy-config.framed.yaml;
 # see the README's Part 5.
 #
 # Two rules are configured, chosen to show both failure shapes:

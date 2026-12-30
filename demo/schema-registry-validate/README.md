@@ -1,6 +1,6 @@
 # demo/schema-registry-validate
 
-Guided, interactive walkthrough: the payload-scope `SchemaRegistryValidate` step rejecting records whose
+Guided, interactive walkthrough: the payload-scope `SchemaValidation` step rejecting records whose
 values don't conform to a registry schema — while conforming records, tombstones and out-of-scope members
 pass through. This is the flagship demo of the set; the other scenarios reuse the same rig.
 
@@ -58,7 +58,7 @@ conformance — the ordering story — is the Proxy User's to compose.
 
 - **Framing is deframed once, at the head of the pipeline.** `ApplyTo` (member target `recordValue`) nests a
   `Chain`: `Deframe` (strips the framing once — the schema identity rides the payload from there) then
-  `SchemaRegistryValidate` (conformance, against the id the payload now carries). The plugin never edits the
+  `SchemaValidation` (conformance, against the id the payload now carries). The plugin never edits the
   record — on success the member passes through reference-identical.
 - **Presence is the member's own case.** No gate configured ⇒ the tombstone transits untouched. The
   fail-closed form nests FailOnNull in a Chain (`proxy-config.fail-closed-tombstones.yaml`).
@@ -252,7 +252,7 @@ ACCEPTED partition=0 offset=…
 ```
 
 A null value is not validated — it transits untouched (the default presence behaviour). Now restart the rig
-with the fail-closed configuration, which nests `FailOnNull` ahead of `SchemaRegistryValidate` in a `Chain`:
+with the fail-closed configuration, which nests `FailOnNull` ahead of `SchemaValidation` in a `Chain`:
 
 ```shell
 demo/rig/down.sh
@@ -304,4 +304,4 @@ When you're done: `demo/rig/down.sh`.
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure these demos run on
 - `demo/json-domain-validate` — business-rule validation (unframed schemaless, or framed JSON Schema in a registry)
 - `demo/proxy-misconfiguration` — when and how a broken proxy configuration is detected
-- `manipulation-schema-registry` — the plugin this scenario exercises
+- `manipulation-core` — the plugin this scenario exercises

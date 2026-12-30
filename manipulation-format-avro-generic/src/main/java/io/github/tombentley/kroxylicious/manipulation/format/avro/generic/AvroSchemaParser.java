@@ -26,6 +26,7 @@ import org.apache.avro.io.DecoderFactory;
 
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadValidatingParser;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
@@ -82,7 +83,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * the engine. The artifact is wiring-neutral: one shared, compiled artifact honours whatever this call
  * carries; no configuration reaches it except through {@link ParseOptions#formatLimits()}.</p>
  */
-public final class AvroSchemaParser implements PayloadParser<Object> {
+public final class AvroSchemaParser implements PayloadValidatingParser<Object> {
 
     /**
      * The default bound on the total number of array/map elements a payload may declare, across all blocks of

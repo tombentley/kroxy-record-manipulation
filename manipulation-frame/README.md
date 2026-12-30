@@ -34,7 +34,7 @@ points at them. The `Framing`/`FramedCodec` SPI types this module's shells imple
 |---|---|---|
 | FR-SR-05 (collaborates) | Fetch coalescing, compile at fetch, poison-cache and negative-cache behaviour are unchanged; a resolved member in a validation-only pipeline costs one fetch per id per cache lifetime, not per step. | `SchemaRegistryClient`; `SchemaResolutionTest#theFetchIsCoalescedAcrossCallers`, `anUnknownIdFailsPermanentlyAndIsCached`, `aPoisonedContentFailureIsCachedWithoutRefetching` |
 | D8/D9 (plan-level) | Framing absent/malformed ⇒ permanent at the head; unknown id ⇒ permanent; registry transport failure ⇒ temporary (retriable); zero bytes ⇒ permanent; an already-resolved member ahead of this step ⇒ permanent naming the case; everything attributed to the failing step, member context added by `ApplyTo`; static messages only, code + locator, never payload content or schema text. | `SchemaResolutionTest` (every failure mode); class javadoc |
-| UC-3 (collaborates) | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-schema-registry`). | `SchemaRegistryValidateIT` (`manipulation-it`) |
+| UC-3 (collaborates) | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-core`). | `SchemaValidationIT` (`manipulation-it`) |
 | NFR-SEC-01 | The remaining fused head's decode is bounded on the untrusted side: the `Deframe` Avro pre-flight walk is always on (cannot be disabled for this step) and `avroMaxDecodedItems` caps declared element counts; the `SchemaResolution` head performs no decode at all. The JSON parse is strict Jackson with its built-in streaming constraints. | `Deframe` (`parse` path); `DeframeTest` |
 | D2 (plan-level) | A schema attached by configuration resolves without a frame and without a registry: file mode compiles the document at configure time (hard fail on any fault, bounded to 8 MiB, identity = content hash), registry-reference mode probes at configure time (permanent fault ⇒ fail configuration; transport fault ⇒ degrade to record-time fetch with a warning). | `SchemaResolutionTest` (configured-file and registry-reference shapes) |
 | NFR-PERF-02 (collaborates) | Fetch and compile never run on the calling thread; record decode happens once at the head (with `Deframe`, today; with the readers, at the reader); downstream steps reuse the carried tree through tag identity. | `Deframe`; `DeframeTest#aFramedAvroMemberIsParsedExactlyOnceAcrossSteps` |
@@ -64,7 +64,7 @@ project's accepted top-level risk). **Untrusted:** Kafka clients, the schema reg
 | A record flows through a pipeline with a resolving step ahead of this one, silently re-tagged with the configured schema | An already-resolved member (a `SchemaTagged` or a `Tree`) fails permanently naming the case — the step only ever accepts the member as it arrives from the wire; mis-wired pipelines fail closed, loudly |
 | A malicious producer relies on the proxy to decode what a consumer would reject | `Deframe` decodes independently of downstream consumers; a payload that does not conform fails permanently (and with the readers, the reader steps fail closed before any operating step sees non-conformant bytes); failure messages carry code + locator only |
 | Steps behind the head are wrong about what they are looking at (wrong schema id in a tag, wrong tree) | Tag identity is codec-class-`==` + tag-key `equals` (the registry content id); a mismatch deopts to re-encode+parse — always correct, never corruption; a tree that does not fit the codec's `treeType` never enters this step's output |
-| An edited member re-encodes into bytes a conforming reader cannot decode (a step corrupts the tree) | Re-encoding goes through the same shells the framing descriptor was written for; downstream `SchemaRegistryValidate` validates the carried Avro tree structurally (tree-typed conformance, `AvroSchemaParser#validate`) as a fail-closed backstop |
+| An edited member re-encodes into bytes a conforming reader cannot decode (a step corrupts the tree) | Re-encoding goes through the same shells the framing descriptor was written for; downstream `SchemaValidation` validates the carried Avro tree structurally (tree-typed conformance, `AvroSchemaParser#validate`) as a fail-closed backstop |
 | Poisoned registry entry makes one hot id cost CPU per record | Whole-fetch content failures and compile failures are poison-cached per (id, flavor) for `negativeCacheTtl`; the in-flight future is itself the entry — a hot broken id costs one fetch per TTL |
 | An unconfigured resolving step ahead of a framed step, present in the config but missing from the pipeline | Downstream framed steps fail permanently on every member with a message naming the missing step (fail closed, loud); demos document the required wiring |
 | Header-framing member with a duplicated `__value_schema_id`-style header | First occurrence wins at the read (documented); the boundary rewrite rewrites <em>all</em> occurrences with the carried id, so the wire never carries a contradictory pair |
@@ -122,7 +122,7 @@ are trusted only to be an id the boundary can re-encode.
 
 Configure by implementation name in the proxy YAML — see the class javadocs for the exact `config` blocks of
 `SchemaResolution`, `Deframe` and `Reframe`, and [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc)
-for the wiring (`SchemaResolution → Read → …` or, today, `Deframe → SchemaRegistryValidate → …` inside an
+for the wiring (`SchemaResolution → Read → …` or, today, `Deframe → SchemaValidation → …` inside an
 `ApplyTo`'s `via:`). `manipulation-frame` is unfrozen: configuration keys may gain additions; nothing here is a
 stable API surface for plugins to link against.
 
@@ -132,4 +132,4 @@ stable API surface for plugins to link against.
 - [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the `Payload.schemaId()` / `framing()` surface
 - `manipulation-core` — the payload seam the shells plug into
 - `manipulation-registry-confluent` — the wire primitives (`ConfluentFraming`, `HeaderFraming`) and the registry client
-- `manipulation-schema-registry` — the validation plugin that consumes deframed members
+- `manipulation-core` — the validation plugin that consumes resolved members

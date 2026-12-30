@@ -123,7 +123,7 @@ Proxy Users: [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc)
 selection semantics, error handling, resource control, metrics. Plugin developers: read
 [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) and the `spi.record` package documentation; this
 module is not an API surface for them. This repo's own plugins (`manipulation-plugins`,
-`manipulation-schema-registry`, `manipulation-format-json-jackson2`) are the worked examples.
+`manipulation-core`, `manipulation-format-json-jackson2`) are the worked examples.
 
 ## See also
 

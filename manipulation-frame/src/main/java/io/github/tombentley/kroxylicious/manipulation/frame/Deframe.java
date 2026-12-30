@@ -53,7 +53,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  *
  * <p>The typical use is an {@code INTO_CLUSTER} manipulation whose terminal {@code onError} policy is
  * {@code respond} or {@code fail}: a record that fails framing or conformance never lands. The typical nesting
- * is {@code Deframe → SchemaRegistryValidate → …} inside one {@code ApplyTo}; nothing about the step requires a
+ * is {@code Deframe → SchemaValidation → …} inside one {@code ApplyTo}; nothing about the step requires a
  * following validation step — a screening-free {@code Deframe → SomeMask} pipeline deframes just as well.</p>
  *
  * <p>Failure semantics are the framed plugins' semantics, hoisted to the head: framing absent or malformed ⇒

@@ -26,7 +26,7 @@ Javadoc is the contract — see the package documentation for the full grammar.
 | Serves | Requirement (as built) | Evidence |
 |---|---|---|
 | FR-PLG-01 | `ApplyTo.recordMember` binds to `RecordMemberTarget` (exactly one target). | `ApplyToConfig` (`manipulation-filter`); `ApplyToTest` |
-| FR-SR-01 | `SchemaRegistryValidate` binds no member target of its own — it validates whichever member its enclosing `ApplyTo` step targets; the `recordMembers` spelling is retired. | `SchemaRegistryValidate` (`manipulation-schema-registry`) |
+| FR-SR-01 | `SchemaValidation` binds no member target of its own — it validates whichever member its enclosing `ApplyTo` step targets; the `recordMembers` spelling is retired. | `SchemaValidation` (`manipulation-core`) |
 | FR-CFG-05 | Unknown keywords, empty `recordMembers`, blank/paren-laden header names and unknown keys fail at configuration time. | `RecordMemberTarget`; binding tests in `manipulation-filter` |
 
 ## Threat model

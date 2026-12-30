@@ -283,7 +283,7 @@ class JsonDomainValidateFramedTest {
     @Test
     void nonConformingPayloadIsNotReCheckedByThisPlugin() throws Exception {
         // the payload {"address": {"postcode": 123}} breaks the schema (postcode must be a string) but is
-        // well-formed JSON; SchemaRegistryValidate is the step that rejects it — this plugin runs the
+        // well-formed JSON; SchemaValidation is the step that rejects it — this plugin runs the
         // domain checks only. With no domain rule on the string kind firing, the member passes.
         registry.register(1, ORDER_SCHEMA);
         PayloadTransform transform = framed(

@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
+package io.github.tombentley.kroxylicious.manipulation.filter;
 
 import java.util.List;
 import java.util.concurrent.CompletionException;
@@ -17,8 +17,6 @@ import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.filter.ApplyTo;
-import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
 import io.github.tombentley.kroxylicious.manipulation.plugins.Chain;
 import io.github.tombentley.kroxylicious.manipulation.plugins.FailOnNull;
@@ -28,14 +26,15 @@ import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializ
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.validation.SchemaValidation;
 
 /**
- * The composition the presence model exists for: {@code Chain[FailOnNull, Deframe, SchemaRegistryValidate, …]}
+ * The composition the presence model exists for: {@code Chain[FailOnNull, Deframe, SchemaValidation, …]}
  * in an {@code ApplyTo} step. The gate fails a null member permanently, naming itself, before the deframer (or
  * its registry) ever sees the member. Runs through the real {@code ApplyTo} bridge, the real {@code Chain} and
  * the real gate and validator, wired the ways the proxy wires them.
  */
-class SchemaRegistryValidateGateTest {
+class SchemaValidationGateTest {
 
     private MockRegistry registry;
     private SchemaRegistryClient client;
@@ -44,8 +43,8 @@ class SchemaRegistryValidateGateTest {
     void setUp() {
         registry = MockRegistry.start();
         client = new SchemaRegistryClient(java.net.URI.create(registry.baseUrl()), null,
-                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), TestSupport.compilers());
-        registry.register(1, TestSupport.AVRO_SCHEMA, "AVRO");
+                java.time.Duration.ofSeconds(2), 1024, java.time.Duration.ofSeconds(30), SchemaValidationSupport.compilers());
+        registry.register(1, SchemaValidationSupport.AVRO_SCHEMA, "AVRO");
     }
 
     @AfterEach
@@ -64,7 +63,7 @@ class SchemaRegistryValidateGateTest {
                         case "Chain" -> (P) new Chain();
                         case "FailOnNull" -> (P) new FailOnNull();
                         case "Deframe" -> (P) new io.github.tombentley.kroxylicious.manipulation.frame.Deframe();
-                        case "SchemaRegistryValidate" -> (P) new SchemaRegistryValidate();
+                        case "SchemaValidation" -> (P) new SchemaValidation();
                         default -> throw new PluginConfigurationException("no plugin named '" + implementationName + "'");
                     };
                 }
@@ -83,8 +82,8 @@ class SchemaRegistryValidateGateTest {
         Chain.Step deframer = new Chain.Step("Deframe",
                 new io.github.tombentley.kroxylicious.manipulation.frame.Deframe.Config(
                         "registry", "confluent", null, null, null, null));
-        Chain.Step validator = new Chain.Step("SchemaRegistryValidate",
-                new SchemaRegistryValidate.Config("registry", null, null, null));
+        Chain.Step validator = new Chain.Step("SchemaValidation",
+                new SchemaValidation.Config(null));
         ApplyToConfig config = new ApplyToConfig(
                 RecordMemberTarget.parse("recordValue"),
                 new ApplyToConfig.Via("Chain", new Chain.Config(List.of(gate, deframer, validator))));
@@ -92,7 +91,7 @@ class SchemaRegistryValidateGateTest {
     }
 
     private static StepInput input(byte[] key, byte[] value) {
-        return TestSupport.stepInput(TestSupport.keep(), TestSupport.resolved(key, value));
+        return SchemaValidationSupport.stepInput(SchemaValidationSupport.keep(), SchemaValidationSupport.resolved(key, value));
     }
 
     private static Throwable unwrap(Throwable error) {
@@ -143,7 +142,7 @@ class SchemaRegistryValidateGateTest {
         RecordTransform transform = configureValueValidationWithGate();
 
         StepOutcome outcome = transform.transform(
-                input(null, TestSupport.framed(1, TestSupport.avroWidget("gadget", 7)))).toCompletableFuture().get();
+                input(null, SchemaValidationSupport.framed(1, SchemaValidationSupport.avroWidget("gadget", 7)))).toCompletableFuture().get();
 
         Assertions.assertThat(outcome).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit.class);
     }

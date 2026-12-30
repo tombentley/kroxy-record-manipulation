@@ -57,9 +57,9 @@ to the tree.
 | An artifact's checks are rebuilt per record | Never: per-`(schemaId, flavor)` compilation cached, bounded (256 pairs), poison verdicts cached with it; the record path performs no compilation |
 
 **Not a boundary:** the registry is consulted for schema *resolution* only — a Proxy User who wants schema
-conformance enforced must run `SchemaRegistryValidate` ahead of this step (this plugin never re-checks conformance —
+conformance enforced must run `SchemaValidation` ahead of this step (this plugin never re-checks conformance —
 conformance is the previous steps' job; a payload that does not conform fails at `Deframe`, or at
-`SchemaRegistryValidate`).
+`SchemaValidation`).
 **Not a boundary:** exhaustiveness is strict and permanent by design — see Architecture and decisions; an
 under-covered entry is a configuration fault, not a tolerated drift.
 

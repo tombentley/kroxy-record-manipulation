@@ -11,8 +11,11 @@ defines what a plugin is: record-scope (`RecordTransformService`, invoked once p
 (`PayloadTransformService`, once per member) steps, both returning sealed outcome types and both signalling
 failure the same way, plus the named-service contract (`ServiceFactory`) for filter-scoped resources. It also
 carries the schema model a registry serves — `TreeType`, `SchemaCompiler`, `SchemaEntry`, `SchemaCompilers` and
-the shared failure types (`schema.model.exception`). It is usable directly as a library, independent of the
-filter. It is ported from Kroxylicious; the ported files retain the Kroxylicious Authors copyright headers
+the shared failure types (`schema.model.exception`). It also ships one built-in plugin: `SchemaValidation`, the
+payload-scope conformance step (carried-entry authoritative; the tree the pipeline carries is validated against
+the entry's artifact for the selected flavor — never edits a member; on success the member is returned
+reference-identical). It is usable directly as a library, independent of the filter. It is ported from
+Kroxylicious; the ported files retain the Kroxylicious Authors copyright headers
 (see `CONTRIBUTING.md` and `etc/license-kroxylicious.txt`).
 
 ## Public API
@@ -50,7 +53,7 @@ Requirements localised from the requirements document (IDs stable). Evidence cit
 | FR-PIPE-07 | At most `windowSize` transforms in flight per batch pass — the bound applies per transformation pass (one driver per partition per message, `windowSize` slots each), one slot per record; completions are marshalled back onto the assembly executor. | `AsyncTransformDriver`, `TransformOptions`; `oneWindowSlotIsOccupiedPerRecordAndStepsNeverOverlapForTheSameRecord` |
 | FR-RES-03 | Decode enforces `decompressedBatchLimitBytes` (64 MiB) and `maxRecordsPerBatch` (10 000) *before* materialising offending bytes; YAML keys live under `resourceControl` (the engine receives them via `TransformOptions`/`DecodeLimits`). | `RecordStreamDecoder`, `DecodeLimits`; `recordDeclaringGiganticBodyIsRefusedBeforeAnyAllocation` |
 | FR-SPI-01 | Record scope: `RecordTransformService` → `RecordTransform` returning `CompletionStage<StepOutcome>`, sealed over `StepEdit`; failures travel exceptionally and are reported to later steps via `recover`. | `spi.record`; `StepOutcomeTest` |
-| FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a presence-aware `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`), completing with a `Result` (`Value` / `Problems` / `Clear`), with `PayloadCodec` and `CodecTag`. Parse-and-check vocabulary: `PayloadParser`, `ValidationProblem`, `ParseOptions`, `SchemaConformanceException`. | `spi.payload`; `PayloadTransformServiceTest`, `ValidationProblemTest`, `ParseOptionsTest`, `ResultTest`, `SchemaConformanceExceptionTest` |
+| FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a presence-aware `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`), completing with a `Result` (`Value` / `Problems` / `Clear`), with `PayloadCodec` and `CodecTag`. Parse-and-check vocabulary: `PayloadParser`, `PayloadValidatingParser` (the tree-typed check), `ValidationProblem`, `ParseOptions`, `SchemaConformanceException`. | `spi.payload`; `PayloadTransformServiceTest`, `ValidationProblemTest`, `ParseOptionsTest`, `ResultTest`, `SchemaConformanceExceptionTest` |
 | FR-SPI-03 | `Payload` reuses a carried tree iff codec class `==`, `schemaKey` equal, tree type matches; else encode once and re-parse; writes encode lazily, at most once. | `Payload#as`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | FR-SPI-04 | `PayloadContext` exposes topic, partition (boxed), subject and accumulated headers in a managed pipeline; null/empty out-of-band (`PayloadContext.simple()`). | `PayloadContext`; `nestedStepSeesHeadersAsFoldedAsOfItsPositionInThePipeline` |
 | FR-SPI-05 | `TransformException` sealed over `PermanentTransformException` / `TemporaryTransformException`; `SchemaConformanceException` is a permanent, payload-fault outcome of the parse-and-check channel; `ValidationException` is its sibling for business-domain rule violations — same capped, defensive-copied `ValidationProblem` list, distinguished by type, never by message text. | `spi.error` |
@@ -65,7 +68,11 @@ Requirements localised from the requirements document (IDs stable). Evidence cit
 | NFR-DEP-02 | `kroxylicious-identity-api` `provided`; `kroxylicious-api` re-exposed at normal scope. | `pom.xml`; `dev/upgrading-kroxylicious.md#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `spi.payload.package-info` ("Shading") |
 | NFR-SEC-01 (collaborates) | Compilers perform no I/O and resolve nothing outside the supplied schema document — a compiler that fetches a remote `$ref` is broken, not helpful. Contract obligation; enforcement lives in the format modules. | `SchemaCompiler` javadoc |
-| UC-3 (collaborates) | Registry-framed, schema-conformant validation; end-to-end evidence lives in `manipulation-it`. | `SchemaRegistryValidateIT` |
+| UC-3 (collaborates) | Registry-framed, schema-conformant validation; end-to-end evidence lives in `manipulation-it`. | `SchemaValidationIT` (`manipulation-it`) |
+| FR-SR-01 | A member targeted by the enclosing `ApplyTo` step must arrive as a `Payload.Tree` produced by a resolving step and a read step, carrying the entry; the carried tree is validated against the entry's artifact (tree-typed conformance); never edits the member. Key and value are checked by separate `ApplyTo` steps.[^sr01] | `validation.SchemaValidation`; `SchemaValidationTest` |
+| FR-SR-02 | Absent members transit unchanged by default (pass-through, reached by composition); failing them is opt-in by composing a `FailOnNull` gate in the pipeline; zero-byte members fail with `SchemaConformanceException`. | `SchemaValidationTest` (`nullMemberIsReturnedReferenceIdentical`, `emptyMemberFailsWithSchemaConformanceException`); `SchemaValidationIT` |
+| FR-SR-03 (as built on this step)[^sr01] | Non-conformance, a missing/foreign carried schema and a fetch-time flavor failure are permanent (`SchemaConformanceException` / `PermanentTransformException` / `RegistryContentException`); the step performs no registry I/O, so no temporary case exists on it. Temporary (transport) failures exist only on the resolving step and its client. | `SchemaValidation` javadoc; `SchemaValidationTest` failure-arms |
+| FR-PLG-05-adjacent | Tombstone (absent member) handling is per member; a record whose **value** is a tombstone can still fail on its **key**. | `SchemaValidation` javadoc; `SchemaValidationIT` (`keyAndValueAreValidatedIndependentlyThroughSeparateApplyToSteps`) |
 
 Collaborates on: FR-PIPE-01…06 (the engine executes the pipeline; the record-axis pipeline lives in
 `manipulation-filter`), FR-ERR-05 (decode/engine failures surface as unattributable failures → `fail`), NFR-SAFE-01
@@ -75,6 +82,12 @@ Collaborates on: FR-PIPE-01…06 (the engine executes the pipeline; the record-a
     is now designated separately rather than tied to a version, the `api-compat-reference` CI job is disabled until
     the freezing release is published (`dev/adrs/0008-spi-compatibility-gate-and-freezing-release.md`). The gate
     can still be run locally with `-Dapi.compat.reference.version`.
+
+[^sr01]: Corrected wording: the pre-split requirement (recorded in the retired `manipulation-schema-registry`
+    README) spoke of the member being "deframed" and the id being "registered". Under the carried-entry pipeline
+    the validation step does not look at the wire and never talks to a registry — a member arrives as the tree a
+    read step produced, with the resolved entry riding it; the carried entry is authoritative (resolve once at
+    the head; zero downstream registry I/O).
 
 ## Threat model
 
@@ -146,6 +159,12 @@ discovered.
   depend on this one; it depends on nothing in-repo.
 - **Fetch-time compilation, never record time.** Entries are immutable; compilation happens once per loaded
   compiler; the per-flavor outcomes ride inside the entry (a flavor that fails to compile is recorded as failed).
+- **One built-in step lives here, deliberately.** `SchemaValidation` needs nothing outside core under the
+  carried-entry model — the entry rides the payload, and the tree-typed check
+  (`PayloadValidatingParser#validate`) is all that runs; core must not depend on formats or registries, so the
+  plugin cannot live anywhere else without breaking the dependency direction. Everything format-knowledgeable
+  stays in the format modules; everything registry-knowledgeable in `manipulation-registry-confluent`; this
+  module speaks only the carried entry.
 - **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted (see the
   threat model); vetting and distribution are deployment concerns.
 - **`HeaderView` lives here**, unified as the one header type for engine, record scope and payload scope — so

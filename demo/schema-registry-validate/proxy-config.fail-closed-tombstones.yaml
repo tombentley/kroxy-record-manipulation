@@ -4,7 +4,7 @@
 # Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 #
 
-# Fail-closed variant of proxy-config.yaml: a Chain nests FailOnNull before SchemaRegistryValidate,
+# Fail-closed variant of proxy-config.yaml: a Chain nests FailOnNull before SchemaValidation,
 # so a tombstone (absent recordValue) fails with INVALID_RECORD instead of passing through.
 # Use with: demo/rig/up.sh --registry apicurio --config demo/schema-registry-validate/proxy-config.fail-closed-tombstones.yaml
 ---
@@ -48,6 +48,5 @@ filterDefinitions:
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
-                          config:
-                            service: registry
+                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                          config: {}

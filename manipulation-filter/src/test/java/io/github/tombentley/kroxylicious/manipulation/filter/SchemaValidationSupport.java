@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
+package io.github.tombentley.kroxylicious.manipulation.filter;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -40,17 +40,12 @@ import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 import io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec;
-import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
-import edu.umd.cs.findbugs.annotations.Nullable;
-
-final class TestSupport {
+final class SchemaValidationSupport {
 
     static final String AVRO_SCHEMA = """
             {"type":"record","name":"Widget","fields":[{"name":"name","type":"string"},{"name":"count","type":"int"}]}
@@ -61,34 +56,15 @@ final class TestSupport {
              "properties":{"name":{"type":"string"}},"required":["name"]}
             """;
 
-    static final String AVRO_NULL_ITEMS_SCHEMA = """
-            {"type":"record","name":"Bomb","fields":[{"name":"items","type":{"type":"array","items":"null"}}]}
-            """;
-
-    static byte[] avroNullItems(long count) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try {
-            BinaryEncoder encoder = EncoderFactory.get().directBinaryEncoder(out, null);
-            encoder.writeArrayStart();
-            encoder.setItemCount(count);
-            encoder.writeArrayEnd();
-            encoder.flush();
-        }
-        catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return out.toByteArray();
-    }
-
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private TestSupport() {
+    private SchemaValidationSupport() {
     }
 
     /**
      * Builds a payload in the shape Deframe's head produces, for fixture bytes that are a complete member: the
      * member arrives tree-backed tagged {@code (ShellCodec, id)} and carrying its original buffer — the payload
-     * {@code SchemaRegistryValidate} consumes. AVRO is assumed unless the first non-whitespace byte is one of
+     * {@code SchemaValidation} consumes. AVRO is assumed unless the first non-whitespace byte is one of
      * the JSON openers; the Avro fixtures in this suite all use {@link #AVRO_SCHEMA}.
      *
      * <p>For bytes that do not decode as the schema (conformance-failure fixtures), the carried tree is a fresh
@@ -101,17 +77,6 @@ final class TestSupport {
             return deframedJson(schemaId, new String(member, StandardCharsets.UTF_8));
         }
         return deframedAvro(schemaId, member, AVRO_SCHEMA);
-    }
-
-    /**
-     * Builds a tree-backed payload whose framing descriptor names a family this build cannot re-frame
-     * ({@code "alien"}) — the validate step has no shell for it, so it falls back to re-decoding the member's
-     * bytes through the registry-compiled artifact (the fallback path: the budget and the pre-flight walk
-     * apply there). The carried tree is a conformant/placeholder record as with {@link #deframedAvro}; it is
-     * never consulted on this path.
-     */
-    static Payload deframedAlienAvro(int schemaId, byte[] member) {
-        return deframedAvroWith(schemaId, new AlienFramedCodec(schemaId), member, AVRO_SCHEMA);
     }
 
     /** Builds a deframed AVRO payload for the given schema. */
@@ -136,80 +101,6 @@ final class TestSupport {
         }
         return Payload.Tree.of(shell, tree, ByteBuffer.wrap(framed(schemaId, member)),
                 new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO", null);
-    }
-
-    /**
-     * A minimal framing shell with an unrecognised family, to drive the no-shell fallback path. The member is
-     * built carrying a registry content id as its schema identity (so the member is "deframed") and
-     * {@code framing() == this} (so the member is tree-backed with a framing descriptor) — but
-     * {@code family()} is one this build cannot re-frame, so the validate step has no shell and re-decodes
-     * the bytes.
-     */
-    private static final class AlienFramedCodec
-            implements PayloadCodec<Object>,
-            FramedCodec,
-            Framing {
-
-        private final CodecTag tag;
-
-        private AlienFramedCodec(long schemaId) {
-            this.tag = new CodecTag(AlienFramedCodec.class, schemaId);
-        }
-
-        @Override
-        public CodecTag tag() {
-            return tag;
-        }
-
-        @Override
-        public Object read(ByteBuffer bytes) {
-            throw new IllegalStateException("the fixture shell does not decode; tests on this path re-parse inside the artifact");
-        }
-
-        @Override
-        public ByteBuffer write(Object tree) {
-            throw new IllegalStateException("the fixture shell does not encode; tests on this path never re-encode");
-        }
-
-        @Override
-        public Class<Object> treeType() {
-            return Object.class;
-        }
-
-        @Override
-        public Framing framing() {
-            return this;
-        }
-
-        @Override
-        public String family() {
-            return "alien";
-        }
-
-        @Override
-        public int prefixLength() {
-            return ConfluentFraming.HEADER_BYTES;
-        }
-
-        @Override
-        public @Nullable String header() {
-            return null;
-        }
-
-        @Override
-        public int idBytes() {
-            return 4;
-        }
-
-        @Override
-        public String encoding() {
-            return "binary";
-        }
-
-        @Override
-        public byte[] encode(Object schemaKey) {
-            return ConfluentFraming.encodeId(((Long) schemaKey).intValue());
-        }
     }
 
     /** Builds a deframed JSON payload (any valid JSON document — strict-Jackson parse). */
@@ -391,7 +282,7 @@ final class TestSupport {
     }
 
     static BatchView batchViewProxy() {
-        return (BatchView) Proxy.newProxyInstance(TestSupport.class.getClassLoader(),
+        return (BatchView) Proxy.newProxyInstance(SchemaValidationSupport.class.getClassLoader(),
                 new Class<?>[]{ BatchView.class },
                 (proxy, method, args) -> {
                     Class<?> returnType = method.getReturnType();

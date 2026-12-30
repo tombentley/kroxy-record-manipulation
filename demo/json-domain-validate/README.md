@@ -6,7 +6,7 @@ two well-formed phone numbers — rejecting the ones that break the rules with `
 
 Two configurations ship here. `proxy-config.yaml` is the **unframed** (schemaless) mode: the member is
 strict JSON, parsed and checked, no registry involved. `proxy-config.framed.yaml` is the **schemaful**
-equivalent — the same domain rules, on Confluent-framed JSON, composed behind a `SchemaRegistryValidate`
+equivalent — the same domain rules, on Confluent-framed JSON, composed behind a `SchemaValidation`
 step that enforces the registered JSON Schema first; the registry-backed sibling of
 `demo/avro-domain-validate`. Parts 0–4 use the unframed config; Part 5 walks the framed one.
 
@@ -59,7 +59,7 @@ the proxy runtime, and every plugin on its classpath. **Untrusted:** the broker,
 | Anyone "reusing" the YAML as a production template | Hand-wired single-cluster topology; the failure semantics (`respond` → `INVALID_RECORD`) are documented here and in the module README — not a deployment shape |
 | Hostile records in the fixtures | The documents are hand-checked and printed; nothing grows unbounded |
 | CEL predicates in the config (`value.matches('…')`) | Compiled at startup, evaluated by a closed, terminating engine (RE2-backed); the config is yours to audit — it is three lines of it |
-| Hostile or broken schema document served by the registry (framed variant) | The schema feeds only a best-effort warning: analysis is bounded (expansion budget, depth caps), its failures are swallowed to debug, and it is never an error and never poisons anything; conformance itself is `SchemaRegistryValidate`'s job, and that step failing closed is the intended posture |
+| Hostile or broken schema document served by the registry (framed variant) | The schema feeds only a best-effort warning: analysis is bounded (expansion budget, depth caps), its failures are swallowed to debug, and it is never an error and never poisons anything; conformance itself is `SchemaValidation`'s job, and that step failing closed is the intended posture |
 
 **Not a boundary:** validation is produce-side only (INTO_CLUSTER), and business-rule validation is meant to
 run *after* conformance — the Proxy User composes ordering; the plugin cannot enforce it. The unframed
@@ -76,9 +76,9 @@ unframed bytes as a framing failure — the converse surprise.
   member's own case — a tombstone transits reference-identical, reached by composition, not by a special case.
 - **Two parse modes, one discriminator: `service:`.** Absent — unframed strict JSON (`proxy-config.yaml`), the
   self-contained path. Present — framed JSON (`proxy-config.framed.yaml`): the pipeline composes
-  `Chain[Deframe → SchemaRegistryValidate → JsonDomainValidate]` — the head strips the framing once and the
+  `Chain[Deframe → SchemaValidation → JsonDomainValidate]` — the head strips the framing once and the
   schema identity rides the payload from there; `JsonDomainValidate` itself never sees the frame. The registry
-  is consulted for schema *resolution* only. Conformance is `SchemaRegistryValidate`'s job, never this plugin's
+  is consulted for schema *resolution* only. Conformance is `SchemaValidation`'s job, never this plugin's
   — the plugin uses the resolved schema solely for a best-effort pinned-type warning. A framed member without
   the `Deframe` ahead fails permanently naming the missing step.
 - **Framed JSON is not framed Avro.** There is no schema position typing, so checks still compile at plugin
@@ -183,7 +183,7 @@ Only `order-valid`, `order-two-phones` and the tombstone arrive. The rest died a
 ### Part 5 — the schemaful variant: JSON Schema in a registry
 
 `proxy-config.framed.yaml` is the same two rules on Confluent-framed JSON, composed the way the proxy
-composes them: `SchemaRegistryValidate` enforces the registered JSON schema first; `JsonDomainValidate`
+composes them: `SchemaValidation` enforces the registered JSON schema first; `JsonDomainValidate`
 (with `service: registry` — the framed-mode discriminator) checks the rules on what conforms. The schema
 (`schemas/order.schema.json`) deliberately says only what the domain rules cannot: `orderId` required,
 `amount` required and non-negative, `phones` an array of strings, no unknown properties — postcode format

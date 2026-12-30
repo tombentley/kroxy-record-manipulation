@@ -119,11 +119,11 @@ with it.
 
 == What is checked, per member
 
-* The member arrives deframed — it carries its schema identity (`Payload#schemaKey()`), so a
+* The member arrives deframed — it carries its schema identity (`Payload#schemaId()`), so a
   `Deframe` step (or an equivalent) ran ahead of this one; a member that was not deframed fails
   permanently naming the missing step. The schema id is registered; the datum is the tree the head
   decoded, reached through the member's own codec tag (no re-parse). Non-conformance fails as a
-  permanent `SchemaConformanceException`, exactly as at `Deframe`/`SchemaRegistryValidate` — those
+  permanent `SchemaConformanceException`, exactly as at `Deframe`/`SchemaValidation` — those
   steps exist to enforce this; this plugin's domain checks run after them.
 * Each configured entry: walk (the entry's path) → convert → evaluate. All entries run
   (collect-all, not fail-fast), in configured order; problems are capped at 10.
@@ -186,7 +186,7 @@ two into one label.
 == Ordering with conformance and masking
 
 Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: **conformance
-(`SchemaRegistryValidate`) → domain validation (this step) → masking/encryption
+(`SchemaValidation`) → domain validation (this step) → masking/encryption
 (<<avro-mask>>, `FieldEncrypt`, …)**. Domain checks belong on conforming data — they run on
 values that exist and type; checks that read a value must run before the step that destroys
 it (a mask would turn a PAN into `****************`). Example configuration showing the full
@@ -203,8 +203,8 @@ order:
         steps:
           - plugin: Deframe                      # 1. framing stripped once, at the head
             config: { service: registry, framing: confluent }
-          - plugin: SchemaRegistryValidate        # 2. the payload conforms to its schema
-            config: { service: registry }
+          - plugin: SchemaValidation        # 2. the payload conforms to its schema
+            config: {}
           - plugin: AvroDomainValidate            # 3. the values satisfy the business rules
             config: { service: registry, validations: [ … ] }
           - plugin: AvroMask                     # 4. then the values may be destroyed only after the checks ran

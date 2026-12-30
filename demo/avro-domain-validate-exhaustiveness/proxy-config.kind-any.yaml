@@ -52,9 +52,8 @@ filterDefinitions:
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
-                          config:
-                            service: registry
+                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                          config: {}
                         - plugin: AvroDomainValidate       # 2. the values satisfy the business rules
                           config:
                             service: registry

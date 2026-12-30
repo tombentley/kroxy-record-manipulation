@@ -47,11 +47,11 @@ public PayloadTransform configure(Config config, PayloadInitializationContext co
   otherwise the payload is re-encoded once and parsed. The reuse is an optimisation,
   never a correctness assumption.
 * Framing is not your business. Behind the `Deframe` head, a deframed member is an
-  unframed payload whose `schemaKey()` carries the schema identity; your codec never sees
+  unframed payload whose `schemaId()` carries the schema identity; your codec never sees
   the magic byte and your tree never contains the frame. The boundary re-frames through
   the payload's carried codec when the record is written out — re-encoding after your edit
   is automatic. If your plugin needs the schema id (a masking or encryption plugin, say),
-  read `member.schemaKey()`, not the wire bytes.
+  read `member.schemaId()`, not the wire bytes.
 * One owner at a time. `context.read` may return the very tree the payload carries —
   reading takes ownership of it. If you modify the tree, return
   `context.write(codec, tree)`, and the input payload is then spent: do not return it,

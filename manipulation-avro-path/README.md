@@ -111,7 +111,7 @@ at the same boundary where the registry artifact is compiled.
 - `manipulation-path-core` — the grammar, the compiler, the locator and the depth cap, specified and tested once
 - `manipulation-json-path` — the sibling JSON binding whose semantics this binding mirrors
 - `manipulation-format-avro-generic` — the `AVRO` schema compiler whose parser artifact the masking plugin composes with this walk; its future path-tracking locator reuse adopts this binding
-- `manipulation-schema-registry` — the registry plumbing the masking plugin mirrors
+- `manipulation-registry-confluent` — the registry plumbing the masking plugin mirrors
 - `manipulation-avro-mask` — the plugin that consumes this walk and the enumeration mode
 - `docs/plugin-developer-guide.adoc#path-selection` — the selector's role in plugin configuration
 - `dev/adrs/0024-path-selection-static-subset-rfc-6901-locators.md`, `dev/adrs/0025-path-core-internal-library-with-bindings.md` — the durable decisions

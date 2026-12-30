@@ -58,19 +58,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Two limits are pinned end to end: a mixed batch is short-circuited as a whole (the offending
  * record fails with {@code INVALID_RECORD}; sibling records in the batch fail with the batch itself;
  * nothing reaches the broker — the KIP-467 {@code recordErrors} indices are asserted in
- * {@code manipulation-schema-registry}'s pipeline test), and a record whose schema id arrives in a
+ * {@code manipulation-filter}'s pipeline test), and a record whose schema id arrives in a
  * <em>header</em> (Confluent's header framing) is rejected by <em>this</em> pipeline — it is configured
  * for the magic-byte envelope, under {@code respond} with {@code INVALID_RECORD}, under {@code fail}
  * with a dropped connection — never forwarded. Header-framed records are supported as a first-class
  * framing family via {@code Deframe} with {@code framing: header}; see {@code DeframeIT}.</p>
  *
- * <p>Tombstones (absent members) pass through by default; a {@code Chain[FailOnNull, Deframe, SchemaRegistryValidate]}
+ * <p>Tombstones (absent members) pass through by default; a {@code Chain[FailOnNull, Deframe, SchemaValidation]}
  * — the fail-closed spelling — rejects them under {@code respond} with {@code INVALID_RECORD}, before the
  * deframer (or its registry) ever sees the member.</p>
  */
 @ExtendWith(KafkaClusterExtension.class)
 @Tag("integration")
-class SchemaRegistryValidateIT extends BaseIT {
+class SchemaValidationIT extends BaseIT {
 
     private static final Map<String, Object> NO_RETRY_PRODUCER = Map.of(
             ProducerConfig.RETRIES_CONFIG, 0,
@@ -148,8 +148,8 @@ class SchemaRegistryValidateIT extends BaseIT {
                                         "config", Map.of("steps", List.of(
                                                 Map.of("plugin", "Deframe",
                                                         "config", Map.of("service", "registry", "framing", "confluent")),
-                                                Map.of("plugin", "SchemaRegistryValidate",
-                                                        "config", Map.of("service", "registry"))))))))
+                                                Map.of("plugin", "SchemaValidation",
+                                                        "config", Map.of())))))))
                 .toList();
         return manipulationFilter(config(topic, steps, onErrorPolicy));
     }
@@ -166,7 +166,7 @@ class SchemaRegistryValidateIT extends BaseIT {
                                         Map.of("plugin", "FailOnNull"),
                                         Map.of("plugin", "Deframe",
                                                 "config", Map.of("service", "registry", "framing", "confluent")),
-                                        Map.of("plugin", "SchemaRegistryValidate", "config", Map.of("service", "registry"))))))));
+                                        Map.of("plugin", "SchemaValidation", "config", Map.of())))))));
         return manipulationFilter(config(topic, steps, onErrorPolicy));
     }
 

@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.schemaregistry;
+package io.github.tombentley.kroxylicious.manipulation.validation;
 
 import java.util.ServiceLoader;
 import java.util.stream.StreamSupport;
@@ -25,6 +25,6 @@ class ServiceRegistrationTest {
                 ServiceLoader.load(PayloadTransformService.class).spliterator(), false)
                 .map(p -> p.getClass().getSimpleName())
                 .toList();
-        Assertions.assertThat(providers).contains("SchemaRegistryValidate");
+        Assertions.assertThat(providers).contains("SchemaValidation");
     }
 }

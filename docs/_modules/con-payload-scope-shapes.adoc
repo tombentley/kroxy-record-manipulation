@@ -29,7 +29,7 @@ in `steps:` — and they are the units a `Chain` composes.
 
 *Ordering conformance, domain checks and mutation.* Steps cannot enforce ordering across
 `ApplyTo`s or `Chain`s, so when a pipeline both checks and destroys values, compose
-deliberately: **deframing** (`Deframe`) **→ conformance** (`SchemaRegistryValidate`) **→
+deliberately: **deframing** (`Deframe`) **→ conformance** (`SchemaValidation`) **→
 domain validation** (`AvroDomainValidate`/`JsonDomainValidate`) **→ masking/encryption**.
 The deframer sits at the head — everything behind it sees an unframed member whose schema
 identity rides the payload. The rules of thumb: a check belongs on conforming data — run it after

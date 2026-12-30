@@ -4,7 +4,7 @@
 # Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
 #
 
-# Kroxylicious demo proxy: INTO_CLUSTER validation via ApplyTo nesting SchemaRegistryValidate.
+# Kroxylicious demo proxy: INTO_CLUSTER validation via ApplyTo nesting SchemaValidation.
 # Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
 #
 # __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
@@ -55,6 +55,5 @@ filterDefinitions:
                           config:
                             service: registry
                             framing: confluent
-                        - plugin: SchemaRegistryValidate   # 2. the payload conforms to its schema
-                          config:
-                            service: registry        # required; the named service above
+                        - plugin: SchemaValidation   # 2. the payload conforms to its schema
+                          config: {}

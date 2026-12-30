@@ -468,6 +468,11 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
         }
 
         @Override
+        public @Nullable Object tree() {
+            return backing.tree;
+        }
+
+        @Override
         public @Nullable SchemaId schemaId() {
             return identity.schemaId;
         }
@@ -527,6 +532,22 @@ public sealed interface Payload permits Payload.Null, Payload.Empty, Payload.Byt
      *         returned null from {@link PayloadCodec#write(Object)}
      */
     ByteBuffer bytes();
+
+    /**
+     * The carried tree, for the {@link Tree} case; {@code null} otherwise. The returned object is the very
+     * tree the payload carries — never a copy, and shared with every later read.
+     *
+     * <p>Ownership is as for {@link #as(PayloadCodec)}: reading takes ownership of the returned tree. A step
+     * that modifies it must return {@code context.write(codec, tree)}, and the payload must not be returned,
+     * read again, or passed on — an unmodified tree may be handed back by returning the payload
+     * reference-identical, and a step that only observes the tree must not mutate it. A non-{@link Tree}
+     * member carries no tree.</p>
+     *
+     * @return the carried tree, or null when this payload is not a {@link Tree}
+     */
+    default @Nullable Object tree() {
+        return null;
+    }
 
     /**
      * Reads this payload with the given codec, reusing the carried tree when it is known to be compatible.

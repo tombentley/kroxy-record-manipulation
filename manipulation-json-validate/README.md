@@ -56,7 +56,7 @@ to the tree.
 | Uncovered/unreachable checks under a pinning schema slip through silently | **Best-effort warning, never an error** (the JSON ruling — no exhaustiveness in JSON): when a framed schema pins a selected position to a CEL-mappable type set, the artifact logs a warning naming the entry; `minMatches: 1` remains the only hard presence guard |
 
 **Not a boundary:** the framed mode's registry is consulted for schema resolution only — a Proxy User who wants
-schema conformance enforced must run `SchemaRegistryValidate` ahead of this step (this plugin never re-checks
+schema conformance enforced must run `SchemaValidation` ahead of this step (this plugin never re-checks
 conformance).
 **Not a boundary:** JSON has no schema position typing — `kind:` is a runtime node-class filter (fail-open), and
 JSON has no artifact-build exhaustiveness, by design (see Architecture and decisions).
