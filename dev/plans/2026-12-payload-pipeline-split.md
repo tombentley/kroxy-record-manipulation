@@ -2,7 +2,7 @@
 
 **Status:** proposed — settled in owner review 2026-12-29 (rulings D1–D16 below); PR 1a (SPI additions), PR 1b (consumer
 migration) and PR 1c (old case removed) implemented 2026-12-29; PR 2 (`SchemaResolution`, no parse) implemented
-2026-12-30; nothing else implemented yet. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
+2026-12-30; PR 3a (`ReadAvro`) and PR 3b (`ReadJson`) implemented 2026-12-30; nothing else implemented yet. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
 the configured `schema:` block was misplaced — the Avro wire encoding is a reader concern and now lives on
 `ReadAvro` (D8); the resolver carries no encoding. Supersedes the
 `Deframe` / `SchemaRegistryValidate` two-plugin core laid down by ADR 0027 (it amends 0027; it does not undo the
