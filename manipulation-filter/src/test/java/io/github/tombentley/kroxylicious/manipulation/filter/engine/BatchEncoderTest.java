@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.records;
+package io.github.tombentley.kroxylicious.manipulation.filter.engine;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +39,10 @@ import io.kroxylicious.kafka.common.record.internal.SimpleRecord;
 import io.kroxylicious.kafka.common.utils.BufferSupplier;
 import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 import io.kroxylicious.testing.filter.record.RecordTestUtils;
+
+import io.github.tombentley.kroxylicious.manipulation.records.BatchEdit;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;

@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.records;
+package io.github.tombentley.kroxylicious.manipulation.filter.engine;
 
 /**
  * The decode-time caps applied while materializing record views. {@link #DEFAULTS} applies the shipped defaults

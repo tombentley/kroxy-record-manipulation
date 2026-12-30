@@ -4,7 +4,10 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.records;
+package io.github.tombentley.kroxylicious.manipulation.filter.engine;
+
+import io.github.tombentley.kroxylicious.manipulation.records.BatchEdit;
+import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
 
 /**
  * Computes a {@link BatchEdit} for each batch. Batch-level edits (compression, batch-wide timestamp transforms)

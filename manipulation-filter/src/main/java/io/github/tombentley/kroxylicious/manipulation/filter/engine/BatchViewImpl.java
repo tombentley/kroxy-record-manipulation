@@ -4,13 +4,16 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.records;
+package io.github.tombentley.kroxylicious.manipulation.filter.engine;
 
 import java.util.List;
 
 import io.kroxylicious.kafka.common.record.TimestampType;
 import io.kroxylicious.kafka.common.record.internal.CompressionType;
 import io.kroxylicious.kafka.common.record.internal.RecordBatch;
+
+import io.github.tombentley.kroxylicious.manipulation.records.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.records.RecordView;
 
 /**
  * A {@link BatchView} backed by the upstream {@link RecordBatch}. Iterating {@link #records()} decodes (and, for

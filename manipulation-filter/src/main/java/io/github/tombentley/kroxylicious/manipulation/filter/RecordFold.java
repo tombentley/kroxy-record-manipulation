@@ -245,15 +245,15 @@ final class RecordFold {
      *                visible to steps as {@link StepInput#subject()} (never null; anonymous for anonymous clients)
      * @return the engine transform (never null)
      */
-    static io.github.tombentley.kroxylicious.manipulation.records.RecordEditor create(List<Block> blocks,
-                                                                                      Direction direction,
-                                                                                      Executor executor,
-                                                                                      Counter recordsMeter,
-                                                                                      ErrorPolicy defaultPolicy,
-                                                                                      FailureReporter reporter,
-                                                                                      String topicName,
-                                                                                      int partitionIndex,
-                                                                                      Subject subject) {
+    static io.github.tombentley.kroxylicious.manipulation.filter.engine.RecordEditor create(List<Block> blocks,
+                                                                                            Direction direction,
+                                                                                            Executor executor,
+                                                                                            Counter recordsMeter,
+                                                                                            ErrorPolicy defaultPolicy,
+                                                                                            FailureReporter reporter,
+                                                                                            String topicName,
+                                                                                            int partitionIndex,
+                                                                                            Subject subject) {
         Objects.requireNonNull(blocks, "blocks must not be null");
         // flatten the blocks into the pipeline, remembering each non-empty block's range in it (blocks with no
         // steps contribute nothing and no boundary); the pipeline index is the flat position

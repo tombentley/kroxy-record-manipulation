@@ -26,10 +26,10 @@ freezing release onward. Designating that release is the project owner's decisio
 
 This page defines the compatibility policy for the published API of one module:
 
-* `manipulation-core` — the engine types that appear in the plugin contracts (batch and
-  record views, the edit model, `ResolvedRecord`, `HeaderView`, the batch ordinal), and
-  the plugin contracts, as four packages under the
-  `io.github.tombentley.kroxylicious.manipulation.spi` tree:
+* `manipulation-core` — the package `io.github.tombentley.kroxylicious.manipulation.records`
+  (the types that appear in the plugin contracts: batch and record views, the edit model,
+  `ResolvedRecord`, `HeaderView`, the batch ordinal), and the plugin contracts, as four packages
+  under the `io.github.tombentley.kroxylicious.manipulation.spi` tree:
   `io.github.tombentley.kroxylicious.manipulation.spi.record` (the record-scope contract),
   `io.github.tombentley.kroxylicious.manipulation.spi.payload` (the payload-scope contract),
   `io.github.tombentley.kroxylicious.manipulation.spi.error` (the failure model both scopes share) and
@@ -39,17 +39,26 @@ The covered contract is the *packages*, not the module layout. The payload-scope
 was developed as the `manipulation-payload-spi` module and merged into `manipulation-core`
 before the first release; the freeze attaches to the packages wherever they live, so a
 future re-packaging that moves no classes is not a breaking change. (The modules around the
-covered packages were later consolidated into `manipulation-core` — engine, SPIs and schema
-model in one module; the covered packages themselves did not move.)
+covered packages were later consolidated into `manipulation-core`; the engine has since moved
+into `manipulation-filter`; the covered packages themselves did not move.)
 
-The engine types are included because they appear in the signatures of the
-payload- and record-scope contracts; freezing those without freezing the engine types
-would freeze nothing.
+The view and edit-model types are included because they appear in the signatures of the
+payload- and record-scope contracts; freezing those without freezing the view and edit types
+would freeze nothing. The wire engine (the bounded-window driver and the byte-splicing
+encoder) lives in `manipulation-filter` and is *not* covered.
+
+Within `manipulation-core`, the `io.github.tombentley.kroxylicious.manipulation.core.internal`
+package is public only to cross the module boundary between the edit model and the engine;
+it is never covered by this policy and never for plugin use — plugins must not import it
+(the plugin build enforces this, and the same rule applies to plugins built outside this
+repository). Members of covered types whose signatures expose `core.internal` types are
+internal machinery: they may change in any release, and the freeze attaches to the rest of
+the type's API only. The schema model packages (`io.github.tombentley.kroxylicious.manipulation.schema.model`)
+live in the same module and are *not* covered by this policy either.
 
 No other module in this repository is covered by this policy — and within `manipulation-core`,
-only the engine types and the four `spi.*` packages listed above are covered; the schema
-model packages (`io.github.tombentley.kroxylicious.manipulation.schema.model`) live in the
-same module and are *not* covered by this policy. The filter itself, the built-in
+only the `records` package and the four `spi.*` packages listed above are covered, minus the
+`core.internal` carve-out above. The filter itself, the built-in
 plugins, the budget module, the format modules, `manipulation-registry-confluent`,
 `manipulation-frame`,
 `manipulation-path-core`, `manipulation-json-path`,
@@ -254,7 +263,7 @@ The gate is a floor, not a ceiling. It cannot see:
   modules (`manipulation-format-json-jackson2`, `manipulation-format-avro-generic`),
   `manipulation-registry-confluent`, `manipulation-frame`
   and the rest are unrestricted by the gate — and within `manipulation-core`, the schema
-  model packages are likewise unrestricted.
+  model packages and the `core.internal` package are likewise unrestricted.
 
 [#running-the-gate-locally]
 == Running the gate locally

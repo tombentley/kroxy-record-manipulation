@@ -407,21 +407,22 @@
                                     <exclude>etc/license-kroxylicious.txt</exclude>
                                     <!-- Vendored/forked sources retain their original headers; see etc/license-vendored note in CONTRIBUTING.md -->
                                     <exclude>**/etc/eclipse-formatter-config.xml</exclude>
-                                    <!-- Ported from Kroxylicious (manipulation-core); these keep the Kroxylicious Authors header and are checked against etc/license-kroxylicious.txt instead -->
+                                    <!-- Ported from Kroxylicious (manipulation-core and manipulation-filter); these keep the Kroxylicious Authors header and are checked against etc/license-kroxylicious.txt instead -->
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchView.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchViewImpl.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordView.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordViewImpl.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/MemberEdits.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/HeaderEdits.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordEdit.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEdit.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchTransform.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordEditor.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordFrames.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEncoder.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/AsyncTransformDriver.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/TransformOptions.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/internal/MemberEdits.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/internal/TimestampMode.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchViewImpl.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordViewImpl.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchTransform.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordEditor.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFrames.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchEncoder.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/AsyncTransformDriver.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/TransformOptions.java</exclude>
                                     <!-- Ported from the Kroxylicious record-manipulation investigation; these keep the Kroxylicious Authors header and are checked against etc/license-kroxylicious.txt instead -->
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/RecordManipulation.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/RecordManipulationFilter.java</exclude>
@@ -438,9 +439,9 @@
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/RecordManipulationConfig.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/NamedService.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/service/ServiceFactory.java</exclude>
-                                    <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/records/RecordFramesTest.java</exclude>
-                                    <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/records/RecordFramesAsyncTest.java</exclude>
-                                    <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEncoderTest.java</exclude>
+                                    <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFramesTest.java</exclude>
+                                    <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFramesAsyncTest.java</exclude>
+                                    <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchEncoderTest.java</exclude>
                                 </excludes>
                             </licenseSet>
                             <licenseSet>
@@ -448,19 +449,20 @@
                                 <header>${maven.multiModuleProjectDirectory}/etc/license-kroxylicious.txt</header>
                                 <includes>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchView.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchViewImpl.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordView.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordViewImpl.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/MemberEdits.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/HeaderEdits.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordEdit.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEdit.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchTransform.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordEditor.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordFrames.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEncoder.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/AsyncTransformDriver.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/TransformOptions.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/internal/MemberEdits.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/internal/TimestampMode.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchViewImpl.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordViewImpl.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchTransform.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordEditor.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFrames.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchEncoder.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/AsyncTransformDriver.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/TransformOptions.java</include>
                                     <!-- Ported from the Kroxylicious record-manipulation investigation -->
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/RecordManipulation.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/RecordManipulationFilter.java</include>
@@ -477,9 +479,9 @@
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/RecordManipulationConfig.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/NamedService.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/service/ServiceFactory.java</include>
-                                    <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/records/RecordFramesTest.java</include>
-                                    <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/records/RecordFramesAsyncTest.java</include>
-                                    <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/records/BatchEncoderTest.java</include>
+                                    <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFramesTest.java</include>
+                                    <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFramesAsyncTest.java</include>
+                                    <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchEncoderTest.java</include>
                                 </includes>
                             </licenseSet>
                         </licenseSets>

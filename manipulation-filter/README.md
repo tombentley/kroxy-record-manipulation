@@ -1,8 +1,8 @@
 # manipulation-filter
 
 The Kroxylicious filter plugin itself: intercepts produce requests and fetch/share-fetch responses, selects which
-partitions each manipulation applies to, runs the record-axis pipeline, and owns selection, the block-scoped error policy, the
-inflight budget, services and metrics.
+partitions each manipulation applies to, runs the record-axis pipeline and the wire engine, and owns selection, the
+block-scoped error policy, the inflight budget, services and metrics.
 
 ## What this module does
 
@@ -15,7 +15,10 @@ reverse creation order).
 At run time it intercepts produce requests (`INTO_CLUSTER`) and fetch/share-fetch responses (`OUT_OF_CLUSTER`),
 resolves topic ids to names where needed, applies **all** matching manipulations in order (batch edits compose
 last-writer-wins per axis; step lists concatenate into one pipeline, one implicit failure block per manipulation),
-transforms records through the engine, and writes back / forwards per the failing manipulation's `onError` policy.
+transforms records through the wire engine, and writes back / forwards per the failing manipulation's `onError`
+policy. The engine itself — the decode/apply/re-encode machinery in `manipulation.filter.engine` — is this
+module's, ported from the Kroxylicious investigation and host-only; the views and the edit model it operates on
+live in `manipulation-core`.
 
 ## Public API
 
@@ -24,7 +27,10 @@ Proxy User-facing identifier is the Kroxylicious plugin type name (`RecordManipu
 by implementation name in the proxy configuration, so renaming the class is a compatibility break.
 `ConfiguredStep` is public by design (it is part of the compiled manipulation); everything in `...filter.config`
 is the Proxy User-facing config model as records — binding rules are the proxy's strict parser, cross-field
-validation happens at startup. The `ApplyTo` bridge plugin and `RecordMemberTarget` live in `manipulation-steps`.
+validation happens at startup. The `manipulation.filter.engine` package is host-only wire machinery (the engine
+moves bytes between Kafka's record model and the edit model in `manipulation-core`); it reads the covered edit
+model and its `core.internal` helpers, and is not a plugin surface. The `ApplyTo` bridge plugin and
+`RecordMemberTarget` live in `manipulation-steps`.
 
 Javadoc is the contract for the handful of public types (`RecordManipulation`, `Init`, `ConfiguredStep`); the pipeline and
 the wiring are internal and carry comments, not API commitments.
@@ -45,8 +51,14 @@ the wiring are internal and carry comments, not API commitments.
 | FR-PIPE-03 | A step whose `recover` completes normally while a failure is standing absorbs it (first absorber wins); a failure that survives its block falls to the block's `onError` catch — `passthrough` contributes nothing from that block and the pipeline proceeds on the record as of the block's start. | `RecordFold`; `firstAbsorberWins`, `aFailureInOneBlockSkipsOnlyThatBlockAndTheNextBlockAppliesToTheRawRecord` |
 | FR-PIPE-04 | A throw / exceptional stage / null result becomes a `StepFailure` with 0-based pipeline index and plugin name; non-`TransformException` causes are permanent. | `RecordFold`; `RecordFoldTest` |
 | FR-PIPE-05 | A drop on `INTO_CLUSTER` fails the record permanently — rejected at startup, and the pipeline rejects a produce-side `RecordEdit.drop()` if one is constructed anyway. Any drop edit short-circuits the rest of the pipeline. | `validateErrorPolicy`; `RecordFold` |
-| FR-PIPE-06 | `StepInput` exposes topic, partition, subject, batch, wire record metadata and `resolved()` (total; throws only on an accumulated drop edit), byte-identical to the encoder's output. | `StepInput`, `StepInputImpl`; `RecordEditParityTest` |
-| FR-PIPE-07 | At most `windowSize` records per partition per transformation pass in flight; one slot per record across all steps. | `AsyncTransformDriver` (`manipulation-core`), `Init` |
+| FR-PIPE-06 | `StepInput` exposes topic, partition, subject, batch, wire record metadata and `resolved()` (total; throws only on an accumulated drop edit), byte-identical to the encoder's output. | `StepInput`, `StepInputImpl`; `RecordEditParityTest` (`manipulation.filter.engine`) |
+| FR-PIPE-07 | At most `windowSize` records per partition per transformation pass in flight; one slot per record across all steps. | `AsyncTransformDriver` (`manipulation.filter.engine`), `Init` |
+| FR-ENG-01 | Unedited batches are copied byte-for-byte; unedited records in edited batches are spliced byte-identical; all-keep manipulations leave messages byte-identical. | `engine.BatchEncoder`; `matchingAllKeepManipulationProducesByteEqualRecords` |
+| FR-ENG-02 | Encoding preserves offsets, producer id/epoch, base sequence (carried implicitly by the batch-header copy), transactional flag and partition leader epoch; drop survivors keep offsets; all-dropped batches are retained empty. | `engine.BatchEncoder`, `BatchEdit` (`manipulation-core`); `fetchDropRemovesRecordAndPreservesSurvivorOffsets`, `droppingEveryRecordRetainsEmptyBatch` (ITs) |
+| FR-ENG-03 | Control batches are copied verbatim, never decoded. | `engine.BatchTransform`, `engine.RecordFrames`; `commitTransactionControlBatchIsCopiedThroughVerbatim` |
+| FR-ENG-04 | Batches are emitted in wire order regardless of completion order. | `engine.AsyncTransformDriver`; `emitsBatchesInOrderDespiteScrambledCompletion` (`manipulation-it` `OrderingIT`) |
+| FR-BATCH-01 | `compressionType` re-encodes as `none`/`gzip`/`snappy`/`lz4`/`zstd` (`preserve` default); `shiftTimestampBy` adds a whole-millisecond delta. | `engine.BatchEncoder`, `BatchEdit` (`manipulation-core`); `RecompressionIT` |
+| FR-RES-03 | Decode enforces `decompressedBatchLimitBytes` (64 MiB) and `maxRecordsPerBatch` (10 000) *before* materialising offending bytes; YAML keys live under `resourceControl` (the engine receives them via `TransformOptions`/`DecodeLimits`). | `engine.RecordStreamDecoder`, `engine.DecodeLimits`, `engine.TransformOptions`; `recordDeclaringGiganticBodyIsRefusedBeforeAnyAllocation` |
 | FR-ERR-01 | The policy in effect for a surviving failure is the failing step's manipulation's `onError` (its block's catch), else the filter-wide default (`fail`). | `RecordFold#policyOf` |
 | FR-ERR-02 | `fail` forwards nothing and writes back nothing; the proxy closes the connection. | `RecordManipulationFilter`; `FailClosedIT#failPolicyClosesTheConnectionAndForwardsNothing` |
 | FR-ERR-03 | Produce `respond` short-circuits the request: guilty partitions get `INVALID_RECORD` + `recordErrors` (permanent) or `UNKNOWN_SERVER_ERROR` (temporary); non-guilty partitions get `INVALID_RECORD` if any failure was permanent, else `UNKNOWN_SERVER_ERROR`. | `ProduceShortCircuit#build` |
@@ -59,12 +71,11 @@ the wiring are internal and carry comments, not API commitments.
 | NFR-SAFE-01 | Fail closed: nothing partly processed is emitted. | `RecordManipulationFilter`; `FailClosedIT` |
 | NFR-SAFE-02 | `passthrough` is opt-in, never default; configuration errors fail startup. | `ErrorPolicy` (`config`); `proxy-user-reference.adoc#startup-validation` |
 | NFR-PERF-01 | Steps do not block the assembly thread; stages may complete on any thread and are marshalled back to the assembly executor. | `RecordManipulationFilter`; `TransformOptions#executor` |
-| NFR-RES-01 | Record-processing memory is bounded by `resourceControl.inflightBudgetBytes` (default 128 MiB) by admission, never by dropping records — the reservation is an *estimate* (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating), not a heap quota, and `available()` may read negative while an oversized acquisition is outstanding; waiters never time out (the proxy's ~20 s deferred-stage timeout is the enclosing design's backstop, not this module's); decode caps (`decompressedBatchLimitBytes`, `maxRecordsPerBatch`) are the decompression-bomb backstop. | `ResourceControl`, `MessageCharge` (`manipulation-filter`), `filter.budget.InflightBudget`, `RecordStreamDecoder` (`manipulation-core`) |
+| NFR-RES-01 | Record-processing memory is bounded by `resourceControl.inflightBudgetBytes` (default 128 MiB) by admission, never by dropping records — the reservation is an *estimate* (`compressedSize × compressionRatio × outputToInputSizeRatio`, saturating), not a heap quota, and `available()` may read negative while an oversized acquisition is outstanding; waiters never time out (the proxy's ~20 s deferred-stage timeout is the enclosing design's backstop, not this module's); decode caps (`decompressedBatchLimitBytes`, `maxRecordsPerBatch`) are the decompression-bomb backstop. | `ResourceControl`, `MessageCharge` (`manipulation-filter`), `filter.budget.InflightBudget`, `manipulation.filter.engine.RecordStreamDecoder` |
 | NFR-OBS-01 | Publishes `manipulation.records`, `manipulation.errors{policy,category}`, `manipulation.absorbed{absorber,category}`, `manipulation.name_mapping_failures` (tagged `virtual_cluster`, `direction`) — no record content in tags — and the budget meters `manipulation.budget.permits_held`, `.waiters`, `.acquire_wait`, `.releases` on the Micrometer global registry (no per-tenant/per-topic tags — cardinality is bounded). | `ManipulationMetrics`, `filter.budget.BudgetMetrics` |
 | NFR-OBS-02 | Every failure is logged at WARN with topic, partition, direction, policy, category, stepIndex and plugin; every absorption is logged at WARN (once per failed block) with the origin attribution (stepIndex, plugin) and the absorber's attribution (policy, or absorber and absorberStepIndex). | `reportFailure`, the `FailureReporter` in `recordTransformFor` |
 
-Collaborates on: FR-PLG-01 (`ApplyTo` and its YAML binding `ApplyToConfig` live in `manipulation-steps`),
-FR-PIPE-07 (the window lives in the engine; the filter drives it).
+Collaborates on: FR-PLG-01 (`ApplyTo` and its YAML binding `ApplyToConfig` live in `manipulation-steps`).
 
 ## Threat model
 
@@ -75,7 +86,12 @@ the project's accepted top-level risk, see Architecture and decisions). **Untrus
 
 | Threat | Mitigation |
 |---|---|
-| Hostile records (bombs, overlong batches) | Engine decode caps (`manipulation-core`) + estimated reservation gate before processing + window bound; failures fail closed |
+| Decompression bomb (tiny wire record → gigabytes materialised) | `manipulation.filter.engine.RecordStreamDecoder` pre-flight: byte and record-count caps checked before materialisation; `DecompressionLimitException` fails the batch |
+| Hostile nested-message batch (huge nested count) | Same pre-flight counts nested messages without materialising them |
+| Batch claims vs reality mismatch (magic, counts, CRCs) | Decoder validates; CRC failure or inconsistency fails the batch — never emitted |
+| Legacy (magic < 2) batches mis-encoded after edits | Legacy batches with a non-keep edit fail closed; delete-horizon batches with timestamp edits fail closed |
+| Hostile records (bombs, overlong batches) | Engine decode caps (`manipulation.filter.engine`) + estimated reservation gate before processing + window bound; failures fail closed |
+| Oversized compressed batch exhausting retained memory | Bounded by `windowSize` reads-ahead plus the currently open batch; pair with the `InflightBudget` reservation (below) for a process-wide bound |
 | Client floods proxy exhausting memory | `InflightBudget` admission pauses socket reads (deferred-stage); oversized messages admitted only when the pool is idle; never drops data to shed load |
 | Attacker triggers topic-id mapping failure to evade manipulation | Affected topics are left **untouched** (fail closed for enforcement is a Proxy User choice — silently applying was judged worse) and the counter `manipulation.name_mapping_failures` increments |
 | Client-facing error side channels (what may leak in `recordErrors`) | KIP-467 `recordErrors` carry the failure *message* for permanent failures — record content (values, or property names via locators) must never appear in them; messages are logs-accessible too, so the same rule covers PII in logs; artifacts synthesize messages (keyword + location), and plugin authors must not relay validator/decoder text; see the plugin-developer guide, "What a failure message may not contain" |
@@ -90,10 +106,14 @@ failures (`UNKNOWN_SERVER_ERROR`) — the filter does not hide them.
 
 ## Architecture and decisions
 
+- **The engine is host-only.** The bounded-window driver and the byte-splicing encoder live in
+  `manipulation.filter.engine` — ported, not redesigned, from the Kroxylicious investigation. The covered views and
+  edit model stay in `manipulation-core`; the internals both sides need are `manipulation-core`'s
+  `core.internal` package (never covered, never for plugins).
 - **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted; vetting,
   signing and distribution are deployment concerns, this module has no opinion. Untrusted inputs (records, registry
   responses, schema text) keep their existing bounds. The same statement lives in `manipulation-core`'s and
-  `manipulation-plugins`' architecture notes.
+  `manipulation-plugin-parent`'s architecture notes.
 - **Bugs are not adversaries.** A throwing/misbehaving step maps to a permanent, step-attributed failure (the
   category channel is preserved verbatim); an unattributable failure, a produce-side `drop` or a misconfigured
   knob fails closed loudly — at startup or by closing the connection, never silently. A failure record, partial
@@ -130,12 +150,12 @@ failures (`UNKNOWN_SERVER_ERROR`) — the filter does not hide them.
 Proxy Users: [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) is the configuration reference — schema,
 selection semantics, error handling, resource control, metrics. Plugin developers: read
 [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) and the `spi.record` package documentation; this
-module is not an API surface for them. This repo's own plugins (`manipulation-plugins`,
-`manipulation-core`, `manipulation-format-json-jackson2`) are the worked examples.
+module is not an API surface for them. This repo's own plugins (`manipulation-steps`,
+`manipulation-format-json-jackson2`, `manipulation-format-avro-generic`) are the worked examples.
 
 ## See also
 
 - [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the Proxy User's reference
 - [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — plugin development
-- `manipulation-core` — the engine this module drives
+- `manipulation-core` — the views, edit model and plugin contracts the engine operates on (the covered surface)
 - `manipulation-plugin-parent` / `manipulation-steps` — the general-purpose plugins (`ApplyTo`, gates, `Chain`, …) this filter hosts

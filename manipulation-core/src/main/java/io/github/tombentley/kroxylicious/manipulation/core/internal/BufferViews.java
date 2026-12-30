@@ -4,20 +4,24 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.records;
+package io.github.tombentley.kroxylicious.manipulation.core.internal;
 
 import java.nio.ByteBuffer;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * Package-private helpers for the buffer-view contract stated in the package documentation: every buffer the
- * package hands out is an independent read-only view; position and limit belong to the caller.
+ * Helpers for the buffer-view contract stated in the {@code manipulation.records} package documentation:
+ * every buffer the views hand out is an independent read-only view; position and limit belong to the caller.
+ *
+ * <p>Internal to the project: public only so the edit model and the wire encoder (in {@code manipulation-filter})
+ * can share the canonical form across modules. Never part of the plugin-facing contract and never covered by the
+ * SPI-compatibility policy; plugins must not reference it (the plugin build enforces this).</p>
  *
  * <p>The shared, private form of a buffer is "canonical": read-only, positioned at 0 with limit = remaining.
  * Content is shared, never copied. A fresh view is one {@link ByteBuffer#slice()} away.</p>
  */
-final class BufferViews {
+public final class BufferViews {
 
     private BufferViews() {
     }
@@ -28,7 +32,7 @@ final class BufferViews {
      * @param src the buffer to canonicalise (never null)
      * @return the canonical view
      */
-    static ByteBuffer canonical(ByteBuffer src) {
+    public static ByteBuffer canonical(ByteBuffer src) {
         return src.asReadOnlyBuffer().slice();
     }
 
@@ -38,7 +42,7 @@ final class BufferViews {
      * <p>Position 0, limit = remaining; content shared. Repositioning the returned view does not affect the
      * canonical buffer or any other view of the same bytes.</p>
      */
-    static ByteBuffer fresh(ByteBuffer canonical) {
+    public static ByteBuffer fresh(ByteBuffer canonical) {
         return canonical.slice();
     }
 
@@ -46,7 +50,7 @@ final class BufferViews {
      * {@return the canonical form of the buffer, or null if the input is null}
      * @see #canonical(ByteBuffer)
      */
-    static @Nullable ByteBuffer canonicalOrNull(@Nullable ByteBuffer src) {
+    public static @Nullable ByteBuffer canonicalOrNull(@Nullable ByteBuffer src) {
         return src == null ? null : canonical(src);
     }
 
@@ -54,7 +58,7 @@ final class BufferViews {
      * {@return a fresh view of the canonical buffer, or null if the canonical buffer is null}
      * @see #fresh(ByteBuffer)
      */
-    static @Nullable ByteBuffer freshOrNull(@Nullable ByteBuffer canonical) {
+    public static @Nullable ByteBuffer freshOrNull(@Nullable ByteBuffer canonical) {
         return canonical == null ? null : fresh(canonical);
     }
 }

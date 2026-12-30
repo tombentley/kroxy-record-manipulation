@@ -4,7 +4,7 @@
  * Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
  */
 
-package io.github.tombentley.kroxylicious.manipulation.records;
+package io.github.tombentley.kroxylicious.manipulation.filter.engine;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -13,6 +13,8 @@ import java.util.List;
 
 import io.kroxylicious.kafka.common.header.Header;
 import io.kroxylicious.kafka.common.header.internals.RecordHeader;
+
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 
 /**
  * Package-private conversions between the Kroxylicious wire header representation and {@link HeaderView},

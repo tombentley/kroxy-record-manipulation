@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.kafka.common.record.internal.CompressionType;
 
+import io.github.tombentley.kroxylicious.manipulation.core.internal.TimestampMode;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -23,7 +25,7 @@ class BatchEditTest {
         assertThat(edit.editsCompression()).isFalse();
         assertThat(edit.editsTimestamps()).isFalse();
         assertThat(edit.compression()).isNull();
-        assertThat(edit.timestampMode()).isEqualTo(BatchEdit.TimestampMode.KEEP);
+        assertThat(edit.timestampMode()).isEqualTo(TimestampMode.KEEP);
         assertThat(edit.transformTimestamp(1234L)).isEqualTo(1234L);
     }
 
@@ -45,7 +47,7 @@ class BatchEditTest {
         assertThat(edit.isKeep()).isFalse();
         assertThat(edit.editsCompression()).isFalse();
         assertThat(edit.editsTimestamps()).isTrue();
-        assertThat(edit.timestampMode()).isEqualTo(BatchEdit.TimestampMode.SHIFT);
+        assertThat(edit.timestampMode()).isEqualTo(TimestampMode.SHIFT);
         assertThat(edit.transformTimestamp(100L)).isEqualTo(1100L);
         assertThat(edit.transformTimestamp(100L)).isEqualTo(edit.transformTimestamp(100L));
     }
@@ -69,11 +71,11 @@ class BatchEditTest {
     @Test
     void lastOfShiftAndSetWins() {
         BatchEdit setThenShift = BatchEdit.builder().setTimestamps(777L).shiftTimestamps(1000L).build();
-        assertThat(setThenShift.timestampMode()).isEqualTo(BatchEdit.TimestampMode.SHIFT);
+        assertThat(setThenShift.timestampMode()).isEqualTo(TimestampMode.SHIFT);
         assertThat(setThenShift.transformTimestamp(100L)).isEqualTo(1100L);
 
         BatchEdit shiftThenSet = BatchEdit.builder().shiftTimestamps(1000L).setTimestamps(777L).build();
-        assertThat(shiftThenSet.timestampMode()).isEqualTo(BatchEdit.TimestampMode.SET);
+        assertThat(shiftThenSet.timestampMode()).isEqualTo(TimestampMode.SET);
         assertThat(shiftThenSet.transformTimestamp(100L)).isEqualTo(777L);
     }
 

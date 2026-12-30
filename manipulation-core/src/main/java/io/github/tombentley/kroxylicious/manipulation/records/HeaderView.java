@@ -9,6 +9,8 @@ package io.github.tombentley.kroxylicious.manipulation.records;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
+import io.github.tombentley.kroxylicious.manipulation.core.internal.BufferViews;
+
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**

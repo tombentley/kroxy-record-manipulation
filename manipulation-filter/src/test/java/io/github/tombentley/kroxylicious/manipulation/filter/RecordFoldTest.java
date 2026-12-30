@@ -34,11 +34,11 @@ import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
-import io.github.tombentley.kroxylicious.manipulation.records.BatchTransform;
+import io.github.tombentley.kroxylicious.manipulation.filter.engine.BatchTransform;
+import io.github.tombentley.kroxylicious.manipulation.filter.engine.RecordFrames;
+import io.github.tombentley.kroxylicious.manipulation.filter.engine.TransformOptions;
 import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.records.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.records.RecordFrames;
-import io.github.tombentley.kroxylicious.manipulation.records.TransformOptions;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;

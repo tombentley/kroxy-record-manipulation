@@ -10,6 +10,8 @@ import java.util.Objects;
 
 import io.kroxylicious.kafka.common.record.internal.CompressionType;
 
+import io.github.tombentley.kroxylicious.manipulation.core.internal.TimestampMode;
+
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
@@ -30,12 +32,6 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * </ul>
  */
 public final class BatchEdit {
-
-    enum TimestampMode {
-        KEEP,
-        SHIFT,
-        SET
-    }
 
     private static final BatchEdit KEEP = new BatchEdit(null, TimestampMode.KEEP, 0L);
 
@@ -87,13 +83,21 @@ public final class BatchEdit {
 
     /**
      * {@return the target compression, or null to keep the source compression}
+     *
+     * <p>Internal: not part of the plugin-facing contract. The wire encoder in {@code manipulation-filter} reads
+     * it.</p>
      */
-    @Nullable
-    CompressionType compression() {
+    public @Nullable CompressionType compression() {
         return compression;
     }
 
-    TimestampMode timestampMode() {
+    /**
+     * {@return the timestamp transform this edit carries}
+     *
+     * <p>Internal: not part of the plugin-facing contract and never covered by the SPI-compatibility policy.
+     * The wire encoder in {@code manipulation-filter} reads it.</p>
+     */
+    public TimestampMode timestampMode() {
         return timestampMode;
     }
 
@@ -123,11 +127,14 @@ public final class BatchEdit {
     }
 
     /**
-     * Apply the timestamp transform of this edit to a record's original timestamp.
+     * Internal: not part of the plugin-facing contract and never covered by the SPI-compatibility policy.
+     * The wire encoder in {@code manipulation-filter} applies it.
+     *
+     * <p>Apply the timestamp transform of this edit to a record's original timestamp.</p>
      * @param originalTimestamp the record's original timestamp
      * @return the transformed timestamp
      */
-    long transformTimestamp(long originalTimestamp) {
+    public long transformTimestamp(long originalTimestamp) {
         return switch (timestampMode) {
             case KEEP -> originalTimestamp;
             case SHIFT -> originalTimestamp + timestampOperand;

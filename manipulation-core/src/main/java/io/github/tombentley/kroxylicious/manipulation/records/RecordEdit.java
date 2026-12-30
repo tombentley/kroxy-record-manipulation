@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
+import io.github.tombentley.kroxylicious.manipulation.core.internal.MemberEdits;
+
 /**
  * <p>An immutable, composable description of the changes to make to a record. The editable record members are the record's key,
  * value and headers; each defaults to "keep the original".</p>
@@ -157,7 +159,13 @@ public final class RecordEdit {
         return members.editsHeaders();
     }
 
-    MemberEdits members() {
+    /**
+     * {@return the member-edit state}
+     *
+     * <p>Internal: not part of the plugin-facing contract and never covered by the SPI-compatibility policy.
+     * The wire encoder in {@code manipulation-filter} reads it; plugins must not reference the returned type.</p>
+     */
+    public MemberEdits members() {
         return members;
     }
 

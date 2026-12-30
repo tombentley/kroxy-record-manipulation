@@ -20,7 +20,7 @@
     <artifactId>manipulation-core</artifactId>
 
     <name>Record Manipulation — Core</name>
-    <description>L0 engine (views, edits, encoder, bounded-window driver), the record-scope and payload-scope plugin SPIs, and the schema model (typed ids, tree types, compiler SPI, compiled-schema container). Depends on nothing in-repo.</description>
+    <description>The covered contract surface: the record views and edit model (the read/edit layer the engine operates on), the record-scope and payload-scope plugin SPIs, and the schema model (typed ids, tree types, compiler SPI, compiled-schema container). The wire engine lives in manipulation-filter; shared internals live in this module's core.internal package. Depends on nothing in-repo.</description>
 
     <properties>
         <api.compat.skip>false</api.compat.skip>
@@ -57,20 +57,9 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The very parser the proxy uses to bind the plugins it ships (YAML -> typed Config) -->
-        <dependency>
-            <groupId>io.kroxylicious</groupId>
-            <artifactId>kroxylicious-runtime</artifactId>
-            <scope>test</scope>
-        </dependency>
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.kroxylicious</groupId>
-            <artifactId>kroxylicious-filter-test-support</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

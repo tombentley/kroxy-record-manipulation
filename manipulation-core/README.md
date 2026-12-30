@@ -1,24 +1,24 @@
 # manipulation-core
 
-The layer every other module builds on: the record engine, the plugin SPIs and the schema model — one module,
-nothing in-repo beneath it.
+The layer every other module builds on: the record views and edit model, the plugin SPIs and the schema model —
+one module, nothing in-repo beneath it. The wire engine lives in `manipulation-filter`.
 
 ## What this module does
 
-`manipulation-core` decodes record batches off the wire into zero-copy views (`BatchView`, `RecordView`), lets the
-caller decide per-record edits (`RecordEdit`, `BatchEdit`) and re-encodes them — preserving wire semantics — and
-defines what a plugin is: record-scope (`RecordTransformService`, invoked once per record) and payload-scope
-(`PayloadTransformService`, once per member) steps, both returning sealed outcome types and both signalling
-failure the same way, plus the named-service contract (`ServiceFactory`) for filter-scoped resources. It also
-carries the schema model a registry serves — `TreeType`, `SchemaCompiler`, `SchemaEntry`, `SchemaCompilers` and
-the shared failure types (`schema.model.exception`). It is usable directly as a library, independent of the filter. It is ported from
+`manipulation-core` defines the record vocabulary the proxy manipulates — zero-copy views (`BatchView`, `RecordView`)
+and the edit model (`RecordEdit`, `BatchEdit`) — defines what a plugin is: record-scope (`RecordTransformService`,
+invoked once per record) and payload-scope (`PayloadTransformService`, once per member) steps, both returning sealed
+outcome types and both signalling failure the same way, plus the named-service contract (`ServiceFactory`) for
+filter-scoped resources. It also carries the schema model a registry serves — `TreeType`, `SchemaCompiler`,
+`SchemaEntry`, `SchemaCompilers` and the shared failure types (`schema.model.exception`). It is usable directly as a library,
+independent of the filter. It is ported from
 Kroxylicious; the ported files retain the Kroxylicious Authors copyright headers
 (see `CONTRIBUTING.md` and `etc/license-kroxylicious.txt`).
 
 ## Public API
 
 **Public API, covered by the SPI-compatibility policy** — the package
-`io.github.tombentley.kroxylicious.manipulation.records` (the engine types that appear in the plugin
+`io.github.tombentley.kroxylicious.manipulation.records` (the views and edit model that appear in the plugin
 contracts) and the four packages under `io.github.tombentley.kroxylicious.manipulation.spi`
 (`spi.record`, `spi.payload`, `spi.error`, `spi.service`). Once the freezing release is cut, evolution is
 additive-only within a major line and the `api-compat` japicmp gate enforces it in CI. See
@@ -27,13 +27,20 @@ additive-only within a major line and the `api-compat` japicmp gate enforces it 
 **Internal to this project; deliberately unfrozen** — the schema model packages
 (`io.github.tombentley.kroxylicious.manipulation.schema.model` and `.exception`): young, tracks the format
 extraction, no stability promise; they carry no Kroxylicious dependency.
+And the `io.github.tombentley.kroxylicious.manipulation.core.internal` package: public only to cross the module
+boundary into the wire engine in `manipulation-filter` — never plugin-facing, never covered, plugins must not
+import it (the plugin build enforces this, and so should plugins built outside this repository). Members of
+covered types that expose `core.internal` types are internal machinery likewise.
 
-The engine depends directly on Kroxylicious's **internal** record model
+**Not covered, and not here** — the wire engine (bounded-window driver and byte-splicing encoder) lives in
+`manipulation-filter` (`manipulation.filter.engine`); it contains host-only machinery, not plugin contracts.
+
+The module depends directly on Kroxylicious's **internal** record model
 (`io.kroxylicious.kafka.common.record.internal.*`), which carries no stability promise; the pinned
 `kroxylicious.version` must match the Kroxylicious deployment you run. The vendored Kroxylicious record model is
 re-exposed here at normal (compile) scope — it is the seam `spi.*` avoids re-exposing.
 
-Javadoc is the contract — see the package documentation (`RecordFrames`, `TransformOptions`, `spi.payload`) for
+Javadoc is the contract — see the package documentation (`records`, `spi.payload`) for
 the shape of use; unspecified behaviour is unspecified on purpose.
 
 ## Requirements
@@ -42,13 +49,6 @@ Requirements localised from the requirements document (IDs stable). Evidence cit
 
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
-| FR-ENG-01 | Unedited batches are copied byte-for-byte; unedited records in edited batches are spliced byte-identical; all-keep manipulations leave messages byte-identical. | `BatchEncoder`; `matchingAllKeepManipulationProducesByteEqualRecords` |
-| FR-ENG-02 | Encoding preserves offsets, producer id/epoch, base sequence (carried implicitly by the batch-header copy), transactional flag and partition leader epoch; drop survivors keep offsets; all-dropped batches are retained empty. | `BatchEdit`; `fetchDropRemovesRecordAndPreservesSurvivorOffsets`, `droppingEveryRecordRetainsEmptyBatch` (ITs) |
-| FR-ENG-03 | Control batches are copied verbatim, never decoded. | `BatchTransform`; `commitTransactionControlBatchIsCopiedThroughVerbatim` |
-| FR-ENG-04 | Batches are emitted in wire order regardless of completion order. | `AsyncTransformDriver`; `emitsBatchesInOrderDespiteScrambledCompletion` (`manipulation-it` `OrderingIT`) |
-| FR-BATCH-01 | `compressionType` re-encodes as `none`/`gzip`/`snappy`/`lz4`/`zstd` (`preserve` default); `shiftTimestampBy` adds a whole-millisecond delta. | `BatchEdit`, `BatchEncoder`; `RecompressionIT` |
-| FR-PIPE-07 | At most `windowSize` transforms in flight per batch pass — the bound applies per transformation pass (one driver per partition per message, `windowSize` slots each), one slot per record; completions are marshalled back onto the assembly executor. | `AsyncTransformDriver`, `TransformOptions`; `oneWindowSlotIsOccupiedPerRecordAndStepsNeverOverlapForTheSameRecord` |
-| FR-RES-03 | Decode enforces `decompressedBatchLimitBytes` (64 MiB) and `maxRecordsPerBatch` (10 000) *before* materialising offending bytes; YAML keys live under `resourceControl` (the engine receives them via `TransformOptions`/`DecodeLimits`). | `RecordStreamDecoder`, `DecodeLimits`; `recordDeclaringGiganticBodyIsRefusedBeforeAnyAllocation` |
 | FR-SPI-01 | Record scope: `RecordTransformService` → `RecordTransform` returning `CompletionStage<StepOutcome>`, sealed over `StepEdit`; failures travel exceptionally and are reported to later steps via `recover`. | `spi.record`; `StepOutcomeTest` |
 | FR-SPI-02 | Payload scope: `PayloadTransformService` → `PayloadTransform` over a presence-aware `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`), completing with a `Result` (`Value` / `Problems` / `Clear`), with `PayloadCodec` and `CodecTag`. Parse-and-check vocabulary: `PayloadParser`, `PayloadValidatingParser` (the tree-typed check), `ValidationProblem`, `ParseOptions`, `SchemaConformanceException`. | `spi.payload`; `PayloadTransformServiceTest`, `ValidationProblemTest`, `ParseOptionsTest`, `ResultTest`, `SchemaConformanceExceptionTest` |
 | FR-SPI-03 | `Payload` reuses a carried tree iff codec class `==`, `schemaKey` equal, tree type matches; else encode once and re-parse; writes encode lazily, at most once. | `Payload#as`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
@@ -67,9 +67,11 @@ Requirements localised from the requirements document (IDs stable). Evidence cit
 | NFR-SEC-01 (collaborates) | Compilers perform no I/O and resolve nothing outside the supplied schema document — a compiler that fetches a remote `$ref` is broken, not helpful. Contract obligation; enforcement lives in the format modules. | `SchemaCompiler` javadoc |
 | UC-3 (collaborates) | Registry-framed, schema-conformant validation; end-to-end evidence lives in `manipulation-it`. | `manipulation-steps` owns the step; `SchemaValidationIT` (`manipulation-it`) |
 
-Collaborates on: FR-PIPE-01…06 (the engine executes the pipeline; the record-axis pipeline lives in
-`manipulation-filter`), FR-ERR-05 (decode/engine failures surface as unattributable failures → `fail`), NFR-SAFE-01
-(fail closed), NFR-DEP-01.
+Collaborates on: FR-ENG-01…04, FR-BATCH-01, FR-PIPE-07 and FR-RES-03 (the wire engine owns these; it lives in
+`manipulation-filter` and consumes `BatchEdit`, `RecordEdit` and the views from here), FR-PIPE-01…06 (the
+record-axis pipeline lives in `manipulation-filter`), FR-ERR-05 (decode/engine failures surface as
+unattributable failures → `fail`; the engine raises `DecompressionLimitException` and the filter maps it),
+NFR-SAFE-01 (fail closed), NFR-DEP-01.
 
 [^gate]: Corrected wording: NFR-COMPAT-01/02 said the gate runs in CI from the first release. Because the freeze
     is now designated separately rather than tied to a version, the `api-compat-reference` CI job is disabled until
@@ -87,11 +89,7 @@ the schema registry produces, including the schema documents, until parsed and b
 
 | Threat | Mitigation |
 |---|---|
-| Decompression bomb (tiny wire record → gigabytes materialised) | `RecordStreamDecoder` pre-flight: byte and record-count caps checked before materialisation; `DecompressionLimitException` fails the batch |
-| Hostile nested-message batch (huge nested count) | Same pre-flight counts nested messages without materialising them |
-| Batch claims vs reality mismatch (magic, counts, CRCs) | Decoder validates; CRC failure or inconsistency fails the batch — never emitted |
 | Record mutation breaking transactional/offset invariants | Offsets, producer id/epoch, base sequence, transactional flag, leader epoch are not editable; control batches copied verbatim |
-| Legacy (magic < 2) batches mis-encoded after edits | Legacy batches with a non-keep edit fail closed; delete-horizon batches with timestamp edits fail closed |
 | Plugin writes through a read-only view | Views are read-only; `put`/`compact` throw `ReadOnlyBufferException` |
 | Plugin retains a view past its validity window | Not enforceable by the engine — *no mitigation*; views share memory with the record block and will read garbage afterwards. Plugins must not retain views; this is a documented contract, not a checked one |
 | Plugin reads record bytes and treats attacker-controlled payload as structured input | Contract, not enforcement: javadoc directs plugins to parse with strict codecs; wire buffers are read-only views |
@@ -103,7 +101,6 @@ the schema registry produces, including the schema documents, until parsed and b
 | Cross-registry `ContentId` confusion (two Confluent-family registries mint the same id values) | **No mitigation** — typed ids namespace the id *kind*, not the registry instance |
 | Two loaded compilers claim the same (raw type, tree type), or share a token name | Fail closed at configuration: startup fails naming both classes and code sources |
 | A consumer reads the wrong artifact from an entry (wrong type, or a flavor recorded as failed) | Fail closed: permanent `RegistryContentException` naming the raw type and flavor — never a `ClassCastException`, never a silent pass |
-| Oversized compressed batch exhausting retained memory | Bounded by `windowSize` reads-ahead plus the currently open batch; pair with the `InflightBudget` reservation in the filter for a process-wide bound |
 
 **Not a boundary:** no CPU accounting (compression work is unbounded; the budget bounds memory, not cycles).
 **Not a boundary:** a registry-served schema that *compiles* is trusted to mean what it says — a valid but
@@ -115,16 +112,15 @@ discovered.
 
 - **Ported, not redesigned.** `BatchView`/`RecordView`/`BatchEdit`/`RecordEdit` and friends are ported from the
   Kroxylicious investigation (they keep the Kroxylicious Authors headers) — the wire format knowledge stays where
-  it was already paid for.
+  it was already paid for. The engine that operates the model (the bounded-window driver and the byte-splicing
+  encoder) lives in `manipulation-filter` (`manipulation.filter.engine`), ported the same way; the shared internals
+  both sides need sit in this module's `core.internal` package (internal, never covered).
 - **Zero-copy views over owned memory.** Views slice the source `MemoryRecords`; nothing is copied until an edit
   requires it.
-- **Byte-splicing encoder.** Unedited records are spliced between edited ones byte-identically — the fast path
-  never re-encodes, and all-keep input is the identity function.
-- **Bounded async window, ordered emission.** A record's transform starts only while fewer than `windowSize`
-  transforms are outstanding for the batch; emission is per batch, in strict wire order. The assembly executor is
-  the only thread that mutates driver state; completions marshal back onto it.
-- **Fail-only driver.** Any record-transform failure completes the returned stage exceptionally; later completions
-  are no-ops. Nothing partial is emitted.
+- **The engine is host-only and lives elsewhere.** The byte-splicing encoder, the bounded async window and the
+  fail-only driver — the mechanics that turn an edit into new batches — are `manipulation-filter`'s
+  (`manipulation.filter.engine`); see its README. This module contributes the model those mechanics read:
+  views, edits, resolved records.
 - **Sealed outcomes.** `StepOutcome` and `TransformException` are `sealed`; the permitted sets are the frozen
   contract. Subclassing a case is additive; a third case is a major.
 - **Sealed payload cases, validity in `Result`.** `Payload` is sealed over `Null` (absent), `Empty` (zero

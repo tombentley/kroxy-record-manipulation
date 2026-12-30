@@ -1,6 +1,8 @@
 # Plugin/module consolidation and package regularisation
 
-**Status:** proposed — for execution in future sessions. Not started.
+**Status:** in execution — phases 1 and 2 are done (2026-12-30). D7 and D8 were amended by maintainer ruling
+during phase 2 so the shared edit-model internals stay in `manipulation-core` as `manipulation.core.internal`
+instead of moving to the engine (see the ruling note under D7).
 **Date:** 2026-12-30
 **Owner:** repository maintainer
 
@@ -39,8 +41,9 @@ package names, this plan wins once executed; historical plans are left as they a
   `public` only because the proxy loads them by name; they are never an API ("a kind of public
   contract" applies only to the config classes).
 - **P4 — `manipulation.core.internal.**`** is never public contract and never covered.
-- **P5 — Freeze:** covered = all of `manipulation.core.**` (no exclusions — see D7), including
-  `manipulation.core.path`. Everything else is internal and may change in any release.
+- **P5 — Freeze:** covered = all of `manipulation.core.**` **except** `manipulation.core.internal.**` (the
+  module-boundary internals package; see D7 and the ruling note), including `manipulation.core.path`.
+  Everything else is internal and may change in any release.
 - **P6 — Engine moves to `manipulation-filter`.** The `RecordFrames` machinery is host-only; it
   leaves `manipulation-core`.
 - **P7 — RecordManipulation (`FilterFactory`) and the host stay in `manipulation-filter`.**
@@ -79,22 +82,41 @@ package names, this plan wins once executed; historical plans are left as they a
 - **D6.** `ApplyTo` + `ApplyToConfig`(+nested `Via`) + `RecordMemberTarget` → steps module.
   `ApplyTo` is a `RecordTransformService` plugin and belongs under the aggregator's enforcement;
   `manipulation-filter` becomes a pure host (`RecordManipulation`, pipeline, config, budget).
-- **D7.** The engine (`RecordFrames`, `TransformOptions`, `BatchTransform`, `RecordEditor`,
-  `DecompressionLimitException`, plus the package-private machinery `BatchViewImpl`, `RecordViewImpl`,
-  `BatchEncoder`, `AsyncTransformDriver`, `BufferViews`, `DecodeLimits`, `HeaderConversions`,
-  `MemberEdits`, `RecordStreamDecoder`) moves `manipulation-core` → `manipulation-filter` as
-  `manipulation.filter.engine` (package-private stays package-private). Consequently **there is no
-  `manipulation.core.internal.**` left in core**, and the freeze boundary collapses to
-  "everything in `manipulation-core`" — no exclusions, agreed with the maintainer.
-  `manipulation-core` is then *only* the covered surface.
+- **D7.** ~~The engine moves `manipulation-core` → `manipulation-filter` as `manipulation.filter.engine`~~
+  **(amended 2026-12-30, maintainer ruling, during phase-2 execution).** The engine machinery — `RecordFrames`,
+  `TransformOptions`, `BatchTransform`, `RecordEditor`, `DecompressionLimitException`, plus the package-private
+  machinery `BatchViewImpl`, `RecordViewImpl`, `BatchEncoder`, `AsyncTransformDriver`, `DecodeLimits`,
+  `HeaderConversions`, `RecordStreamDecoder` — moves `manipulation-core` → `manipulation-filter` as
+  `manipulation.filter.engine` (package-private stays package-private). **The 2026-12-30 ruling:** the
+  package-private helpers the moved engine shares with the staying edit model do *not* move and do *not* become
+  public API in `records`: `MemberEdits` and `BufferViews` stay in `manipulation-core` as new **public** types in
+  `manipulation.core.internal` — never plugin-facing, never covered, enforced for plugins by the existing
+  ImportControl (`etc/checkstyle-importcontrol-plugins.xml`, W1) and documented in `spi-compatibility.adoc` as
+  excluded from coverage (external plugin authors bound by the same rule). `BatchEdit.TimestampMode` moved to
+  `core.internal` as a top-level enum. The staying covered classes expose exactly the accessors the engine needs,
+  public with "Internal: not part of the plugin-facing contract" javadoc: `RecordEdit.members()`,
+  `BatchEdit.compression()`, `BatchEdit.timestampMode()`, `BatchEdit.transformTimestamp(long)`,
+  `HeaderEdits.andThen(HeaderEdits)`. Members of covered types whose signatures expose `core.internal` types are
+  internal machinery, excluded from coverage by the policy. Consequently the freeze boundary keeps **one**
+  carve-out: `manipulation.core.internal.**`; `manipulation-core` is then *only* the covered surface plus that
+  package.
+  **Ruling note (2026-12-30):** during phase 2 it emerged that the staying edit model and the engine are
+  bidirectionally coupled at the package-private level (`RecordEdit`→`MemberEdits`,
+  `HeaderView`/`ResolvedRecord`→`BufferViews`, `BatchEncoder`→`BatchEdit`/`RecordEdit`/`MemberEdits`
+  internals), so either the internals became public in `records` (covering them as API), the engine was
+  reworked onto public API only (new covered API and a slower resolve path), or the internals moved to a
+  dedicated uncovered package. The maintainer chose the third: revert D7's "no `manipulation.core.internal.**`
+  left in core" consequence and keep the namespace, enforced by ImportControl in the plugins reactor (and the
+  same rule for out-of-reactor plugin authors).
 - **D8.** The freeze boundary in `docs/spi-compatibility.adoc` is rewritten to: covered =
-  `manipulation.core.**` (all six topic packages incl. `path`); everything else in the repo is
-  internal. Freeze not yet designated — this only decides what the freeze *will* cover.
+  `manipulation.core.**` (all six topic packages incl. `path`) **except `manipulation.core.internal.**`**;
+  everything else in the repo is internal. Freeze not yet designated — this only decides what the freeze
+  *will* cover.
 - **D9.** Prefixes (module → packages), per P1:
 
   | Module | Packages |
   |---|---|
-  | manipulation-core | `manipulation.core.record` (views/edit model/outcome types), `manipulation.core.payload` (Payload/Result/codecs/parsers/transforms/contexts), `manipulation.core.schema` (compilers/tree types/entry/ids/`SchemaCompilers`), `manipulation.core.error` (9 exceptions + `StepFailure`), `manipulation.core.service` (ServiceFactory/initialization), `manipulation.core.path` |
+  | manipulation-core | `manipulation.core.record` (views/edit model/outcome types), `manipulation.core.payload` (Payload/Result/codecs/parsers/transforms/contexts), `manipulation.core.schema` (compilers/tree types/entry/ids/`SchemaCompilers`), `manipulation.core.error` (9 exceptions + `StepFailure`), `manipulation.core.service` (ServiceFactory/initialization), `manipulation.core.path` — plus `manipulation.core.internal` (uncovered module-boundary internals, D7 ruling) |
   | manipulation-filter | `manipulation.filter` (host machinery), `manipulation.filter.engine` (engine, D7), `manipulation.filter.config` (YAML), `manipulation.filter.budget` |
   | manipulation-steps | `manipulation.plugin.steps`, `manipulation.plugin.steps.config` (ApplyToConfig, InjectHeaderConfig, OnErrorConfig, ChainConfig, FailOnNullConfig, RemoveMemberOnNullConfig, SynthesizeIfNullConfig, SchemaValidationConfig) |
   | manipulation-frame | `manipulation.plugin.frame` (SchemaResolution, Reframe, FramingSupport), `manipulation.plugin.frame.config` (SchemaResolutionConfig, ReframeConfig) |
@@ -135,12 +157,19 @@ package names, this plan wins once executed; historical plans are left as they a
 9. Delete stale `manipulation-schema-registry/target/` (dissolved module's leftovers).
 10. Rewrite every `META-INF/services/*` to the new FQCNs of implementation classes.
 
-### Phase 2 — engine to filter (D6/D7)
+### Phase 2 — engine to filter (D6/D7) — done (2026-12-30)
 
-1. Move the 14 engine files + their tests (`RecordFrames*Test`, `BatchEncoderTest`, `DecodeLimitTest`,
-   …) `manipulation-core` → `manipulation-filter` as `manipulation.filter.engine`. Package-private
-   stays package-private; no logic changes; license-header exclusion paths updated.
-2. `manipulation-core` after this phase contains only covered types.
+1. ~~Move the 14 engine files~~ **(amended, see D7 ruling)** Moved the twelve engine files —
+   `RecordFrames`, `TransformOptions`, `BatchTransform`, `RecordEditor`, `DecompressionLimitException`,
+   `BatchViewImpl`, `RecordViewImpl`, `BatchEncoder`, `AsyncTransformDriver`, `DecodeLimits`,
+   `HeaderConversions`, `RecordStreamDecoder` — `manipulation-core` → `manipulation-filter` as
+   `manipulation.filter.engine`; nine tests moved with them. `MemberEdits` and `BufferViews` went to the new
+   `manipulation.core.internal` package in `manipulation-core` instead; `BatchEdit.TimestampMode` was extracted
+   there as a top-level enum. Package-private stayed package-private; no logic changes (three covered classes
+   gained public internal accessors); license-header exclusion paths updated; the `manipulation-core` test-jar
+   needs were unchanged.
+2. `manipulation-core` after this phase contains only covered types plus the uncovered
+   `manipulation.core.internal` package (the boundary the engine and the edit model share).
 
 ### Phase 3 — core regularisation (Design B, D9)
 
@@ -149,8 +178,8 @@ package names, this plan wins once executed; historical plans are left as they a
    `core.schema`; `spi.service` → `core.service`; `path.core` → `core.path`. StepOutcome/StepEdit →
    `core.record`; StepFailure → `core.error`. Package-info rewritten mirroring Design B topic style
    (mixed kinds, topic-scoped audience statements).
-2. `spi-compatibility.adoc` rewritten: covered = `manipulation.core.**`; `path` covered; internal
-   carve-outs removed (none exist); kroxylicious-api comparison wording fixed.
+2. `spi-compatibility.adoc` rewritten: covered = `manipulation.core.**` except `core.internal.**`
+   (which survives from phase 2 — see D7/P5); `path` covered; kroxylicious-api comparison wording fixed.
 3. Parent pom: `api.compat.skip=false` stays on `manipulation-core` **only**; module-list comment
    (SPI freeze block) rewritten.
 

@@ -20,7 +20,7 @@
     <artifactId>manipulation-filter</artifactId>
 
     <name>Record Manipulation — Filter</name>
-    <description>The Kroxylicious filter plugin: config, compiled manipulations, the record pipeline, the ApplyTo bridge, batch axis, onError plumbing and metrics.</description>
+    <description>The Kroxylicious filter plugin: config, compiled manipulations, the record pipeline, the wire engine (decode/apply/re-encode) it drives, batch axis, onError plumbing and metrics.</description>
 
     <dependencies>
         <dependency>

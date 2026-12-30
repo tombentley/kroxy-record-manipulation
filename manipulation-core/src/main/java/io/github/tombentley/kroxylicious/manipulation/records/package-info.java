@@ -5,9 +5,8 @@
  */
 
 /**
- * <p>Views and edits over Kafka record batches, plus an asynchronous, bounded-window driver that applies the
- * edits to produce new batches. This package provides the read/edit/encode layer that the Kroxylicious
- * record-manipulation filter is built on; it is also usable directly as a library.</p>
+ * <p>Views and edits over Kafka record batches: the read/edit layer the record-manipulation filter is built on —
+ * also usable directly as a library.</p>
  *
  * <p>It contains:</p>
  * <ul>
@@ -16,28 +15,14 @@
  *   <li>the edit model — {@link io.github.tombentley.kroxylicious.manipulation.records.RecordEdit},
  *       {@link io.github.tombentley.kroxylicious.manipulation.records.BatchEdit} and their header/member flavours,
  *       along with {@link io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord}, the resolved
- *       form of a record after an edit has been applied,</li>
- *   <li>a byte-splicing encoder, and the asynchronous, bounded-window driver
- *       ({@link io.github.tombentley.kroxylicious.manipulation.records.RecordFrames} and
- *       {@link io.github.tombentley.kroxylicious.manipulation.records.TransformOptions}) that applies edits in
- *       the original batch/record order, emitting batches atomically.</li>
+ *       form of a record after an edit has been applied.</li>
  * </ul>
  *
- * <p>Minimal shape of use:</p>
- *
- * <pre>{@code
- * RecordEditor editor = (batch, record) ->
- *         CompletableFuture.completedFuture(RecordEdit.value(mask(record.value())));
- *
- * CompletionStage<MemoryRecords> result = RecordFrames.of(records)      // records from the wire
- *         .applyAsync(editor, out,                                     // out: buffer to write into
- *                 TransformOptions.builder()
- *                         .windowSize(50)
- *                         .executor(executor)                              // the thread that applies the transforms
- *                         .build());
- *
- * MemoryRecords transformed = result.toCompletableFuture().join();        // wraps `out`'s buffer
- * }</pre>
+ * <p>The engine — the bounded-window, ordered-emission driver that applies edits to produce new batches, and the
+ * byte-splicing encoder behind it — lives in the {@code manipulation-filter} module, in the
+ * {@code io.github.tombentley.kroxylicious.manipulation.filter.engine} package. The shared internals both sides
+ * need sit in {@code io.github.tombentley.kroxylicious.manipulation.core.internal}, which is internal to the
+ * project and never part of the plugin-facing contract.</p>
  *
  * <p>What a caller must know:</p>
  * <ul>
@@ -55,11 +40,8 @@
  *       record's header list object; anything beyond that (e.g. identity of members) is unspecified.</li>
  *   <li>{@link io.github.tombentley.kroxylicious.manipulation.records.ResolvedRecord} is, by contract,
  *       exactly what the encoder writes: every later step and the wire output observe the same bytes.</li>
- *   <li>Batches are emitted in strict wire order, and each batch atomically. At most {@code windowSize}
- *       transforms per batch pass are in flight; the exact admission timing is unspecified.</li>
- *   <li>Decompression is checked against a cap <em>before</em> offending bytes are materialised
- *       ({@link io.github.tombentley.kroxylicious.manipulation.records.DecodeLimits}); exceeding the cap
- *       fails that batch, nothing is emitted for it.</li>
+ *   <li>Decompression is checked against a cap <em>before</em> offending bytes are materialised; exceeding the
+ *       cap fails that batch, nothing is emitted for it.</li>
  * </ul>
  *
  * <p><b>The buffer-view contract.</b> Every {@code ByteBuffer} the SPI hands out for reading — record keys and

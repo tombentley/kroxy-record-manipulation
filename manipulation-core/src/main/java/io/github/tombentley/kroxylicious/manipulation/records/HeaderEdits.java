@@ -164,7 +164,10 @@ public final class HeaderEdits {
     }
 
     /**
-     * Composes this edit with {@code after}, such that {@code andThen(a, b).apply(h) == b.apply(a.apply(h))}
+     * Internal: not part of the plugin-facing contract and never covered by the SPI-compatibility policy.
+     * The edit model composes through it.
+     *
+     * <p>Composes this edit with {@code after}, such that {@code andThen(a, b).apply(h) == b.apply(a.apply(h))}
      * for every input {@code h}.
      *
      * <p>A {@link Mode#REPLACE_ALL replace-all} in {@code after} supersedes this edit's entire effect. A
@@ -172,7 +175,7 @@ public final class HeaderEdits {
      * the replacement at composition time (a patch alone cannot express "apply these operations to that fixed
      * list", since {@link #apply(List)} applies operations to its argument).</p>
      */
-    HeaderEdits andThen(HeaderEdits after) {
+    public HeaderEdits andThen(HeaderEdits after) {
         if (isKeep()) {
             return after;
         }
