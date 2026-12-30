@@ -185,8 +185,8 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
                     "framing must be configured, 'confluent' (magic byte) or 'header' (id in a record header)");
         }
         String family = FramingSupport.framingToken(config.framing());
-        String idHeader = requireIdHeader(family, config.idHeader());
-        int idBytes = requireIdBytes(family, config.idBytes());
+        String idHeader = FramingSupport.requireIdHeader(family, config.idHeader());
+        int idBytes = FramingSupport.requireIdBytes(family, config.idBytes());
         long avroMaxItems = config.avroMaxDecodedItems() != null
                 ? config.avroMaxDecodedItems().longValue()
                 : DEFAULT_AVRO_MAX_ITEMS;
@@ -210,35 +210,6 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
         FramingSupport.requireAnyCompilers(loaded);
         FramingSupport.checkPinAtStartup(config.treeType(), loaded);
         return new DeframeTransform(client, family, idHeader, idBytes, config.treeType(), avroMaxItems);
-    }
-
-    private static @edu.umd.cs.findbugs.annotations.Nullable String requireIdHeader(String family,
-                                                                                    @edu.umd.cs.findbugs.annotations.Nullable String idHeader) {
-        if (FramingSupport.HEADER.equals(family)) {
-            if (idHeader == null) {
-                throw new PluginConfigurationException(
-                        "idHeader must be configured for framing: header (e.g. __value_schema_id for a value, "
-                                + "__key_schema_id for a key); Deframe does not guess which member it serves");
-            }
-            return idHeader;
-        }
-        if (idHeader != null) {
-            throw new PluginConfigurationException(
-                    "idHeader is only meaningful for framing: header; the confluent framing carries the schema id "
-                            + "inside the member's bytes");
-        }
-        return null;
-    }
-
-    private static int requireIdBytes(String family, Integer idBytes) {
-        if (FramingSupport.HEADER.equals(family)) {
-            return idBytes == null ? HeaderFraming.INT32_BYTES : idBytes;
-        }
-        if (idBytes != null) {
-            throw new PluginConfigurationException(
-                    "idBytes is only meaningful for framing: header; the confluent framing carries a signed int32 id");
-        }
-        return HeaderFraming.INT32_BYTES;
     }
 
     private static final class DeframeTransform implements PayloadTransform {
@@ -293,7 +264,7 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
                 prefix = ConfluentFraming.HEADER_BYTES;
             }
             else {
-                HeaderView header = firstOccurrence(context.headers(), idHeader);
+                HeaderView header = FramingSupport.firstOccurrence(context.headers(), idHeader);
                 if (header == null) {
                     return CompletableFuture.failedFuture(new PermanentTransformException(
                             "header '" + idHeader + "' is absent; the framing carries the record's schema id in it"));
@@ -315,17 +286,6 @@ public final class Deframe implements PayloadTransformService<Deframe.Config> {
             ByteBuffer unframed = FramingSupport.unframed(memberBytes, prefix);
             long id = schemaId;
             return client.schemaForIdAsync((int) id).thenApply(entry -> deframed(entry, unframed, member, memberBytes, id));
-        }
-
-        /** The first occurrence of the header wins (duplicates are left on the wire, rewritten at the boundary). */
-        private static @edu.umd.cs.findbugs.annotations.Nullable HeaderView firstOccurrence(List<HeaderView> headers,
-                                                                                            String name) {
-            for (HeaderView header : headers) {
-                if (header.name().equals(name)) {
-                    return header;
-                }
-            }
-            return null;
         }
 
         private Result<Payload> deframed(SchemaEntry entry, ByteBuffer unframed, Payload member,

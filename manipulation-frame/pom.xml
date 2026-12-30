@@ -19,8 +19,8 @@
 
     <artifactId>manipulation-frame</artifactId>
 
-    <name>Record Manipulation — Frame (deframe/re-frame)</name>
-    <description>Built-in payload-scope steps that strip framing at the head of a pipeline (Deframe) and re-frame it at the end (Reframe) — the schema identity rides the payload between them; plugins behind the head are framing-free.</description>
+    <name>Record Manipulation — Frame (schema resolution, deframe/re-frame)</name>
+    <description>Built-in payload-scope head steps: SchemaResolution (resolve + attach the carried schema entry, no parse — framed or configured source), Deframe (the fused predecessor: frame strip + parse, kept until the readers land), and Reframe (the explicit format/schema change capability). The schema identity rides the payload between them; plugins behind the head are framing-free.</description>
 
     <dependencies>
         <dependency>
@@ -77,6 +77,12 @@
             <artifactId>avro</artifactId>
         </dependency>
 
+        <!-- For the YAML binding tests (the same ConfigParser the deployed proxy uses) -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-runtime</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

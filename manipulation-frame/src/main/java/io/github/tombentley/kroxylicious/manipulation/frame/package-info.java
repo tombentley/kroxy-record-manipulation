@@ -5,18 +5,22 @@
  */
 
 /**
- * The framing pipeline for payload-scope steps: {@link io.github.tombentley.kroxylicious.manipulation.frame.Deframe}
- * strips framing once, at the head; every step behind it sees an unframed member whose schema identity rides the
- * payload. {@link io.github.tombentley.kroxylicious.manipulation.frame.Reframe} is the explicit format/schema
- * change capability: it re-tags the payload for a target schema id under the same (or another) encoding.
+ * The framing pipeline for payload-scope steps: {@link io.github.tombentley.kroxylicious.manipulation.frame.SchemaResolution}
+ * resolves the schema identity at the head of the pipeline, once — fetching the framed member's registry entry,
+ * or attaching a schema by configuration (a file compiled at configure time, or a registry reference probed
+ * at configure time) — and does <em>no</em> parsing: the framing prefix is stripped, the entry rides the payload,
+ * and every step behind the head sees a pre-parse member. {@link io.github.tombentley.kroxylicious.manipulation.frame.Deframe}
+ * is the fused predecessor (frame strip + parse), kept until the readers land. {@code Reframe} is the explicit
+ * format/schema change capability: it re-tags the payload for a target schema id under the same (or another)
+ * encoding.
  *
  * <h2>What this is for</h2>
  * <p>Framing used to be re-implemented inside every framed plugin (framing {@code require} → fetch → parse).
- * This module owns it instead: one built-in head step ({@code Deframe}) produces a tree-backed payload tagged
- * {@code (ShellCodec, schema id)} and carrying the fetched entry as its resolved schema; every plugin behind the
- * head is framing-free and decodes through {@code context.read(codec)} with a codec built for that
- * {@code (shell, id)} pair — one parse per member across the whole chain, and the registry artifact is fetched
- * once per id (coalesced, per-step fetches hit the poison-cached entry).</p>
+ * This module owns it instead: one built-in head step ({@code SchemaResolution}, or the fused {@code Deframe})
+ * produces a pre-parse payload carrying the fetched entry as its resolved schema; every plugin behind the
+ * head is framing-free and decodes through the carried entry — one fetch per id per cache
+ * lifetime, and (once the readers land) one parse per member across the whole chain, with the registry
+ * artifact fetched once per id.</p>
  *
  * <h2>Two framing families in this module</h2>
  * <p>{@code confluent} — the magic-byte envelope: one {@code 0x00} byte, a big-endian int32 schema id, then the
@@ -29,11 +33,11 @@
  * {@code manipulation-framing-glue} module would bring its own shells rather than extend this one.</p>
  *
  * <h2>Threat model</h2>
- * <p>Trusted: the Proxy User's configuration, the proxy runtime, and every plugin on the classpath. Untrusted:
- * Kafka clients, the schema registry, and record bytes. Decoding at the head always runs through a bounded
- * registry-compiled artifact (Avro: pre-flight walk on, {@code avroMaxDecodedItems}-bounded; JSON: strict
- * Jackson, plus the artifact's own checks downstream). Failure output carries code + locator only, never payload
- * content. See the module README for the full threat model.</p>
+ * <p>Trusted: the Proxy User's configuration (including a configured schema file — read once, at configure
+ * time, bounded to 8 MiB), the proxy runtime, and every plugin on the classpath. Untrusted: Kafka clients, the
+ * schema registry, and record bytes. Header-framed decoding bounds arrive with the readers; a resolution-only
+ * head performs no decode at all. Failure output carries code + locator only, never payload content or schema
+ * text. See the module README for the full threat model.</p>
  *
  * <p>Shell codecs and their framing descriptors are part of the identity rules: the shells are never shaded or
  * relocated. A shaded duplicate silently deopts tag reuse to re-encode+parse; it never corrupts.</p>

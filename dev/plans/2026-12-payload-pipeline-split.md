@@ -1,7 +1,10 @@
 # Plan — The payload pipeline: SchemaResolution → Read → operations → Write; one fetch, one parse, identity carried end-to-end
 
 **Status:** proposed — settled in owner review 2026-12-29 (rulings D1–D16 below); PR 1a (SPI additions), PR 1b (consumer
-migration) and PR 1c (old case removed) implemented 2026-12-29; nothing else implemented yet. Supersedes the
+migration) and PR 1c (old case removed) implemented 2026-12-29; PR 2 (`SchemaResolution`, no parse) implemented
+2026-12-30; nothing else implemented yet. Amended 2026-12-30 (owner, during PR 2): the sketched `encoding:` in
+the configured `schema:` block was misplaced — the Avro wire encoding is a reader concern and now lives on
+`ReadAvro` (D8); the resolver carries no encoding. Supersedes the
 `Deframe` / `SchemaRegistryValidate` two-plugin core laid down by ADR 0027 (it amends 0027; it does not undo the
 "framing stripped once at the head" and "identity rides the payload" decisions). Amendments to unlanded plans listed
 below, applied in the same change.
@@ -134,8 +137,12 @@ produces", not by an enum. `SchemaValidation` validates whatever tree its entry 
 `SchemaTagged` (raw type JSON; parse only, **never** the validating artifact — validation belongs to
 `SchemaValidation`); config = the Jackson feature-override maps (`readFeatures`, `deserializationFeatures`), same
 machinery as `JsonCodec`. `ReadAvro` requires `SchemaTagged` of raw type AVRO (or a foreign raw type ⇒ permanent
-naming it); decode is the bounded validating artifact read — pre-flight walk always on, `avroMaxDecodedItems`
-moved here from `Deframe`/`SchemaRegistryValidate`. Both case-split `Null` through and fail `Empty` permanently.
+naming it). Optional `encoding` — `binary` (default) | `json` — names the member's wire encoding: `binary` decodes
+through the bounded validating artifact read (pre-flight walk always on, `avroMaxDecodedItems` moved here from
+`Deframe`/`SchemaRegistryValidate`; the walk is a binary-decoder concept and does not apply to `json`), and `json`
+decodes through Avro's JSON decoder (`GenericDatumReader` + `jsonDecoder`; no item-count bound exists for the JSON
+encoding). A mismatch between the configured encoding and the bytes on the wire fails as ordinary non-conformance,
+permanently. Both case-split `Null` through and fail `Empty` permanently.
 One tree per member across the chain (tag reuse), as today.
 
 **D9. `SchemaValidation` is `SchemaRegistryValidate` reworked.** Rename (class, service registration, package-info,
@@ -221,8 +228,9 @@ test (`aFramedAvroMemberIsParsedExactlyOnceAcrossSteps`) is ported to the new sh
 
 # (5) Unframed Avro, schema from a file, registryless
           - plugin: SchemaResolution
-            config: { schema: { file: /etc/kroxylicious/orders.avsc, rawType: AVRO, compiler: AvroSchemaCompiler, encoding: binary } }
+            config: { schema: { file: /etc/kroxylicious/orders.avsc, rawType: AVRO, compiler: AvroSchemaCompiler } }
           - plugin: ReadAvro
+            config: { encoding: binary }  # optional; binary (default) | json — the wire encoding is a reader concern
           - plugin: AvroMask
 
 # (6) Header framing (Apicurio header ids — kept, D13)
@@ -267,7 +275,8 @@ depend on all three. Core depends on nothing in-repo.
    registry-ref configure-time probe with degrade) + framed mode (no parse; fetch-at-head; entry attached;
    `FileSchemaId`; framing descriptor attached for header family); `FramingSupport` generalised; full failure-mode
    suite ported from `DeframeTest`. `Deframe` still present (unused after PR 6). ~1.8k lines.
-5. **PR 3a — `ReadAvro`** (format-avro). Bounded validating decode; `avroMaxDecodedItems` moved here; shell tag;
+5. **PR 3a — `ReadAvro`** (format-avro). Bounded validating decode; `avroMaxDecodedItems` moved here; `encoding`
+   (`binary` default | `json`) accepted here — the wire encoding is a reader concern, not a resolver concern; shell tag;
    original-bytes retention; `Tree` output; counting-codec "exactly one parse" test. ~1.2k lines.
 6. **PR 3b — `ReadJson`** (format-json). Schemaless + schemaful modes; strict Jackson with `readFeatures`/
    `deserializationFeatures` overrides (clone of `JsonCodec` machinery); empty/initial-content ⇒ permanent; raw-type

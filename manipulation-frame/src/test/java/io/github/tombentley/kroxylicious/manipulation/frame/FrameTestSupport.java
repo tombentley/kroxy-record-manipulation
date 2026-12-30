@@ -19,6 +19,7 @@ import org.apache.avro.io.EncoderFactory;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 
@@ -53,6 +54,37 @@ final class FrameTestSupport {
             public <S> S serviceClient(Class<S> serviceClass, String instanceName) {
                 if (!"registry".equals(instanceName)) {
                     throw new PluginConfigurationException("no service named '" + instanceName + "' in this test");
+                }
+                return serviceClass.cast(client);
+            }
+        };
+    }
+
+    /**
+     * A service context that also resolves compiler plugins by implementation name, optionally strict —
+     * a {@code client} of {@code null} makes any registry resolution blow up, proving a pipeline names no
+     * registry anywhere.
+     */
+    static PayloadInitializationContext pluginContext(java.util.Map<String, ? extends SchemaCompiler> compilers,
+                                                      @edu.umd.cs.findbugs.annotations.Nullable SchemaRegistryClient client) {
+        return new PayloadInitializationContext() {
+            @Override
+            public <P> P pluginInstance(Class<P> pluginClass, String implementationName) {
+                SchemaCompiler compiler = compilers.get(implementationName);
+                if (compiler == null) {
+                    throw new PluginConfigurationException("no plugin named '" + implementationName + "' in this test");
+                }
+                if (!pluginClass.isInstance(compiler)) {
+                    throw new PluginConfigurationException(
+                            "plugin named '" + implementationName + "' is not a " + pluginClass.getSimpleName());
+                }
+                return pluginClass.cast(compiler);
+            }
+
+            @Override
+            public <S> S serviceClient(Class<S> serviceClass, String instanceName) {
+                if (client == null) {
+                    throw new IllegalStateException("no registry in a file-configured pipeline — but one was asked for");
                 }
                 return serviceClass.cast(client);
             }

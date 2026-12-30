@@ -20,6 +20,8 @@ import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.Header
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.HeaderAvroJsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ConfluentJsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.HeaderJsonCodec;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.framing.HeaderFraming;
+import io.github.tombentley.kroxylicious.manipulation.records.HeaderView;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
@@ -69,10 +71,10 @@ final class FramingSupport {
     /**
      * Normalises and validates a {@code treeType:} token.
      * @param treeType the configured token, or null
-     * @return the normalised token, or null
+     * @return the normalised token, or null when {@code treeType} was null
      * @throws PluginConfigurationException for a blank token
      */
-    static String treeTypeToken(String treeType) {
+    static @edu.umd.cs.findbugs.annotations.Nullable String treeTypeToken(@edu.umd.cs.findbugs.annotations.Nullable String treeType) {
         if (treeType == null) {
             return null;
         }
@@ -87,10 +89,10 @@ final class FramingSupport {
     /**
      * Normalises and validates an {@code encoding:} token.
      * @param encoding the configured token, or null
-     * @return the normalised token, or null
+     * @return the normalised token, or null when {@code encoding} was null
      * @throws PluginConfigurationException for a blank token or a token outside the supported set
      */
-    static String encodingToken(String encoding) {
+    static @edu.umd.cs.findbugs.annotations.Nullable String encodingToken(@edu.umd.cs.findbugs.annotations.Nullable String encoding) {
         if (encoding == null) {
             return null;
         }
@@ -116,6 +118,51 @@ final class FramingSupport {
                     "no schema compiler is loaded — framed payloads need at least one on the proxy classpath "
                             + "(manipulation-format-avro-generic for AVRO, manipulation-format-json-jackson2 for JSON)");
         }
+    }
+
+    /**
+     * Validates the {@code idHeader} against the family. Required for {@code header}; rejected for
+     * {@code confluent} (the magic-byte framing carries the id inside the member's bytes).
+     * @param family the normalised family token
+     * @param idHeader the configured header name, or null
+     * @return the header name (never null for the header family; null for confluent)
+     * @throws PluginConfigurationException for a missing or misspelled header configuration
+     */
+    static @edu.umd.cs.findbugs.annotations.Nullable String requireIdHeader(String family,
+                                                                            @edu.umd.cs.findbugs.annotations.Nullable String idHeader) {
+        if (HEADER.equals(family)) {
+            if (idHeader == null) {
+                throw new PluginConfigurationException(
+                        "idHeader must be configured for framing: header (e.g. __value_schema_id for a value, "
+                                + "__key_schema_id for a key); the schema id travels in it");
+            }
+            return idHeader;
+        }
+        if (idHeader != null) {
+            throw new PluginConfigurationException(
+                    "idHeader is only meaningful for framing: header; the confluent framing carries the schema id "
+                            + "inside the member's bytes");
+        }
+        return null;
+    }
+
+    /**
+     * Validates the {@code idBytes} against the family. Only meaningful for {@code header};
+     * {@code confluent} rejects it (the magic-byte id is always a signed int32).
+     * @param family the normalised family token
+     * @param idBytes the configured width, or null
+     * @return the width in bytes ({@code 4} or {@code 8})
+     * @throws PluginConfigurationException for a width outside 4 or 8, or for an idBytes on the confluent family
+     */
+    static int requireIdBytes(String family, Integer idBytes) {
+        if (HEADER.equals(family)) {
+            return idBytes == null ? HeaderFraming.INT32_BYTES : idBytes;
+        }
+        if (idBytes != null) {
+            throw new PluginConfigurationException(
+                    "idBytes is only meaningful for framing: header; the confluent framing carries a signed int32 id");
+        }
+        return HeaderFraming.INT32_BYTES;
     }
 
     /**
@@ -259,6 +306,16 @@ final class FramingSupport {
         java.nio.ByteBuffer dup = member.duplicate();
         dup.position(prefix);
         return dup.slice();
+    }
+
+    /** The first occurrence of the header wins (duplicates are left on the wire, rewritten at the boundary). */
+    static @edu.umd.cs.findbugs.annotations.Nullable HeaderView firstOccurrence(List<HeaderView> headers, String name) {
+        for (HeaderView header : headers) {
+            if (header.name().equals(name)) {
+                return header;
+            }
+        }
+        return null;
     }
 
     /** One key per (family, raw type, encoding, schema id): the shell class is a function of the key. */
