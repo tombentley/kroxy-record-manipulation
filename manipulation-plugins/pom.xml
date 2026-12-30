@@ -25,11 +25,7 @@
     <dependencies>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-spi</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-records</artifactId>
+            <artifactId>manipulation-core</artifactId>
         </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>

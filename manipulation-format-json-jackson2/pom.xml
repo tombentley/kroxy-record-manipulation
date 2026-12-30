@@ -25,17 +25,12 @@
     <dependencies>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-spi</artifactId>
-        </dependency>
-        <!-- The schema model: SchemaCompiler, SchemaEntry, SchemaId, TreeType and the failure types -->
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-schema-model</artifactId>
+            <artifactId>manipulation-core</artifactId>
         </dependency>
         <!-- The framing family module: the wire primitives the framed shells compose (dependency direction is format → framing, never the reverse) -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-framing-confluent</artifactId>
+            <artifactId>manipulation-registry-confluent</artifactId>
         </dependency>
         <!-- networknt compiles and evaluates JSON Schemas; not on the proxy classpath, co-install this jar -->
         <dependency>
@@ -96,10 +91,10 @@
             <artifactId>assertj-core</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- The PayloadCodec conformance kit ships in the manipulation-spi test-jar -->
+        <!-- The PayloadCodec conformance kit ships in the manipulation-core test-jar -->
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-spi</artifactId>
+            <artifactId>manipulation-core</artifactId>
             <version>${project.version}</version>
             <type>test-jar</type>
             <scope>test</scope>

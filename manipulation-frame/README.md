@@ -26,7 +26,7 @@ reference them by implementation name in the proxy configuration, and nothing ou
 Java types. Not covered by the SPI-compatibility policy; may change in any release. Class javadocs carry the full
 behavioural contract including configuration blocks (see `SchemaResolution`, `Deframe`, `Reframe`); this README
 points at them. The `Framing`/`FramedCodec` SPI types this module's shells implement are covered by the SPI surface
-— see `manipulation-spi` and `docs/spi-compatibility.adoc`.
+— see `manipulation-core` and `docs/spi-compatibility.adoc`.
 
 ## Requirements
 
@@ -99,7 +99,7 @@ are trusted only to be an id the boundary can re-encode.
   configuration) and `header` (header-carried id, signed big-endian integer, 4- or 8-byte width). The out-of-band
   descriptor minted for the header family rides pre-parse payloads so the boundary's header rewrite can re-emit
   the carried id uniformly across duplicates. Confluent Platform 8.1.1+ 16-byte schema GUID headers are a
-  different framing family with a different registry API; serving them means a `manipulation-framing-confluent-guid`-style
+  different framing family with a different registry API; serving them means a `manipulation-registry-confluent-guid`-style
   module (or an extension of the registry client), not a flag on this one. AWS Glue is out of scope; a
   `manipulation-framing-glue` module would bring its own shells, not modes here.
 - **`Deframe` decodes with the registry's artifact, not with the shell codec.** The artifact owns the bound
@@ -130,6 +130,6 @@ stable API surface for plugins to link against.
 
 - [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — configuration reference
 - [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the `Payload.schemaId()` / `framing()` surface
-- `manipulation-spi` — the payload seam the shells plug into
-- `manipulation-framing-confluent` — the wire primitives (`ConfluentFraming`, `HeaderFraming`) and the registry client
+- `manipulation-core` — the payload seam the shells plug into
+- `manipulation-registry-confluent` — the wire primitives (`ConfluentFraming`, `HeaderFraming`) and the registry client
 - `manipulation-schema-registry` — the validation plugin that consumes deframed members

@@ -38,7 +38,7 @@
  * ConfluentAvroGenericCodec}, {@code HeaderAvroGenericCodec}, {@code ConfluentAvroJsonCodec}, {@code
  * HeaderAvroJsonCodec} — tagged {@code (ShellClass, id)}, schema-scoped, never shaded or relocated — plus
  * {@code AvroFramedShells}, the family × encoding → shell selector. Framing primitives live in
- * {@code manipulation-framing-confluent}. Registry access at record time is confined to the resolving head —
+ * {@code manipulation-registry-confluent}. Registry access at record time is confined to the resolving head —
  * this module never touches it.</p>
  */
 @ReturnValuesAreNonnullByDefault

@@ -16,7 +16,7 @@ every plugin must obey. It is orientation, not a contract.
 
 The normative contract — the precise, binding statement of what a plugin must do, may do
 and must not assume — is the package-info javadoc of the SPI packages, all published in
-`manipulation-spi`:
+`manipulation-core`:
 
 * `io.github.tombentley.kroxylicious.manipulation.spi.record` — the record-scope
   contract;

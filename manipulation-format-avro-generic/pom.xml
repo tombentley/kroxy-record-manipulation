@@ -28,17 +28,12 @@
         <!-- The schema model: SchemaCompiler, SchemaEntry, SchemaId, TreeType and the failure types -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-schema-model</artifactId>
-        </dependency>
-        <!-- The failure model the exceptions layer on (PermanentTransformException / TemporaryTransformException) -->
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-spi</artifactId>
+            <artifactId>manipulation-core</artifactId>
         </dependency>
         <!-- The framing family module: the wire primitives the framed shells compose (dependency direction is format → framing, never the reverse) -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-framing-confluent</artifactId>
+            <artifactId>manipulation-registry-confluent</artifactId>
         </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>

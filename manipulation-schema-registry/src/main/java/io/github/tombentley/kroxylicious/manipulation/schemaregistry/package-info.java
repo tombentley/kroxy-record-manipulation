@@ -5,7 +5,7 @@
  */
 
 /**
- * The Confluent Schema Registry validation plugin and its named service factory.
+ * The Confluent Schema Registry validation plugin.
  *
  * <p>What this package contains:</p>
  * <ul>
@@ -14,10 +14,6 @@
  *       {@code recordValue}, that fails members whose payloads are not Confluent-framed and conforming to the
  *       schema registered under the framed id. It never edits a record; on success it returns the member
  *       reference-identical.</li>
- *   <li>{@link io.github.tombentley.kroxylicious.manipulation.schemaregistry.SchemaRegistryClientFactory} —
- *       the named service that creates the {@code SchemaRegistryClient} the plugin consumes: URL handling,
- *       HTTP Basic credentials, cache tuning and filter-wide compiler wirings ({@code compilerDefaults}),
- *       all validated at startup.</li>
  * </ul>
  *
  * <p>Contract notes for Proxy Users and plugin developers:</p>
@@ -36,22 +32,10 @@
  *       compile path, one set of failure types, shared by every step that resolves the service.</li>
  *   <li>Compiler wirings bind at two scopes: filter-wide on the service's own configuration ({@code compilerDefaults}),
  *       and per-step on a step's configuration (a sibling of {@code service:}, the same {@code {plugin, config}}
- *       shape, bound the same way at parse time). At each scope, every entry is validated against the loaded
- *       compilers — an entry naming no loaded compiler, or two entries resolving to the same compiler, fails
- *       startup naming the entry and the loaded names — and each bound wiring is initialised exactly once per
- *       scope before first use: {@code initialize(config)} produces the opaque, value-equal wiring token,
- *       {@code create(token)} the compiling instance; the enumerated instance is never used for work. A step
- *       entry replaces the filter-wide entry for the same compiler <em>wholesale</em> (unrestated fields take
- *       the built-in defaults — no field merging); compilers the step does not name keep the filter-wide
- *       wiring; other compilers' filter-wide wirings are untouched. Both scopes initialise bound wirings
- *       through one shared code path, so identical configurations bound in two scopes produce equal wiring
- *       tokens. The
- *       client holds the filter-wide wirings read-only and exposes each bound configuration to steps
- *       ({@code SchemaRegistryClient.compilerWiring(String)}, keyed by every name the runtime reported for
- *       the bound compiler); this plugin consumes the built-in Avro compiler's <em>effective</em> wiring —
- *       step binding if any, else filter-wide, else none — at its own configure time (translating
- *       {@code preFlightWalk} to {@code ParseOptions.formatLimits}); the tokens never leave the client. A
- *       compiler with no bound entry in any scope is used as-is — initialisation is not called.</li>
+ *       shape, bound the same way at parse time). The factory — {@code SchemaRegistryClientFactory},
+ *       {@code manipulation-registry-confluent} — creates the filter-wide client; this step binds the per-step
+ *       wirings through the same code path, so identical configurations bound in two scopes produce equal wiring
+ *       tokens.</li>
  * </ul>
  *
  * <p>This module is internal to the project: it may change in any release. It is not covered by the

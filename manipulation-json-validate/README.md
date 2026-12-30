@@ -28,7 +28,7 @@ This module owns **no requirement IDs**. It is the JSON binding the domain-valid
 `dev/plans/2026-12-domain-validation.md` (the umbrella) and `dev/plans/2026-12-domain-validation-json.md`
 (the companion, "task 2") cite this module for the plugin, the conversion matrix and the framed/unframed
 modes; the shared multiplicity, failure-type and message-policy contracts live in
-`manipulation-validation-check` and `manipulation-spi`. Do not mint IDs for check, multiplicity or failure
+`manipulation-validation-check` and `manipulation-core`. Do not mint IDs for check, multiplicity or failure
 semantics here — the owning plans cite the modules instead.
 
 ## Threat model
@@ -123,7 +123,7 @@ documented where the entries are configured.
 - `manipulation-json-path` — the walk and the RFC 6901 locator the plugin consumes
 - `manipulation-validation-check` — the engine (`CheckValue`, `CompiledValidation.untyped`, `ProblemCollector`)
 - `manipulation-format-json-jackson2` — the strict codec and the compiled JSON schema artifact (`JsonSchemaParser`)
-- `manipulation-framing-confluent`, `manipulation-schema-model` — the Confluent framing and the registry client/cache
+- `manipulation-registry-confluent`, `manipulation-core` — the Confluent framing and the registry client/cache
 - `docs/plugin-developer-guide.adoc` — authoring validations; `docs/_modules/con-errors-and-failure-semantics.adoc` — the failure model
 - `dev/plans/2026-12-domain-validation-json.md` — the plan task this module lands; `dev/plans/2026-12-domain-validation.md` — the umbrella
 - `dev/adrs/0026-domain-validation-kind-discriminated-checks.md` — the kind-discriminated grammar and the JSON ruling

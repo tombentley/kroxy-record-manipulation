@@ -29,7 +29,7 @@ This module owns **no requirement IDs**. It is the engine the domain-validation 
 `dev/plans/2026-12-domain-validation.md` and its Avro/Protobuf/JSON companions cite it for the model, the
 multiplicity rule (`minMatches`/`maxMatches`), the message policy, the compilation flow and the nested
 `checks:` grammar (ADR 0026). The failure type it co-produces with, `ValidationException`, is owned by
-`manipulation-spi`. Do not mint IDs for engine behaviour here.
+`manipulation-core`. Do not mint IDs for engine behaviour here.
 
 ## Threat model
 
@@ -120,7 +120,7 @@ exists so you know where to read.
 ## See also
 
 - the format path bindings (not yet landed) — they own the walk and produce the `Match`es
-- `manipulation-spi` — `ValidationException`, `ValidationProblem`, `ParseOptions` (the sink bounds)
+- `manipulation-core` — `ValidationException`, `ValidationProblem`, `ParseOptions` (the sink bounds)
 - `manipulation-path-core` — the selector grammar and RFC 6901 locators the entry holds
 - `dev/plans/2026-12-domain-validation.md` — the owning plan; the Avro/Protobuf/JSON companions carry the
   per-format conversion matrices

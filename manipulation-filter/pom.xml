@@ -25,11 +25,7 @@
     <dependencies>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-records</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-spi</artifactId>
+            <artifactId>manipulation-core</artifactId>
         </dependency>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
@@ -89,6 +85,19 @@
         <dependency>
             <groupId>io.kroxylicious</groupId>
             <artifactId>kroxylicious-runtime</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- For the named-service factory's binding test (the factory's services block binds through this
+             module's config classes); test scope only -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-registry-confluent</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The built-in Avro compiler whose typed configuration the factory's binding test asserts against -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>manipulation-format-avro-generic</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- The shipped InjectHeader plugin, under test in the pipeline -->

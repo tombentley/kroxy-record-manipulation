@@ -16,6 +16,7 @@ import io.kroxylicious.proxy.config.ConfigParser;
 import io.github.tombentley.kroxylicious.manipulation.filter.ApplyToConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.RecordManipulationConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.StepConfig;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClientFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

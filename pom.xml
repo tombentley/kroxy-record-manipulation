@@ -44,8 +44,7 @@
     </scm>
 
     <modules>
-        <module>manipulation-records</module>
-        <module>manipulation-spi</module>
+        <module>manipulation-core</module>
         <module>manipulation-sdk</module>
         <module>manipulation-budget</module>
         <module>manipulation-filter</module>
@@ -59,8 +58,7 @@
         <module>manipulation-avro-mask</module>
         <module>manipulation-format-json-jackson2</module>
         <module>manipulation-format-avro-generic</module>
-        <module>manipulation-schema-model</module>
-        <module>manipulation-framing-confluent</module>
+        <module>manipulation-registry-confluent</module>
         <module>manipulation-frame</module>
         <module>manipulation-schema-registry</module>
         <module>manipulation-test-plugins</module>
@@ -75,8 +73,8 @@
         (designating it is the project owner's decision). Once a freezing release is
         designated and cut, the following modules are covered by the SPI evolution freeze:
 
-          - manipulation-records — the engine types that appear in the plugin contracts;
-          - manipulation-spi     — the four packages under
+          - manipulation-core     — the engine types that appear in the plugin contracts, and the
+                                   four packages under
                                    io.github.tombentley.kroxylicious.manipulation.spi
                                    (spi.record, spi.payload, spi.error, spi.service).
 
@@ -155,7 +153,7 @@
         <test.groups></test.groups>
         <test.excludedGroups></test.excludedGroups>
         <!-- api-compat profile: set to false only in the modules that publish a public API
-             (manipulation-records, manipulation-spi). The reference
+             (manipulation-core). The reference
              version is resolved in CI (see .github/workflows/ci.yml and
              docs/spi-compatibility.adoc); it is deliberately not a property pinned in this pom. -->
         <api.compat.skip>true</api.compat.skip>
@@ -276,12 +274,7 @@
             <!-- Our own modules -->
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-records</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-spi</artifactId>
+                <artifactId>manipulation-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -356,12 +349,7 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-schema-model</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-framing-confluent</artifactId>
+                <artifactId>manipulation-registry-confluent</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -470,7 +458,7 @@
                                     <exclude>etc/license-kroxylicious.txt</exclude>
                                     <!-- Vendored/forked sources retain their original headers; see etc/license-vendored note in CONTRIBUTING.md -->
                                     <exclude>**/etc/eclipse-formatter-config.xml</exclude>
-                                    <!-- Ported from Kroxylicious (manipulation-records); these keep the Kroxylicious Authors header and are checked against etc/license-kroxylicious.txt instead -->
+                                    <!-- Ported from Kroxylicious (manipulation-core); these keep the Kroxylicious Authors header and are checked against etc/license-kroxylicious.txt instead -->
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchView.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/BatchViewImpl.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/records/RecordView.java</exclude>

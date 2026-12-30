@@ -25,16 +25,12 @@
     <dependencies>
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-spi</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-records</artifactId>
+            <artifactId>manipulation-core</artifactId>
         </dependency>
         <!-- Wire framing, the registry client/cache and the shared schema failure types -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-framing-confluent</artifactId>
+            <artifactId>manipulation-registry-confluent</artifactId>
         </dependency>
         <!-- The shared member-target grammar (recordKey / recordValue / headersWithKey) -->
         <dependency>
@@ -63,11 +59,6 @@
             <artifactId>spotbugs-annotations</artifactId>
         </dependency>
 
-        <!-- The schema model: compilers, entries, tree types and the shared failure types -->
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-schema-model</artifactId>
-        </dependency>
         <!-- The built-in schema compilers and validation helpers are NOT on the proxy classpath; co-install
              these jars (and their dependencies) with this module. They are compile-time dependencies of the
              enforcer's tests and of deployments that validate Avro/JSON. -->
@@ -109,7 +100,7 @@
             <scope>test</scope>
         </dependency>
         <!-- Test harness only: the pipeline-level batch and binding tests drive the filter in-VM. The
-             named-service contract (ServiceFactory) lives in manipulation-spi, which this module
+             named-service contract (ServiceFactory) lives in manipulation-core, which this module
              already depends on; nothing here links against the filter at runtime. -->
         <dependency>
             <groupId>${project.groupId}</groupId>

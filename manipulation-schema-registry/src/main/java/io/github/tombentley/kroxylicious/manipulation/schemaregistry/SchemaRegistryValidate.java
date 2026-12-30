@@ -29,7 +29,9 @@ import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSc
 import io.github.tombentley.kroxylicious.manipulation.format.avro.generic.AvroSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonFramedShells;
 import io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonSchemaParser;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.CompilerWirings;
 import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClient;
+import io.github.tombentley.kroxylicious.manipulation.framing.confluent.registry.SchemaRegistryClientFactory;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.schema.model.SchemaEntry;

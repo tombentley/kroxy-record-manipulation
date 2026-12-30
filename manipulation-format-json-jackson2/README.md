@@ -37,7 +37,7 @@ what is missing.
 **Internal to this project.** Not covered by the SPI-compatibility policy; may change in any release. Proxy Users
 configure this module's plugins by implementation name; nothing outside this repository consumes its Java types.
 A third-party format plugin may depend on this module for its codec — that is the supported path (public codec
-surface, conformance kit from `manipulation-spi`'s test-jar) and must stay easy. Two plugin registrations:
+surface, conformance kit from `manipulation-core`'s test-jar) and must stay easy. Two plugin registrations:
 `ReadJson` is a **configured** payload-scope plugin — the Proxy User names it by plugin type `ReadJson` inside an
 `ApplyTo`/`Chain` (e.g. with `readFeatures`/`deserializationFeatures`), and its configuration surface is part of
 the Proxy User's reference documentation.
@@ -52,7 +52,7 @@ Javadoc is the contract.
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
 | FR-PLG-04 | `JsonRemoveProperties` removes properties matching startup-compiled JSONPath; a no-match returns the same payload reference-identical. | `JsonRemoveProperties`; `JsonRemovePropertiesTest` |
-| FR-SR-07 (collaborates) | Schema types plug in as `SchemaCompiler` plugins discovered by the proxy runtime's plugin registry; the loaded set fails configuration naming both classes and code sources on a duplicate (raw type, tree type) capability. | `JsonSchemaCompiler`; `manipulation-schema-model`'s `SchemaCompilers`; `ServiceRegistrationTest` |
+| FR-SR-07 (collaborates) | Schema types plug in as `SchemaCompiler` plugins discovered by the proxy runtime's plugin registry; the loaded set fails configuration naming both classes and code sources on a duplicate (raw type, tree type) capability. | `JsonSchemaCompiler`; `manipulation-core`'s `SchemaCompilers`; `ServiceRegistrationTest` |
 | FR-SR-06 | JSON Schemas compile per `$schema` (absent → 2020-12; unrecognised → content failure); remote `$ref`s are never fetched — the loader refuses every external resource, at compile time and at validation time. | `JsonSchemaCompiler`, `JsonSchemaParser`; `JsonSchemaCompilerTest#remoteRefIsNotFetchedAtCompileTime`, `JsonSchemaParserTest#remoteRefAtValidationFailsClosedAsDataAndNeverFetches` |
 | FR-PLG-05 | `JsonApplyPatch` strictly applies a startup-validated RFC 6902 patch; non-JSON input fails JSON steps permanently; a patch applied to nothing changes nothing reference-identically. | `JsonApplyPatch`, `JsonCodec#read`; `JsonApplyPatchTest`, `JsonCodecTest` |
 | FR-SPI-02 / FR-SPI-03 | `PayloadCodec`/`CodecTag` implementation: tree sharing across steps with matching tags (`(JsonCodec.class, null)`) or re-encode on mismatch — never a correctness compromise. | `JsonCodec`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
@@ -142,12 +142,12 @@ overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonRemoveProperties` 
 [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) (zero-marshalling, codec use). The
 `JsonSchemaCompiler` is wired through the registry's named service — its artifact parses and checks
 registry-framed members in payload-scope validation; see `manipulation-schema-registry`. To prove a codec:
-run `PayloadCodecConformanceTest` from `manipulation-spi`'s test-jar.
+run `PayloadCodecConformanceTest` from `manipulation-core`'s test-jar.
 
 ## See also
 
 - [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — codec development and the zero-marshalling rule
 - [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — Proxy User configuration
-- `manipulation-spi` — `PayloadCodec`, `CodecTag`, the conformance kit
-- `manipulation-schema-model` — the schema model this module's compiler implements
-- `manipulation-framing-confluent` — the wire framing and the registry client
+- `manipulation-core` — `PayloadCodec`, `CodecTag`, the conformance kit
+- `manipulation-core` — the schema model this module's compiler implements
+- `manipulation-registry-confluent` — the wire framing and the registry client

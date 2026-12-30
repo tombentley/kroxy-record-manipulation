@@ -25,7 +25,7 @@
     <dependencies>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-spi</artifactId>
+            <artifactId>manipulation-core</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

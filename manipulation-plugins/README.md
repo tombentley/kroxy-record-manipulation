@@ -84,7 +84,7 @@ record bytes, so there is no input-handling attack surface beyond the pipeline's
   another payload step is refused at startup — no chain cycles, no chain growth beyond one level.
 - **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted; vetting,
   signing and distribution are deployment concerns, this module has no opinion. Untrusted inputs (records,
-  registry responses) keep their existing bounds. The same statement lives in `manipulation-spi`'s and
+  registry responses) keep their existing bounds. The same statement lives in `manipulation-core`'s and
   `manipulation-filter`'s architecture notes.
 - **Bugs are not adversaries.** A chain member that fails mid-chain aborts the member (attributed
   `chain step <k> ('<plugin>')`) — a throwing step maps to a permanent, step-attributed failure; partial tree
@@ -107,4 +107,4 @@ presence gate prepended when the pipeline must not see an absent member.
 
 - [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — configuration reference
 - [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — writing your own single-purpose steps
-- `manipulation-spi` — the contracts these plugins implement
+- `manipulation-core` — the contracts these plugins implement

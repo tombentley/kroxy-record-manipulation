@@ -81,7 +81,7 @@ conformance enforced must run `SchemaRegistryValidate` ahead of this step (this 
   reference-identical, exactly as it arrived.
 - **Ordering is the Proxy User's to compose:** conformance → domain validation → masking/encryption. This
   plugin cannot enforce it — the developer guide and the proxy-user-reference state it.
-- **No SPI change** — new internal module; nothing in `manipulation-records` or `manipulation-spi` moved.
+- **No SPI change** — new internal module; nothing in `manipulation-core` moved.
 
 ## Using it
 
@@ -96,7 +96,7 @@ member permanently naming path + locator + expected type.
 - `manipulation-path-core` — the grammar and the locator
 - `manipulation-format-avro-generic` — the strict `AvroSchemaParser` artifact, the shells, the built-in `AVRO`
   compiler
-- `manipulation-framing-confluent`, `manipulation-schema-model` — the Confluent framing and the registry client/cache
+- `manipulation-registry-confluent`, `manipulation-core` — the Confluent framing and the registry client/cache
 - `manipulation-avro-validate` — the sibling domain-validation plugin (same plumbing, validation semantics)
 - `manipulation-json-path` / `manipulation-json-validate` — the JSON side of the family
 - `docs/plugin-developer-guide.adoc` — masking as a pipeline citizen; `docs/_modules/con-errors-and-failure-semantics.adoc` — the failure model

@@ -15,7 +15,7 @@ member's bytes, transforming them, and returning a new payload.
 
 .Prerequisites
 
-* The `manipulation-spi` artifact on your compile classpath.
+* The `manipulation-core` artifact on your compile classpath.
 * A transformation that is naturally expressed on bytes, not on a parsed tree.
 
 .Procedure

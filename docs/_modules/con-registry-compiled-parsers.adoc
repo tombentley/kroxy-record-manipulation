@@ -17,7 +17,7 @@ produces one.
 
 *What it is.* A registry serves schema *text*; a compiler turns that text into an
 artifact at fetch or configure time, never on a record thread. The artifact is a
-`PayloadParser<T>` (in `manipulation-spi`): one object owning parse-and-check — validation
+`PayloadParser<T>` (in `manipulation-core`): one object owning parse-and-check — validation
 _is_ parsing, and there is no separate conformance class. The built-in examples are
 `JsonSchemaParser` (`manipulation-format-json-jackson2`) and `AvroSchemaParser`
 (`manipulation-format-avro-generic`), each produced by its compiler. A step never holds a

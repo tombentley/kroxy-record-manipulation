@@ -19,7 +19,7 @@ the import-order/format checks. To fix formatting and imports automatically:
 mvn formatter:format impsort:sort
 ```
 
-To build or test a single module (e.g. `mvn -pl manipulation-records test`), add `-am`
+To build or test a single module (e.g. `mvn -pl manipulation-core test`), add `-am`
 (also-make) or run a full `mvn install` first. Without the reactor, Maven resolves sibling
 modules' `SNAPSHOT` jars from the local repository — which can be stale or even truncated
 (jars containing only `META-INF/maven` entries have been observed), failing later with

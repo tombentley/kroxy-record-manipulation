@@ -25,11 +25,7 @@
     <dependencies>
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-spi</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-records</artifactId>
+            <artifactId>manipulation-core</artifactId>
         </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>
@@ -55,12 +51,7 @@
         <!-- The framing primitives: ConfluentFraming (magic byte) and HeaderFraming (header-carried id) -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-framing-confluent</artifactId>
-        </dependency>
-        <!-- SchemaEntry, compilers, tree types -->
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-schema-model</artifactId>
+            <artifactId>manipulation-registry-confluent</artifactId>
         </dependency>
         <!-- The framed shells and the artifacts the deframer parses with at the head -->
         <dependency>

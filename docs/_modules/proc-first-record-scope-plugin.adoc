@@ -18,7 +18,7 @@ annotation, configuration, registration.
 
 * A build environment for the proxy plugin you are writing (Java 17 or later,
   matching the rest of the project toolchain).
-* The `manipulation-spi` and `manipulation-records` artifacts on your compile classpath.
+* The `manipulation-core` artifact on your compile classpath.
 
 .Procedure
 

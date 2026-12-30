@@ -15,8 +15,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 
 | Module | Description |
 |---|---|
-| `manipulation-records` | Core engine: batch/record views, edit model, byte-splicing encoder, async bounded-window driver (ported from Kroxylicious) |
-| `manipulation-spi` | Plugin SPIs: record scope (a plugin transforms whole records), payload scope (one record member's bytes; self-contained payload package) and the named-service contract (`ServiceFactory`) |
+| `manipulation-core` | Core engine (batch/record views, edit model, byte-splicing encoder, async bounded-window driver — ported from Kroxylicious), the plugin SPIs (record scope and payload scope; the named-service contract `ServiceFactory`), the schema model a registry serves (typed schema ids, tree types, the compiler SPI and the compiled-schema container) and `SchemaValidation`, the payload-scope conformance step — one module, depends on nothing in-repo |
 | `manipulation-sdk` | SDK helpers for plugin developers |
 | `manipulation-budget` | Inflight byte-permit budget bounding record-processing memory |
 | `manipulation-filter` | The Kroxylicious filter plugin itself |
@@ -30,10 +29,8 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-avro-mask` | `AvroMask`, the payload-scope Avro masking step (YAML literals coerced to the position's schema; Confluent-framed Avro) |
 | `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact |
 | `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and its parser artifact (payload validation against a registry schema) |
-| `manipulation-schema-model` | The schema model a registry serves: typed schema ids, tree types, the compiler SPI and the compiled-schema container (library, not a plugin) |
-| `manipulation-framing-confluent` | Confluent framing-family library: wire framing and the registry client/cache (not a plugin) |
-| `manipulation-frame` | `Deframe` and `Reframe` — the payload-scope framing pipeline: strips framing once at the head, re-frames at the boundary (not a library) |
-| `manipulation-schema-registry` | `SchemaRegistryValidate`, the payload-scope validation step (Avro and JSON Schema) |
+| `manipulation-registry-confluent` | Confluent framing-family library: wire framing, the registry client/cache and the named-service factory that creates it (not a plugin) |
+| `manipulation-frame` | `Deframe`, `SchemaResolution` and `Reframe` — the payload-scope framing pipeline: resolves the schema identity at the head, strips framing once, re-frames at the boundary (not a library) |
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
 
@@ -55,8 +52,8 @@ version must match (or be compatible with) the Kroxylicious deployment you run.
 
 ## SPI stability
 
-A future release will freeze the SPIs — the public API of `manipulation-records` and
-`manipulation-spi`, covered by the SPI-compatibility policy. They are currently in flux;
+A future release will freeze the SPIs — the public API of `manipulation-core`, covered by
+the SPI-compatibility policy. They are currently in flux;
 nothing is frozen and APIs will change. The release that freezes them will be designated
 by the project owner when it is ready — it is not tied to any version number in this
 repository. The policy that applies from then on is in

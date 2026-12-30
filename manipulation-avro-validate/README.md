@@ -27,7 +27,7 @@ This module owns **no requirement IDs**. It is the Avro binding the domain-valid
 `dev/plans/2026-12-domain-validation.md` (the umbrella) and `dev/plans/2026-12-domain-validation-avro.md`
 (the companion, "task 1") cite this module for the plugin, the conversion matrix, exhaustiveness and the
 per-artifact typed compilation; the shared multiplicity, failure-type and message-policy contracts live in
-`manipulation-validation-check` and `manipulation-spi`. Do not mint IDs for check, multiplicity or failure
+`manipulation-validation-check` and `manipulation-core`. Do not mint IDs for check, multiplicity or failure
 semantics here — the owning plans cite the modules instead.
 
 ## Threat model
@@ -118,7 +118,7 @@ is the map. A union-typed position selected by a path requires every branch cove
 - `manipulation-avro-path` — the walk, the locator shape and the schema-enumeration mode the plugin consumes
 - `manipulation-validation-check` — the engine (`CheckValue`, `CompiledValidation.typed`, `ProblemCollector`)
 - `manipulation-format-avro-generic` — the strict `AvroSchemaParser` artifact and the built-in `AVRO` compiler
-- `manipulation-framing-confluent`, `manipulation-schema-model` — the Confluent framing and the registry client/cache
+- `manipulation-registry-confluent`, `manipulation-core` — the Confluent framing and the registry client/cache
 - `manipulation-json-validate` — the sibling JSON binding (untyped compile; documented asymmetries)
 - `docs/plugin-developer-guide.adoc` — authoring validations; `docs/_modules/con-errors-and-failure-semantics.adoc` — the failure model
 - `dev/plans/2026-12-domain-validation-avro.md` — the plan this module lands; `dev/plans/2026-12-domain-validation.md` — the umbrella

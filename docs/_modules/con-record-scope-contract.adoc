@@ -12,7 +12,7 @@
 [role="_abstract"]
 The shape of the record-scope contract: when your code is called, on which thread, how
 it reports failure, and what it may not assume. This is a summary; the normative version,
-including the must-not-assume clauses, is the `manipulation-spi` package-info javadoc.
+including the must-not-assume clauses, is the `manipulation-core` package-info javadoc.
 
 *Lifecycle.* `configure` once at startup, on the startup thread; the configured
 transform invoked once per record; `close` at shutdown (default does nothing; after it

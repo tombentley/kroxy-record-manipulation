@@ -28,7 +28,7 @@ commit. Ownership:
 |---|---|---|
 | `proxy-user-reference.adoc` | Proxy Users | Everything in `RecordManipulationConfig`: selection semantics, error handling, resource control, metrics, startup validation — and what the filter refuses to do |
 | `plugin-developer-guide.adoc` | Plugin developers | The SPI contract from a developer's seat: lifecycle, threading, failure semantics, named services, the zero-marshalling rule, codec development, packaging |
-| `spi-compatibility.adoc` | Maintainers, plugin developers | The freeze policy for `manipulation-records` and the four `spi.*` packages; what the japicmp gate checks |
+| `spi-compatibility.adoc` | Maintainers, plugin developers | The freeze policy for `manipulation-core` and the four `spi.*` packages; what the japicmp gate checks |
 
 The two guides are modular documentation: assemblies (`proxy-user-reference.adoc`, `plugin-developer-guide.adoc`)
 that `include::` concept (`con-*`), procedure (`proc-*`) and reference (`ref-*`) modules from `_modules/`, with

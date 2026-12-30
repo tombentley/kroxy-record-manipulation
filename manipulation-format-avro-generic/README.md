@@ -32,7 +32,7 @@ the inner encodings the framed shells wrap — and the shells themselves, one fi
 (framing × encoding): `ConfluentAvroGenericCodec`, `HeaderAvroGenericCodec`, `ConfluentAvroJsonCodec`,
 `HeaderAvroJsonCodec` — tagged `(ShellClass, id)`, schema-scoped, never shaded or relocated — plus
 `AvroFramedShells`, the family × encoding → shell selector. Framing primitives live in
-`manipulation-framing-confluent`; registry access is the compiler's business and it fetches nothing;
+`manipulation-registry-confluent`; registry access is the compiler's business and it fetches nothing;
 validation for other formats is not here.
 
 ## Public API
@@ -48,7 +48,7 @@ Javadoc is the contract — read the package documentation.
 
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
-| FR-SR-07 (collaborates) | Schema types plug in as `SchemaCompiler` plugins discovered by the proxy runtime's plugin registry; the loaded set fails configuration naming both classes and code sources on a duplicate (raw type, tree type) capability, and on a shared tree-type token from different classes. | `AvroSchemaCompiler`; `manipulation-schema-model`'s `SchemaCompilers`; `ServiceRegistrationTest` |
+| FR-SR-07 (collaborates) | Schema types plug in as `SchemaCompiler` plugins discovered by the proxy runtime's plugin registry; the loaded set fails configuration naming both classes and code sources on a duplicate (raw type, tree type) capability, and on a shared tree-type token from different classes. | `AvroSchemaCompiler`; `manipulation-core`'s `SchemaCompilers`; `ServiceRegistrationTest` |
 | FR-SR-06-adjacent | An `AVRO` payload is decode-walked with an allocation-free decoder before anything materialises: it must decode to exhaustion (trailing garbage is a conformance failure), may not declare more array/map elements than the bound (default 1 000 000; `0` disables), and may not nest deeper than 1024 levels — a tiny payload declaring unbounded repetitions is rejected before any allocation exists. The materialising read is bounded by the walk. `ReadAvro` (binary path) always decodes through this artifact with the walk on. The Avro JSON encoding carries no item-count bound — declared repetitions there drive materialisation directly; see the threat model. | `AvroSchemaParser`; `AvroSchemaParserTest#attackerDeclaredOverBudgetPayload…`, `#nestingPastMaxDepthIsRejectedTheSameWay`; `ReadAvro` (binary path); `ReadAvroTest#aBinaryMemberDeclaringMoreItemsThanTheBoundFailsAsConformance`, `#theDeclaredItemsBoundCanBeDisabled` |
 | NFR-SEC-01 (collaborates) | Compilers perform no I/O and resolve nothing outside the supplied schema document — Avro's `Schema.Parser` makes no network or filesystem access; remote schema references (Confluent's `references` feature) fail compilation as content failures. | `AvroSchemaCompiler` javadoc |
 
@@ -143,8 +143,8 @@ configurations show the shape. The compiler is an enumerated plugin needing no c
 
 ## See also
 
-- `manipulation-schema-model` — `SchemaCompiler`, `SchemaEntry`, `SchemaCompilers`, the failure types
-- `manipulation-framing-confluent` — the wire framing and the registry client
+- `manipulation-core` — `SchemaCompiler`, `SchemaEntry`, `SchemaCompilers`, the failure types
+- `manipulation-registry-confluent` — the wire framing and the registry client
 - `manipulation-frame` — `SchemaResolution`, the resolving head whose `SchemaTagged` members `ReadAvro` decodes
 - `manipulation-format-json-jackson2` — the sibling format module (JSON)
 - [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the enforcer section

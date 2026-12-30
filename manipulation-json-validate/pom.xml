@@ -25,11 +25,7 @@
     <dependencies>
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-spi</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-records</artifactId>
+            <artifactId>manipulation-core</artifactId>
         </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>
@@ -70,12 +66,7 @@
         <!-- Wire framing, the registry client/cache -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-framing-confluent</artifactId>
-        </dependency>
-        <!-- SchemaEntry, compilers, tree types -->
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-schema-model</artifactId>
+            <artifactId>manipulation-registry-confluent</artifactId>
         </dependency>
         <!-- The strict JSON codec and the JSON schema parser artifact (the framed-mode fetch) -->
         <dependency>

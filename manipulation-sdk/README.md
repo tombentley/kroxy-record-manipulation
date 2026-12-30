@@ -69,4 +69,4 @@ type).
 - [docs/plugin-developer-guide.adoc#member-targets](../docs/plugin-developer-guide.adoc#member-targets) — the same
   grammar, Proxy User- and developer-facing
 - [docs/proxy-user-reference.adoc#member-targets](../docs/proxy-user-reference.adoc#member-targets) — configuration reference
-- `manipulation-spi` — the plugin contracts that consume targets at run time
+- `manipulation-core` — the plugin contracts that consume targets at run time

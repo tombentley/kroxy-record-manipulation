@@ -8,12 +8,12 @@ per-module README requirement, in detail. Everything else defers to `CONTRIBUTIN
 **Every module in this repository carries a `README.md`, and every future module must carry one from its first
 commit.** For this rule, "module" means any of:
 
-- each entry in `<modules>` of the parent `pom.xml` (today: `manipulation-records`, `manipulation-spi`,
-  `manipulation-sdk`, `manipulation-budget`, `manipulation-filter`, `manipulation-plugins`,
-  `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`, `manipulation-schema-model`,
-  `manipulation-framing-confluent`,
+- each entry in `<modules>` of the parent `pom.xml` (today: `manipulation-core`, `manipulation-sdk`,
+  `manipulation-budget`, `manipulation-filter`, `manipulation-plugins`,
+  `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`,
+  `manipulation-registry-confluent`,
   `manipulation-avro-mask`,
-  `manipulation-schema-registry`,
+  `manipulation-frame`,
   `manipulation-path-core`,
   `manipulation-json-path`, `manipulation-avro-path`,
   `manipulation-validation-check`, `manipulation-json-validate`, `manipulation-avro-validate`,
