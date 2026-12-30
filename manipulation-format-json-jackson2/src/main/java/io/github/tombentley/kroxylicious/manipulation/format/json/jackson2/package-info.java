@@ -10,7 +10,17 @@
  *
  * <p>{@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec} reads and writes
  * <a href="https://www.rfc-editor.org/rfc/rfc8259">RFC 8259</a> documents as Jackson 2 {@code JsonNode} trees,
- * tagged with the codec's own class and a null schema key (JSON is schemaless). The transformations ship in
+ * tagged with the codec's own class and a null schema key (JSON is schemaless).
+ * {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ReadJson ReadJson} is the JSON
+ * arm of the payload pipeline's read stage, discovered by the proxy runtime as a {@code @Plugin} of the SPI's
+ * {@code PayloadTransformService} plugin type (listed in
+ * {@code META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService};
+ * the plugin type name is {@code ReadJson}). It parses a member exactly once — either a
+ * {@code Payload.Bytes} (schemaless: no schema anywhere, the new capability the fused head could not
+ * express) or a {@code Payload.SchemaTagged} of raw type JSON with the resolved schema riding it (the
+ * validating artifact is never read — validation belongs to {@code SchemaValidation}) — and produces a
+ * {@code Payload.Tree} tagged for the member's framing, retaining the original member bytes verbatim.
+ * The transformations ship in
  * their own packages alongside this one —
  * {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.removeproperties.JsonRemoveProperties}
  * removes the properties named by configured JSONPaths, and
@@ -32,7 +42,11 @@
  *   <li>Trees read through {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.JsonCodec}
  *       are tagged {@code (JsonCodec.class, null)}; a chain of JSON steps that all read through this codec passes
  *       one parsed tree along without re-encoding (the zero-marshalling rule) — the encoding happens at most
- *       once, when the payload is first {@code bytes()}-read.</li>
+ *       once, when the payload is first {@code bytes()}-read. Trees produced by
+ *       {@link io.github.tombentley.kroxylicious.manipulation.format.json.jackson2.ReadJson ReadJson} carry the
+ *       shell for their member's framing — tagged {@code (ConfluentJsonCodec.class, id)},
+ *       {@code (HeaderJsonCodec.class, id)} or {@code (JsonCodec.class, null)} — which downstream steps reuse
+ *       the same way; one tree per member across the chain.</li>
  *   <li>Parsing is strict: UTF-8 only (a single leading BOM is tolerated), no trailing content, no duplicate
  *       keys, and floating-point numbers are materialised as {@link java.math.BigDecimal} so re-encoding an
  *       edited tree does not reformat unrelated numbers. Proxy Users can relax the mapper per step with the

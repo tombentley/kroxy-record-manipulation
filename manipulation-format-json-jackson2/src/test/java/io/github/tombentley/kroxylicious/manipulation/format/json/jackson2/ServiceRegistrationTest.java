@@ -36,7 +36,8 @@ class ServiceRegistrationTest {
                 .collect(Collectors.toSet()))
                 .containsExactlyInAnyOrder(
                         JsonApplyPatch.class.getName(),
-                        JsonRemoveProperties.class.getName());
+                        JsonRemoveProperties.class.getName(),
+                        ReadJson.class.getName());
     }
 
     @Test

@@ -1,8 +1,9 @@
 # manipulation-format-json-jackson2
 
 JSON (RFC 8259) payload codec and JSON manipulations for the payload-scope SPI: a Jackson 2 `JsonCodec`,
-`JsonRemoveProperties` and `JsonApplyPatch` — the reference format module. Also home of the built-in `JSON`
-schema compiler and its `PayloadParser<JsonNode>` artifact (`JsonSchemaParser`).
+`ReadJson` (the JSON arm of the payload pipeline's read stage), `JsonRemoveProperties` and `JsonApplyPatch` — the
+reference format module. Also home of the built-in `JSON` schema compiler and its `PayloadParser<JsonNode>`
+artifact (`JsonSchemaParser`).
 
 ## What this module does
 
@@ -20,12 +21,26 @@ the tree token (`jackson2`) identify it across releases. Both sit on one shared 
 schema document, for consumers that reason over the schema itself (the JSON domain-validation plugin's
 best-effort pinned-type warning).
 
+`ReadJson` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`;
+the plugin type name is `ReadJson`) is the read stage for JSON members. Two shapes are accepted: a
+`Payload.Bytes` (schemaless — parse and go; no schema, no registry, no framing: the new capability the fused
+head could not express) and a `Payload.SchemaTagged` of raw type `JSON` with the resolved schema riding it (the
+validating artifact is never read — validation belongs to `SchemaValidation`). It parses the member exactly
+once, on the shared strict mapper (Proxy User `readFeatures`/`deserializationFeatures` overrides apply;
+unknown names fail configuration), and produces a `Payload.Tree` tagged for the member's framing — retaining
+the original member bytes verbatim. `Null` passes through reference-identical; `Empty`, foreign raw types,
+id-only members and `Tree` members fail permanently, the first naming the zero-byte rule and the others naming
+what is missing.
+
 ## Public API
 
 **Internal to this project.** Not covered by the SPI-compatibility policy; may change in any release. Proxy Users
 configure this module's plugins by implementation name; nothing outside this repository consumes its Java types.
 A third-party format plugin may depend on this module for its codec — that is the supported path (public codec
-surface, conformance kit from `manipulation-spi`'s test-jar) and must stay easy.
+surface, conformance kit from `manipulation-spi`'s test-jar) and must stay easy. Two plugin registrations:
+`ReadJson` is a **configured** payload-scope plugin — the Proxy User names it by plugin type `ReadJson` inside an
+`ApplyTo`/`Chain` (e.g. with `readFeatures`/`deserializationFeatures`), and its configuration surface is part of
+the Proxy User's reference documentation.
 
 One flavour of a format per deployment: `jackson2` is *the* Jackson 2 JSON flavour; flavours of one encoding must
 never coexist on one classpath, and trees are not portable across flavours.
@@ -47,7 +62,9 @@ Javadoc is the contract.
 
 Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The framed shells and
 `JsonFramedShells` are exercised by `FramedShellsTest`; they land with the framing-pipeline work
-(ADR 0027) — one final class per (framing × encoding), never shaded or relocated.
+(ADR 0027) — one final class per (framing × encoding), never shaded or relocated. The `ReadJson` step owns no
+requirement IDs — no requirement-document entry covers the read stage yet; it ships under the payload-pipeline
+split (see `dev/plans/2026-12-payload-pipeline-split.md`) and is listed here rather than given a minted ID.
 
 ## Threat model
 
@@ -57,7 +74,8 @@ and the schema documents the registry serves.
 
 | Threat | Mitigation |
 |---|---|
-| Hostile payload exploiting parser ambiguities (trailing garbage, dup keys, huge exponents, deep nesting, oversized tokens) | Strict parse on the shared strict mapper: `FAIL_ON_TRAILING_TOKENS`, duplicate keys rejected, UTF-8-only with optional leading BOM, floats materialised as `BigDecimal` — no silent reparse, no lossy re-encode. `StreamReadConstraints` pinned (depth 256, document 8 MiB, string 1 000 000 chars, number 1000 chars, name 50 000 chars) — violations reject the payload before it is materialised, in the codec and in the schema parser alike |
+| Hostile payload exploiting parser ambiguities (trailing garbage, dup keys, huge exponents, deep nesting, oversized tokens) | Strict parse on the shared strict mapper: `FAIL_ON_TRAILING_TOKENS`, duplicate keys rejected, UTF-8-only with optional leading BOM, floats materialised as `BigDecimal` — no silent reparse, no lossy re-encode. `StreamReadConstraints` pinned (depth 256, document 8 MiB, string 1 000 000 chars, number 1000 chars, name 50 000 chars) — violations reject the payload before it is materialised, in the codec, in the schema parser and in `ReadJson` alike |
+| Unframed, schemaless JSON accepted at the pipeline head (no schema anywhere on the topic) | `ReadJson` parses on the same strict mapper and constraints — accepting the *shape* of JSON is the point; strictness is unchanged. Payloads remain hostile input end to end; a payload no format step checks is carried unvalidated, as before |
 | JSONPath from config exhibiting catastrophic backtracking / evaluation blowup | JSONPaths are Proxy User-controlled (trusted); Jayway's evaluation cost is unbounded — Proxy User's responsibility; no mitigation for hostile *expressions* because there are none (only the Proxy User writes them) |
 | Patch document that is not what it claims (wrong ops, bad pointers, missing members) | Validated once at startup — the six RFC 6902 operations, RFC 6901 pointer syntax, required members per op; violations fail startup naming the operation's index |
 | Application-time failure midway through a patch leaving a half-patched tree visible | Patch is applied to a **copy** of the document; a failing `test`/pointer application fails the step with the operation and pointer named — the carried tree is never mutated in place |
@@ -105,11 +123,21 @@ pipeline.
   of the strict defaults, validated at startup.
 - **RFC 6902 patch validated once, applied to a copy.** Startup validation is the gate; run time is strict and
   atomic over a copy.
+- **The output `Tree` carries the shell for the member's framing.** An in-band member is tagged with the
+  Confluent shell (family inferred from the framing prefix — `ConfluentFraming.HEADER_BYTES` after a `0x00`
+  magic byte; any other in-band shape fails permanently naming it), an out-of-band (header) member with the
+  header shell for the descriptor's `header()`/`idBytes()`, and an unframed member with the bare codec —
+  `(JsonCodec.class, null)` — so unframed members stay tag-compatible with every JSON step downstream. The
+  original member bytes (framing included) are retained, so an unedited member re-emits byte-identically with no
+  re-encode; the identity triple rides the tree exactly as it rode the input. The validating artifact is never
+  read by `ReadJson` — validation belongs to `SchemaValidation` — and a schemaless member is parsed on the same
+  strict mapper (`ReadJsonTest#aSchemalessMemberIsParsedExactlyOnceAcrossSteps`).
 
 ## Using it
 
 Read the package documentation — it carries the caller contract (tag identity, no-change signal, strict parse,
-overrides). Typical wiring: `ApplyTo` → `JsonRemoveProperties` / `JsonApplyPatch`, or inside a `Chain`; see
+overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonRemoveProperties` / `JsonApplyPatch`, or inside a
+`Chain` (schemaless, at the head, or behind `SchemaResolution` for a schemaful topic); see
 [docs/proxy-user-reference.adoc#steps](../docs/proxy-user-reference.adoc#steps) and
 [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) (zero-marshalling, codec use). The
 `JsonSchemaCompiler` is wired through the registry's named service — its artifact parses and checks
