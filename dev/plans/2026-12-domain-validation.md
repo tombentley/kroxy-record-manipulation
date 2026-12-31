@@ -1,16 +1,16 @@
 # Plan — Domain validation for Avro/Protobuf/JSON payloads (`{path, checks}`)
 
-> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the "parse at the head" plumbing this plan assumes is now `SchemaResolution → ReadAvro/ReadJson → …` (the fused `Deframe` head was removed); the payload cases it references (`Present` ⇒ resolved by the head) are now `SchemaTagged`/`Tree` as in the split plan. Failure-mode tables otherwise unchanged.
+> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the "parse at the head" plumbing this plan assumes is now `SchemaResolution → ReadAvro/ReadJson → …` (the fused `Deframe` head was removed); the payload cases it references (`Present` ⇒ resolved by the head) are now `SchemaTagged`/`Tree` as in ADR 0029 (the payload-pipeline split). Failure-mode tables otherwise unchanged.
 
 
 **Status:** proposed 2026-12-21; owner rulings of 2026-12-21 applied (see "Owner rulings"). **Revised 2026-12-23:
 the entry grammar is the kind-discriminated nested form** (owner ruling; ADR 0026 filed; see "Settled
 decisions" — the flat `{path, check, message}` shape is superseded). Companion plans:
-`2026-12-domain-validation-avro.md`, `2026-12-domain-validation-protobuf.md`, `2026-12-domain-validation-json.md`
-(all scheduled — JSON added for uniformity by owner ruling). Amended 2026-12-24: framing moves to the head —
+`2026-12-domain-validation-protobuf.md` (outstanding); the Avro and JSON legs are implemented and their plans are
+deleted (2026-12-31). Amended 2026-12-24: framing moves to the head —
 `Deframe` strips framing once and the payload carries the schema identity
-(`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). The "framing `require`" plumbing in the tasks and
-Decisions below is superseded: plugins resolve `Payload.schemaKey()` and read via tag-reused codecs.
+(ADR 0027; the fused head was later removed — ADR 0029). The "framing `require`" plumbing in the tasks and
+Decisions below is superseded: plugins resolve `Payload.schemaId()` and read via tag-reused codecs.
 Depends on `manipulation-path-core` and ADRs 0024/0025/0026 (the selection
 core and the ADRs filed from it) and, per format, on the path binding landed by the masking work
 (`manipulation-avro-path` / `manipulation-protobuf-path`) or by the JSON plan (`manipulation-json-path`).
@@ -86,9 +86,8 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
   plus (demand-gated) registered CEL function packs cover the realistic cases (see Decision 4).
 - **No mutation.** Validation never writes the tree; on success the member is reference-identical; there is no
   "fix-up" mode.
-- **JSON is in the sequence** — uniformity, by owner ruling (2026-12-21); see
-  `2026-12-domain-validation-json.md`. It carries its own path binding (`manipulation-json-path`) because none
-  exists yet; the machinery is the same, the typing story differs (checks compile untyped at config time; see
+- **JSON is in the sequence** — uniformity, by owner ruling (2026-12-21); implemented (2026-12-29). It carried its
+  own path binding (`manipulation-json-path`) because none existed yet; the machinery is the same, the typing story differs (checks compile untyped at config time; see
   ADR 0026 §Decision.8).
 - **No observe-only/report-only mode** in v1 (fail or pass, that is all). Demand-gated follow-up; the design
   (problems are data) makes it one flag.
@@ -405,9 +404,9 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
    ruling 2026-12-23).
    **Implementation note:** this task (1b) is a hard prerequisite for tasks 2–4 — no format plugin work may
    start until the nested shape is in.
-2. **Avro** — see `2026-12-domain-validation-avro.md`.
+2. **Avro** — done 2026-12-29 (`manipulation-avro-validate`, since folded into `manipulation-format-avro-generic`; plan deleted 2026-12-31).
 3. **Protobuf** — see `2026-12-domain-validation-protobuf.md`.
-4. **JSON** — see `2026-12-domain-validation-json.md`.
+4. **JSON** — done 2026-12-29 (`manipulation-json-validate`, since folded into `manipulation-format-json-jackson2`; plan deleted 2026-12-31).
 5. **IT + docs + ADR** — `DomainValidationIT` (produce-side: valid record passes, invalid fails `INVALID_RECORD`
    with locator + static message; unrelated member untouched; `minMatches: 1` rejects an absent position;
    `maxMatches: 1` rejects a duplicated position; `maxMatches: 0` asserts absence);

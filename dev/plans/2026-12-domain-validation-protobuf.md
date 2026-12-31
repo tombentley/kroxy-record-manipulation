@@ -5,9 +5,8 @@
 
 **Status:** proposed 2026-12-21. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
 0026; the enum dual-type "warning" idiom is withdrawn — see Decision 7 below). **Amended 2026-12-24**
-(framing moves to the head — `Deframe` strips framing once and the payload carries the schema identity;
-`dev/plans/2026-12-framing-pipeline.md`, ADR 0027): the parse path below reads the deframed member via
-`Payload.schemaKey()` and tag-reused artifact codecs; `ProtobufDomainValidate` never parses framing. Companion to
+(framing moves to the head — ADR 0027; the fused head was later removed — ADR 0029): the parse path below reads the deframed member via
+`Payload.schemaId()` and tag-reused artifact codecs; `ProtobufDomainValidate` (name per ADR 0031) never parses framing. Companion to
 `2026-12-domain-validation.md` (the cross-format plan — message
 policy, module architecture, compilation flow, min/max multiplicity, failure semantics); read that first. Depends on
 `manipulation-path-core` (ADRs 0024/0025/0026), on `2026-12-protobuf-masking.md` (`manipulation-format-protobuf`, and its

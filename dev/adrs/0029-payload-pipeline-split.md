@@ -1,6 +1,6 @@
 # 0029. The payload pipeline is split — resolve, read, operate, write; the fetched entry rides the payload
 
-Status: Accepted
+Status: Accepted (the merged module this ADR calls `manipulation-core` was renamed `manipulation-spi` in 2026-12-31; identifiers otherwise as written)
 Date: 2026-12-30
 Origin: `dev/plans/2026-12-payload-pipeline-split.md` (owner rulings settled 2026-12-29; implemented
 2026-12-30 as PRs 1a–6 of that plan). Supersedes the `Deframe`/`SchemaRegistryValidate` core of ADR 0027

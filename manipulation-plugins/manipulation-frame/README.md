@@ -43,7 +43,7 @@ points at them. The `Framing`/`FramedCodec` SPI types this module's shells imple
 | D2 (plan-level) | A schema attached by configuration resolves without a frame and without a registry: file mode compiles the document at configure time (hard fail on any fault, bounded to 8 MiB, identity = content hash), registry-reference mode probes at configure time (permanent fault ⇒ fail configuration; transport fault ⇒ degrade to record-time fetch with a warning). | `SchemaResolutionTest` (configured-file and registry-reference shapes) |
 | NFR-PERF-02 (collaborates) | Fetch and compile never run on the calling thread; record decode happens once per member, at the read step (`ReadAvro`/`ReadJson`); downstream steps reuse the carried tree through tag identity. | `ReadAvro`/`ReadJson`; `aFramedAvroMemberIsParsedExactlyOnceAcrossSteps` (format modules) |
 
-Corrections recorded inline: (a) the 2026-12 framing-pipeline plan D1 says framing absence fails with
+Corrections recorded inline: (a) ADR 0027 (the framing-pipeline decision) says framing absence fails with
 `SchemaConformanceException` — as built it is the same `PermanentTransformException` `ConfluentFraming.require`
 throws inside the framed plugins (i.e. unchanged semantics, and it subclasses permanent); (b) non-conformance is
 realised as `SchemaConformanceException` exactly where the artifact rejects the payload (the read step). The

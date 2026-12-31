@@ -97,7 +97,7 @@ exercised by `AvroFramedShellsTest` — one final class per (framing × encoding
 record-scope bridge consults at the write-back (out-of-band family: the id header is rewritten when the carried
 id changed, or left absent if a step removed it). The `ReadAvro` and `WriteAvro` steps themselves own no requirement IDs — no
 requirement-document entry covers the read/write stages yet; they ship under the payload-pipeline split (see
-`dev/plans/2026-12-payload-pipeline-split.md`) and are listed here rather than given a minted ID.
+the payload-pipeline split (ADR 0029)) and are listed here rather than given a minted ID.
 
 ## Threat model
 

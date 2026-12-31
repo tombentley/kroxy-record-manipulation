@@ -30,8 +30,7 @@ each child is its `.config` package — see the child READMEs.
 ## Requirements
 
 This module owns no requirement IDs — it is build wiring, not behaviour. The children carry the plugins'
-requirements; the enforcement itself (W1–W2) is the subject of the plan
-`dev/plans/2026-12-plugin-consolidation.md` rather than the requirements document.
+requirements; the enforcement itself (W1–W2) is build wiring enforced by the aggregator (ADR 0032), not the requirements document.
 
 ## Threat model
 

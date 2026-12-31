@@ -1,15 +1,15 @@
 # Plan — Protobuf data masking (path selection for dynamic protobuf trees)
 
-> **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the head is `SchemaResolution → ReadProtobuf` (to be built; the `Deframe` name is gone with the fused head); `Reframe` references are slimmed; the shell/framing references read as the split plan's framing families (`confluent`, `header`).
+> **Amended 2026-12-30 (ADR 0029, the payload-pipeline split, PR 6):** the head is `SchemaResolution → ReadProtobuf` (to be built; the `Deframe` name is gone with the fused head); `Reframe` references are slimmed; the shell/framing references read as ADR 0029's framing families (`confluent`, `header`).
 
 
-**Status:** proposed 2026-12-21. Amends `2026-12-avro-masking.md` (module split: the grammar/locator core
+**Status:** proposed 2026-12-21. Amends the Avro masking plan (landed; deleted — see ADRs 0024/0025) (module split: the grammar/locator core
 is hoisted into a shared module; that plan's `manipulation-avro-path` becomes a binding). Amended by
 ADRs 0024/0025 (2026-12-21): the shared core is specified and ADRed there —
 `manipulation-path-core` is a first-class module; this plan's `manipulation-protobuf-path` is a *binding* of it.
 Amended 2026-12-21 (owner ruling): zero-candidate artifact poisoning adopted family-wide (see Settled decisions).
-Amended 2026-12-24: framing moves to the head — `Deframe` strips framing once and the payload carries the
-schema identity (`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). `ProtobufMask` never parses framing — not
+Amended 2026-12-24: framing moves to the head — ADR 0027 (the fused head was later removed — ADR 0029).
+`ProtobufMask` never parses framing — not
 even the `ProtobufFraming` described below; the varint preamble handling becomes the protobuf variant of the
 head plus the `ConfluentProtobufCodec` shell, and masking consumes the tag-reused `DynamicMessage`.
 
@@ -97,7 +97,7 @@ referenced files follow it).
 - **Confluent framing gets a protobuf variant** in the framing layer (below — re-baselined 2026-12-24 to the
   head + shell codec); the existing `ConfluentFraming` (magic + id + payload) is unchanged — JSON and Avro keep it.
 - **Zero SPI changes.** New modules unfrozen; internal; READMEs per AGENTS.md from first commit.
-  (The one SPI addition — `Payload.schemaKey()` — is the framing-pipeline plan's, not this plan's.)
+  (The one SPI addition — `Payload.schemaKey()` — is ADR 0027's, not this plan's.)
 - New modules: `manipulation-protobuf-path`, `manipulation-format-protobuf`,
   `manipulation-protobuf-mask` (the core is `manipulation-path-core`'s deliverable, specified in ADRs 0024/0025).
   `manipulation-framing-confluent` and the Avro modules are amended, not replaced.
@@ -106,7 +106,7 @@ referenced files follow it).
 
 Confluent's protobuf wire format is `0x00 | int32 id | varint[index-count, indexes…] | protobuf bytes`
 (a single zero byte when indexes are `[0]`, the common case). Under the framing-pipeline redesign
-(`dev/plans/2026-12-framing-pipeline.md`), **no plugin parses this**: the head `Deframe` handles the envelope —
+Under the framing-pipeline redesign (ADR 0027), **no plugin parses this**: the head `Deframe` handles the envelope —
 its Confluent flavor splits off the framing header **and** the varint message-index preamble, resolves the
 message `Descriptor` from the index path (first index → top-level message of the primary file; subsequent
 indexes → nested — verify against Confluent's `toMessageName` semantics before freezing; task 3), and returns a
@@ -119,7 +119,7 @@ artifact is a `(DescriptorPool, Descriptor)` pair built from the registered `Fil
 build over referenced files, like Confluent's `DynamicSchema`; a hostile FDSet must fail bounded at compile
 time, on the executor — never on the record path). Raw type is `"PROTOBUF"` — the head token stays `framing: confluent` (the message-index preamble is part of
 the Confluent family, not a separate framing; a separate `confluent-protobuf` token was rejected in the
-framing-pipeline plan's D6 settle, 2026-12-24, and recorded in ADR 0027); the confinement of
+the framing-pipeline rulings (ADR 0027)); the confinement of
 `treeType` to one compiler per raw type holds as for Avro.
 
 ## Verified protobuf semantics the design leans on
@@ -296,7 +296,7 @@ re-encodes (`toByteArray`) and re-frames with the same id and **same message-ind
   candidate on this format, unlike Avro.
 - New modules → READMEs per AGENTS.md; `manipulation-framing-confluent` README updated for the head-side protobuf variant (per the 2026-12-24 amendment);
   docs proxy-user-reference gains a `ProtobufMask` entry; spi-compatibility.adoc records the `schemaKey()`
-  addition (the framing-pipeline plan's) and no further SPI change;
+  addition (ADR 0027's) and no further SPI change;
   ADR for the protobuf path/locator decision (and the CEL deferral) in the closing PR.
 - Kafka ITs: mock registry (`manipulation-it/.../MockRegistry`), produce Confluent-framed Protobuf, assert
   at the consumer (pattern: `SchemaRegistryValidateIT`).

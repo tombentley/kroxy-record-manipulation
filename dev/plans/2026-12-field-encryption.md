@@ -8,8 +8,7 @@
 library, registry machinery). The path selection core is specified in ADRs 0024/0025 (factored out
 2026-12-21); references to `manipulation-path-core` below point there. Amended 2026-12-21 (owner ruling):
 zero-candidate artifact poisoning adopted family-wide — this is where it matters most, see Decision 17.
-Amended 2026-12-24: framing moves to the head — `Deframe` strips framing once and the payload carries the
-schema identity (`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). The framing-schema-id recorded inside the
+Amended 2026-12-24: framing moves to the head — ADR 0027 (the fused head was later removed — ADR 0029). The framing-schema-id recorded inside the
 AEAD below is the carried `Payload.schemaKey()`; re-framing is the carried codec's job; `FieldEncrypt`/`FieldDecrypt`
 never parse framing.
 

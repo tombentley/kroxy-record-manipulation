@@ -87,7 +87,7 @@ Javadoc is the contract.
 | NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `spi.payload.package-info`; this module's javadoc |
 
 The domain-validation (`JsonDomainValidation`) and path-binding (`path`) parts own **no requirement IDs** — the
-JSON domain-validation plan and the domain-validation umbrella cite this module (with the engine in
+domain-validation umbrella (`dev/plans/2026-12-domain-validation.md`, ADR 0026/0028) cites this module (with the engine in
 `manipulation-validation-check`) for the plugin, the conversion matrix and the framed/unframed modes; do not
 mint IDs for check, multiplicity or failure semantics here.
 
@@ -95,7 +95,7 @@ Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The f
 `JsonFramedShells` are exercised by `FramedShellsTest` (and by the edit plugins' framed-member tests); they land with the framing-pipeline work
 (ADR 0027) — one final class per (framing × encoding), never shaded or relocated. The `ReadJson` and `WriteJson`
 steps own no requirement IDs — no requirement-document entry covers the read/write stages yet; they ship under
-the payload-pipeline split (see `dev/plans/2026-12-payload-pipeline-split.md`) and are listed here rather than
+the payload-pipeline split (ADR 0029) and are listed here rather than
 given a minted ID.
 
 ## Threat model

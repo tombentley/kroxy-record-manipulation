@@ -1,6 +1,6 @@
 # 0007. One SPI module; the covered contracts are packages
 
-Status: Accepted
+Status: Accepted (module map amended: `manipulation-records` was merged into `manipulation-core` in the payload-pipeline split (ADR 0029, 2026-12-30) and `manipulation-core` was renamed `manipulation-spi` (2026-12-31); the covered boundary additionally excludes `manipulation.spi.internal` — see `spi-compatibility.adoc` and ADR 0032; the decision otherwise unchanged)
 Date: 2026-12-17 (decided 2026-12-14 – 2026-12-16)
 Origin: `dev/plans/2026-12-spi-redesign.md` M1, S1 (deleted; see git history); `5ad782c`, `17900cf`,
 `4e3f26a`, `415a674`

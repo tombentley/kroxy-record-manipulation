@@ -32,13 +32,13 @@
   - PR #31 was re-pointed at the ADRs; the plan set was substantially reworked on
     `plan-format-modules` (presence plan, `service-factory-context` revision, format-extraction
     rework). The branch was the record.
-- **Amended 2026-12-30:** module renames from the payload-pipeline-split (see
-  `2026-12-payload-pipeline-split.md`): `manipulation-core` is introduced (records, SPIs, schema model,
+- **Amended 2026-12-30:** module renames from the payload-pipeline-split (see ADR 0029): `manipulation-core` is introduced (records, SPIs, schema model,
   `SchemaValidation`); `manipulation-framing-confluent` → `manipulation-registry-confluent`;
   `manipulation-frame` is reduced to `SchemaResolution` + `Reframe`; `manipulation-schema-registry` is
-  dissolved; `Deframe` is deleted — the module-rename checklist should read as the split plan's D7 map.
+  dissolved; `Deframe` is deleted — the module-rename checklist should read as ADR 0029's module map (and
+  `manipulation-core` was renamed `manipulation-spi` on 2026-12-31).
 - **Amended 2026-12-24:** framing moves to the head — `Deframe` strips framing once and the payload carries
-  the schema identity (`dev/plans/2026-12-framing-pipeline.md`, ADR 0027). The "header framing is unsupported /
+  the schema identity (ADR 0027). The "header framing is unsupported /
   fails closed" statements in §2 above are the 0.1.0 release notes **as shipped** — they stay as the record of
   that release. The tracked follow-on **#17 (header-framed wire format) is closed by that work**
   (`framing: header` in the `Deframe` plugin; value bytes untouched on the wire); the new `manipulation-frame`
@@ -268,7 +268,7 @@ Docs:
 |---|---|
 | #14 | Cross-step codec memo — benchmark-gated |
 | #16 | Recast `SchemaRegistryEnforce` as a payload plugin + benchmark suite (ADR 0018) | **Subsumed** — the recast landed as `SchemaRegistryValidate` with #31 (`6df5048`); the benchmark gate dissolved with the owner's ADR 0018 supersession (ADR 0023); the non-gating benchmark follow-up is filed as #40; close #16 at the #12 review |
-| #17 | Header-framed wire format | **Closed** — landed via `dev/plans/2026-12-framing-pipeline.md` (ADR 0027): `Deframe` with `framing: header` |
+| #17 | Header-framed wire format | **Closed** — landed via the framing-pipeline work (ADR 0027): `Deframe` with `framing: header` |
 | #18 | Subject/topic enforcement |
 | #19 | Config naming norms (feeds #12) |
 | #20 | Format-specific validator configuration |
