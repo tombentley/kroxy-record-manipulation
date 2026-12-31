@@ -8,6 +8,7 @@ package io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.vali
 
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 
@@ -19,19 +20,26 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonDomainValidationConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
 
 /**
  * Unframed-mode behaviour: the mode is decided by {@code service} presence and nothing else; unframed members are
- * strict JSON, malformed members and framed bytes fail closed, and no registry is consulted.
+ * strict JSON, malformed members and framed bytes fail closed, and no registry is consulted. The carried-entry
+ * coherence cases (a tree carrying an identity) are exercised here with hand-built members — no registry is
+ * started; framed members are exercised in {@code JsonDomainValidationFramedTest}.
  */
 class JsonDomainValidationTest {
 
@@ -636,5 +644,127 @@ class JsonDomainValidationTest {
 
         ValidationException failure = validationFailure(transform, present("{\"" + longKey + "\": \"x\"}"));
         Assertions.assertThat(failure.problems().get(0).locator()).hasSizeLessThanOrEqualTo(257);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // carried-entry coherence — hand-built identity-carrying trees, no registry
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private static JsonNode tree(String json) {
+        try {
+            return MAPPER.readTree(json);
+        }
+        catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static SchemaEntry jsonEntry(int schemaId) {
+        return SchemaEntry.of(new ContentId(schemaId), "JSON", Map.of(), Map.of());
+    }
+
+    private static Payload resolvedTree(JsonNode tree, io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId id,
+                                        String rawType, Object resolved) {
+        return Payload.Tree.of(new JsonCodec(), tree, null, id, rawType, resolved);
+    }
+
+    @Test
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    void aTreeCarryingANonJsonNodeFailsPermanently() {
+        Payload member = Payload.Tree.of((PayloadCodec) new JsonCodec(), new Object());
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+
+        Throwable t = failure(transform, member);
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("JsonNode");
+    }
+
+    @Test
+    void aCoherentResolvedMemberIsChecked() throws Exception {
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+        Payload member = resolvedTree(tree("{\"a\": \"x\"}"), new ContentId(1), "JSON", jsonEntry(1));
+
+        Result<Payload> result = outcome(transform, member);
+
+        Assertions.assertThat(result).isInstanceOf(Result.Value.class);
+    }
+
+    @Test
+    void aSchemalessTreeMemberWithoutAnyIdentityIsChecked() throws Exception {
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+        Payload member = Payload.Tree.of(new JsonCodec(), tree("{\"a\": \"x\"}"));
+
+        Result<Payload> result = outcome(transform, member);
+
+        Assertions.assertThat(result).isInstanceOf(Result.Value.class);
+    }
+
+    @Test
+    void aLowercaseRawTypeWithoutAResolvedSchemaIsChecked() throws Exception {
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+        Payload member = resolvedTree(tree("{\"a\": \"x\"}"), null, "json", null);
+
+        Result<Payload> result = outcome(transform, member);
+
+        Assertions.assertThat(result).isInstanceOf(Result.Value.class);
+    }
+
+    @Test
+    void aMemberCarryingAForeignRawTypeWithoutAResolvedSchemaFailsPermanently() {
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+        Payload member = resolvedTree(tree("{\"a\": \"x\"}"), new ContentId(1), "AVRO", null);
+
+        Throwable t = failure(transform, member);
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("AVRO");
+        Assertions.assertThat(t.getMessage()).contains("checks JSON members only");
+    }
+
+    @Test
+    void anIncoherentSchemaIdAndEntryPairFailsPermanently() {
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+        Payload member = resolvedTree(tree("{\"a\": \"x\"}"), new ContentId(1), "JSON", jsonEntry(2));
+
+        Throwable t = failure(transform, member);
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("incoherent");
+    }
+
+    @Test
+    void aCarriedRawTypeDisagreeingWithTheEntryFailsPermanently() {
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+        Payload member = resolvedTree(tree("{\"a\": \"x\"}"), new ContentId(1), "AVRO", jsonEntry(1));
+
+        Throwable t = failure(transform, member);
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("incoherent");
+    }
+
+    @Test
+    void aCarriedEntryOfAForeignRawTypeFailsPermanently() {
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+        Payload member = resolvedTree(tree("{\"a\": \"x\"}"), new ContentId(1), "AVRO",
+                SchemaEntry.of(new ContentId(1), "AVRO", Map.of(), Map.of()));
+
+        Throwable t = failure(transform, member);
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("AVRO");
+        Assertions.assertThat(t.getMessage()).contains("checks JSON members only");
+    }
+
+    @Test
+    void aForeignResolvedSchemaFailsPermanently() {
+        PayloadTransform transform = unframed(entry("$.a", 1L, check("string", "true", "m")));
+        Payload member = resolvedTree(tree("{\"a\": \"x\"}"), new ContentId(1), "JSON", "not-an-entry");
+
+        Throwable t = failure(transform, member);
+
+        Assertions.assertThat(t).isInstanceOf(PermanentTransformException.class);
+        Assertions.assertThat(t.getMessage()).contains("SchemaEntry");
     }
 }

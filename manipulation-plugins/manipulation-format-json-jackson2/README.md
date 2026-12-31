@@ -4,7 +4,8 @@ JSON (RFC 8259) payload codec and JSON manipulations for the payload-scope SPI: 
 `ReadJson` (the JSON arm of the payload pipeline's read stage), `WriteJson` (the JSON arm of the write stage),
 `JsonPropertyDeletion`, `JsonPatchApplication` and `JsonRedaction` — the reference format module. Also home of the built-in `JSON`
 schema compiler and its `PayloadParser<JsonNode>` artifact (`JsonSchemaParser`), the JsonNode path binding
-(`plugin.json.jackson2.path`) and the `JsonDomainValidation` domain-validation plugin
+(`plugin.json.jackson2.path`), the shared carried-entry plumbing the payload-scope plugins consume
+(`CarriedJson`) and the `JsonDomainValidation` domain-validation plugin
 (`plugin.json.jackson2.validation`).
 
 ## What this module does
@@ -43,9 +44,10 @@ delivery. It never parses JSON (callers hand it a parsed tree); `JsonPathBinding
 members in flight: `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}` entries, evaluated
 against the positions the entry's path selects. A resolved member (a `Payload.Tree` carrying the identity a
 `SchemaResolution` + `ReadJson` head attached) is checked through `Payload#tree()` — no re-parse, no registry
-call; an unframed member (`Payload.Bytes`) is parsed once with the strict codec; anything else fails permanently
-naming the case. It never edits a member; on failure the member never forwards. Splitting `kind:` by runtime
-node class, zero/one/several match accounting, static messages only.
+call (the carried entry, when present, is coherence-checked through `CarriedJson`); an unframed member
+(`Payload.Bytes`) is parsed once with the strict codec; anything else fails permanently naming the case. It never
+edits a member; on failure the member never forwards. Splitting `kind:` by runtime node class,
+zero/one/several match accounting, static messages only.
 
 `JsonRedaction` (`@Plugin`, payload-scope, same registration point; `plugin.json.jackson2.redaction`; plugin type
 `JsonRedaction`) masks selected positions of JSON members in flight: `{path, with}` entries, the Tier-0 selector
@@ -53,7 +55,7 @@ grammar, and the configured replacement JSON value spliced **verbatim** into eve
 value, including `null`; there is no coercion (JSON has no position typing). The tree is the one `ReadJson`
 produced, reached through `Payload#tree()` — a member that skipped the read step (`Bytes`/`SchemaTagged`) or
 carries a non-JSON identity fails permanently naming the case, and a schemaless member (no identity) is masked
-the same way. Matched slots are mutated **in place** on the member-owned tree (the read step produced it fresh;
+the same way (the carried entry, when present, is coherence-checked through `CarriedJson`). Matched slots are mutated **in place** on the member-owned tree (the read step produced it fresh;
 downstream steps are supposed to observe the mask); a member whose paths select nothing is returned
 reference-identical at zero cost. The configured literal is deep-copied per matched position, so the member
 never aliases the configuration. The typical use is redaction before a record leaves a trust boundary:
@@ -108,7 +110,9 @@ do not mint IDs for check, multiplicity, masking or failure semantics here. Evid
 
 Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The framed shells and
 `JsonFramedShells` are exercised by `FramedShellsTest` (and by the edit plugins' framed-member tests); they land with the framing-pipeline work
-(ADR 0027) — one final class per (framing × encoding), never shaded or relocated. The `ReadJson` and `WriteJson`
+(ADR 0027) — one final class per (framing × encoding), never shaded or relocated. The shared carried-entry plumbing `CarriedJson` is
+exercised by the coherence case tables in `JsonDomainValidationTest` and `JsonRedactionTest`; it landed with the redaction work
+(ADR 0024). The `ReadJson` and `WriteJson`
 steps own no requirement IDs — no requirement-document entry covers the read/write stages yet; they ship under
 the payload-pipeline split (ADR 0029) and are listed here rather than
 given a minted ID.
@@ -190,7 +194,8 @@ warning is implemented yet.
   read by `ReadJson` — validation belongs to `SchemaValidation` — and a schemaless member is parsed on the same
   strict mapper (`ReadJsonTest#aSchemalessMemberIsParsedExactlyOnceAcrossSteps`).
 - **The edit plugins are re-tags, never retargets either — framing and identity survive an edit.** `JsonPropertyDeletion` and `JsonPatchApplication` read the carried tree through `Payload#tree()` (no re-parse when the member is a JSON tree) and, when they change it, re-tag the edited tree with the member's own framing shell (`JsonFramedShells#retagShell`) — the member goes back out framed with the carried id and the identity triple verbatim; an unframed member is re-tagged with the bare codec (tag-equal to the reader's). A member whose carried raw type is not JSON fails permanently naming the raw type.
-- **`JsonRedaction` is the removal sibling's replace-with-stand-in counterpart — without a copy.** Matched slots are mutated in place on the read step's fresh, member-owned tree; the configured `{path, with}` replacement is spliced verbatim (no coercion — JSON has no position typing; a JSON `null` literal is a present replacement splicing JSON null anywhere). There is no admissibility gate and no `treeType`/`encoding` key — JSON has one encoding and one flavour, and conformance is the previous step's job. The carried entry is optional but coherence-checked when present (identity vs entry vs raw type; the `JsonDomainValidation` rules). A member that skipped the read step (`Bytes`, `SchemaTagged`) fails permanently naming `ReadJson`; a schemaless `Tree` is masked the same way. In-place mutation is a deliberate departure from the edit plugins' `deepCopy` rule — a mask, not a patch: the tree is member-owned, and downstream steps in the pipeline are supposed to observe the mask; the replacement literal is deep-copied per matched position so nothing aliases the configuration. The departure is documented here and in the class Javadoc.
+- **`JsonRedaction` is the removal sibling's replace-with-stand-in counterpart — without a copy.** Matched slots are mutated in place on the read step's fresh, member-owned tree; the configured `{path, with}` replacement is spliced verbatim (no coercion — JSON has no position typing; a JSON `null` literal is a present replacement splicing JSON null anywhere). There is no admissibility gate and no `treeType`/`encoding` key — JSON has one encoding and one flavour, and conformance is the previous step's job. The carried entry is optional but coherence-checked when present (identity vs entry vs raw type; the shared `CarriedJson` helper). A member that skipped the read step (`Bytes`, `SchemaTagged`) fails permanently naming `ReadJson`; a schemaless `Tree` is masked the same way. In-place mutation is a deliberate departure from the edit plugins' `deepCopy` rule — a mask, not a patch: the tree is member-owned, and downstream steps in the pipeline are supposed to observe the mask; the replacement literal is deep-copied per matched position so nothing aliases the configuration. The departure is documented here and in the class Javadoc.
+- **`CarriedJson` is the shared carried-entry plumbing, factored once.** Both payload-scope JSON plugins (`JsonDomainValidation`, `JsonRedaction`) reach the carried entry through `CarriedJson#carriedEntry` — the case-split on the resolved schema (a foreign resolved object fails permanently), the identity/entry coherence checks and the raw-type check — so the two cannot drift apart; a member carrying no identity (a schemaless pipeline) is not a defect. Failure messages are static plus a bounded raw-type token; never payload content. Factored from `JsonDomainValidation`'s inline copy once a second consumer appeared — the `CarriedAvro` precedent.
 - **The writer is a re-tag, never a retarget — and v1 is the canonical encoder.** `WriteJson` builds the writer
   for the member's framing and re-tags the carried tree with it; the identity triple rides verbatim and no
   registry is named anywhere. JSON has one encoding (`strict`), which every framing descriptor reports — an

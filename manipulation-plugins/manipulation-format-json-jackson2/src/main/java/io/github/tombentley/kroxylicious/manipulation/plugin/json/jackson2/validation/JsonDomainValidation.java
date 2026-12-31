@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.CarriedJson;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonDomainValidationConfig;
@@ -88,7 +89,9 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *   <li><strong>a resolved member</strong> ({@code Payload.Tree} carrying the identity a
  *       {@code SchemaResolution} + {@code ReadJson} head attached) — the tree the read step produced is the one
  *       checked, through {@code Payload#tree()}; no re-parse, no registry call. The carried entry — when the
- *       member carries one — is used <em>only</em> for a best-effort warning: when it pins a position the
+ *       member carries one — is coherence-checked through the shared {@code CarriedJson} helper (the same
+ *       checks the redaction plugin applies) and used <em>only</em> for a best-effort warning: when it pins a
+ *       position the
  *       entry's path can select to a CEL-mappable set of types
  *       ({@code type}/{@code enum}/{@code const}, through {@code anyOf}/{@code oneOf}/{@code allOf} and local
  *       {@code $ref}s), an entry covering only other kinds — or leaving a pinned type uncovered — logs a
@@ -365,56 +368,11 @@ public final class JsonDomainValidation implements PayloadTransformService<JsonD
                         "the carried tree is not a Jackson JsonNode — this member was not produced by a JSON "
                                 + "reader; this plugin checks the tree ReadJson produces");
             }
-            SchemaEntry entry = carriedJsonEntry(member);
+            SchemaEntry entry = CarriedJson.carriedEntry(member, "this plugin checks JSON members only");
             if (entry != null) {
                 warnPinsOnce(entry);
             }
             return checkMember(member, jsonTree);
-        }
-
-        /**
-         * The carried entry of a JSON {@code Tree} member, coherence-checked — or null when the member carries
-         * no identity (a schemaless pipeline with {@code ReadJson} ahead). A member carrying a resolved
-         * representation that is not a manipulation {@code SchemaEntry}, or one whose identity disagrees with
-         * the entry, or one of a raw type other than JSON, fails permanently naming the case.
-         */
-        private @Nullable SchemaEntry carriedJsonEntry(Payload member) {
-            Object resolved = member.resolvedSchema();
-            @Nullable
-            String rawType = member.rawSchemaType();
-            if (resolved == null) {
-                if (rawType != null && !"JSON".equalsIgnoreCase(rawType.trim())) {
-                    throw new PermanentTransformException(
-                            "the member carries a raw schema type '" + bounded(rawType)
-                                    + "' but no resolved schema — this plugin checks JSON members only");
-                }
-                return null;
-            }
-            if (!(resolved instanceof SchemaEntry entry)) {
-                throw new PermanentTransformException(
-                        "member carries a resolved schema of type " + resolved.getClass().getSimpleName()
-                                + ", not a manipulation SchemaEntry — this plugin consumes the artifact the "
-                                + "built-in JSON compiler produces");
-            }
-            @Nullable
-            io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId carried = member.schemaId();
-            if (carried != null && !carried.equals(entry.schemaId())) {
-                throw new PermanentTransformException(
-                        "the member's carried identity disagrees with its carried entry (" + carried
-                                + " vs " + entry.schemaId() + ") — the resolving step carried an incoherent pair");
-            }
-            if (rawType != null && !rawType.trim().equalsIgnoreCase(entry.rawSchemaType())) {
-                throw new PermanentTransformException(
-                        "the member's carried raw type ('" + bounded(rawType) + "') disagrees with its carried "
-                                + "entry's ('" + bounded(entry.rawSchemaType()) + "') — the resolving step carried an "
-                                + "incoherent pair");
-            }
-            if (!"JSON".equalsIgnoreCase(entry.rawSchemaType().trim())) {
-                throw new PermanentTransformException(
-                        "the carried entry is of raw schema type '" + bounded(entry.rawSchemaType())
-                                + "' — this plugin checks JSON members only");
-            }
-            return entry;
         }
 
         /**
@@ -545,11 +503,6 @@ public final class JsonDomainValidation implements PayloadTransformService<JsonD
                 found = artifact;
             }
             return found;
-        }
-
-        private static String bounded(String value) {
-            int limit = 64;
-            return value.length() <= limit ? value : value.substring(0, limit) + "…";
         }
 
         private static String boundedLocator(String locator) {
