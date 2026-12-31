@@ -38,7 +38,7 @@ mvn verify
 | `manipulation-filter` | The filter plugin itself — the Kroxylicious host, the pipeline, the YAML configuration, the inflight byte-permit budget and the wire engine (`manipulation.filter.engine`).
 | `manipulation-spi` | The plugin SPIs (record scope, payload scope and the named-service contract), the views and edit model they are written over, the schema model a registry serves and the path-selection library (`manipulation.spi.path`).
 | `manipulation-steps` | `InjectHeader`, `Chain`, `ApplyTo` and `OnError`, `SchemaValidation`, and the presence gates (`FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`).
-| `manipulation-format-json-jackson2` | `JsonPropertyDeletion` and `JsonPatchApplication`, `JsonDomainValidation`, and `ReadJson` and `WriteJson` (only if used); also required by the validation step (its built-in JSON Schema compiler and parser artifact).
+| `manipulation-format-json-jackson2` | `JsonPropertyDeletion` and `JsonPatchApplication`, `JsonDomainValidation` and `JsonRedaction`, and `ReadJson` and `WriteJson` (only if used); also required by the validation step (its built-in JSON Schema compiler and parser artifact).
 | `manipulation-registry-confluent` | The Confluent wire framing, the shared registry client `SchemaResolution` resolves against and the named-service factory that hands the client to the filter.
 | `manipulation-frame` | The `SchemaResolution` and `Reframe` steps (only if used) — required ahead of every framed step in a pipeline.
 | `manipulation-format-avro-generic` | `AvroDomainValidation`, `AvroRedaction`, and `ReadAvro` and `WriteAvro` (only if used); its built-in `AVRO` schema compiler and parser artifact are also required by the validation and masking steps.
@@ -63,7 +63,9 @@ part of `manipulation-spi` (`manipulation.spi.path`).
 The JSON domain-validation step needs
 `manipulation-format-json-jackson2` (for the strict JSON artifact; in framed mode also its
 JSON Schema artifact); the check engine comes with `manipulation-validation-check` (transitively,
-with the format module) and the JSON path binding comes with the format module itself. Unframed
+with the format module) and the JSON path binding comes with the format module itself. The JSON
+redaction step needs `manipulation-format-json-jackson2` (for the path binding, the framed shells
+and the shared bare codec) — the grammar is part of `manipulation-spi` (`manipulation.spi.path`). Unframed
 JSON needs no registry service at all.
 +
 include::../_snippets/snip-kroxylicious-pin.adoc[]

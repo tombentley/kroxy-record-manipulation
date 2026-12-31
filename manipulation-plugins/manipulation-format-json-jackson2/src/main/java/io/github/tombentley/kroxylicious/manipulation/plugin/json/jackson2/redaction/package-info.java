@@ -33,8 +33,9 @@
  *
  * <h2>Threat model</h2>
  * <p>Trusted: the Proxy User's configuration and the proxy classpath. Untrusted: Kafka clients, the schema
- * registry and record bytes. Failure output is static messages plus the configured path and an RFC 6901 locator
- * (bounded) — never payload values, never a replacement fragment. Masking cannot fail on content: there is no
+ * registry and record bytes. Failure output is static messages plus the configured path — never payload values,
+ * never a replacement fragment, and no locator is carried (a splice has no positional failure mode to localize).
+ * Masking cannot fail on content: there is no
  * value to reject. A configured path no position in the carried framed schema can ever match is surfaced as a
  * best-effort WARN (once per schema id; never an error), so a dead mask is not silently inert — schemaless
  * members carry no schema document and are never analysed. A hostile producer can at worst fail the record

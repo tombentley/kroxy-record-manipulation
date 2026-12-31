@@ -32,7 +32,7 @@ four-stage pipeline for schemaful members: **resolve** — `SchemaResolution` at
 identity at the head (framed members: strip the framing and fetch the entry; unframed members: attach
 the configured schema) and never parses; **read** — `ReadAvro`/`ReadJson` decode the bytes to a tree,
 exactly once; **operate** — the schema-aware steps (`SchemaValidation`, the domain validators,
-`AvroRedaction`) consume the carried tree; **write** — the boundary re-encodes via the carried codec (an
+`AvroRedaction`, `JsonRedaction`) consume the carried tree; **write** — the boundary re-encodes via the carried codec (an
 unedited member ships its original bytes verbatim), or an explicit writer step normalises the encoding.
 Your plugin belongs to one of these stages by what it reads: `Payload.Bytes` means "before the read",
 `Payload.SchemaTagged` means "after resolve, before read", `Payload.Tree` means "after read". Payload
@@ -51,4 +51,4 @@ the stand-in. The two failure classes stay distinct by construction — a payloa
 schema raises `SchemaConformanceException`; a member that breaks an operator-authored rule
 raises `ValidationException` — attribution travels on the exception type, never on message
 text. Full worked ordering examples live in the Proxy User reference (`AvroDomainValidation`,
-`JsonDomainValidation`, `AvroRedaction`).
+`JsonDomainValidation`, `AvroRedaction`, `JsonRedaction`).

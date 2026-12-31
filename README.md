@@ -20,7 +20,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-plugins` | Aggregator (packaging `pom`) for the plugin modules; plugins may not depend on `manipulation-filter` or on `manipulation.spi.internal.**` (enforced) |
 | `manipulation-steps` | The general-purpose plugins: composition and flow (`Chain`, `ApplyTo`, `OnError`, the presence gates `FailOnNull`/`RemoveMemberOnNull`/`SynthesizeIfNull`) and utilitarian (`InjectHeader`, `SchemaValidation`) |
 | `manipulation-frame` | `SchemaResolution` and `Reframe` — the payload-scope framing pipeline: resolves the schema identity at the head, strips framing once, re-frames at the boundary |
-| `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact; the JsonNode path binding; `JsonDomainValidation` |
+| `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact; the JsonNode path binding; `JsonDomainValidation` and `JsonRedaction` |
 | `manipulation-format-avro-generic` | The built-in `AVRO` schema compiler and its parser artifact; the Avro path binding, `AvroRedaction` and `AvroDomainValidation` |
 | `manipulation-validation-check` | The check engine for business-domain validation: the neutral `CheckValue` model, the `Check` SPI and the CEL backend that evaluates configured checks (internal library) |
 | `manipulation-registry-confluent` | Confluent framing-family library: wire framing, the registry client/cache and the named-service factory that creates it (not a plugin) |

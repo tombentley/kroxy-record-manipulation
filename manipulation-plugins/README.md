@@ -13,7 +13,8 @@ Parent POM (`packaging: pom`) of the four plugin modules shipped by this reposit
 - `frame` (`manipulation-frame`) — the framing-pipeline steps: `SchemaResolution` (resolve + attach the
   carried schema entry) and `Reframe` (re-tag for a target registry content id, optional encoding change).
 - `format-json-jackson2` (`manipulation-format-json-jackson2`) — the JSON flavour: codec, compiler,
-  `ReadJson`/`WriteJson`, the Jackson 2 tree manipulations and the `JsonDomainValidation` plugin.
+  `ReadJson`/`WriteJson`, the Jackson 2 tree manipulations and the `JsonDomainValidation` and
+  `JsonRedaction` plugins.
 - `format-avro-generic` (`manipulation-format-avro-generic`) — the Avro flavour: codec, compiler,
   `ReadAvro`/`WriteAvro`, the Avro path binding, `AvroDomainValidation` and `AvroRedaction`.
 

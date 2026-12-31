@@ -219,7 +219,8 @@ two into one label.
 
 See <<ordering>> — the rule is the same as for Avro: **resolve → read → conformance → domain
 validation → masking/encryption**. Domain checks belong on conforming data and before anything
-destroys the values being checked. The JSON steps compose identically:
+destroys the values being checked — `JsonRedaction` is the JSON masking step; see
+<<json-redaction>>. The JSON steps compose identically:
 
 [source,yaml]
 ----
@@ -236,7 +237,8 @@ destroys the values being checked. The JSON steps compose identically:
           - plugin: SchemaValidation        # 3. the payload conforms to its schema
           - plugin: JsonDomainValidation            # 4. the values satisfy the business rules
             config: { validations: [ … ] }
-          # 5. then any masking/encryption step   # the values may be destroyed only after the checks ran
+          - plugin: JsonRedaction                # 5. then the values may be destroyed only after the checks ran
+            config: { masks: [ … ] }
 ----
 
 == Limitations and notes

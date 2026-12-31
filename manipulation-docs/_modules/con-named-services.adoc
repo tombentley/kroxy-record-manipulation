@@ -31,9 +31,9 @@ include::../_snippets/snip-services-yaml.adoc[]
 * *Individual services are documented with their types.* The one named service this
   release ships is `SchemaRegistryClientFactory` — consumed by `SchemaResolution` (the resolving
   step, which fetches and compiles the entry at the head of the pipeline) and by `Reframe`'s
-  optional `targetService`; the domain validators and `AvroRedaction` never resolve anything at
-  record time — the carried entry is authoritative; see <<schema-registry-validate>> and
-  <<avro-redaction>>.
+  optional `targetService`; the domain validators, `AvroRedaction` and `JsonRedaction` never resolve anything at
+  record time — the carried entry is authoritative; see <<schema-registry-validate>>,
+  <<avro-redaction>> and <<json-redaction>>.
 
 // Reused-in: modules/proc-writing-a-named-service.adoc (developer guide) shares the
 // services YAML example through _snippets/snip-services-yaml.adoc.

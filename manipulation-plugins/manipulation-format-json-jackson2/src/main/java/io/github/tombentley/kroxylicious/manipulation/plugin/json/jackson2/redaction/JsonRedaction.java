@@ -98,8 +98,8 @@ import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
  * which re-frames at the enclosing {@code ApplyTo}'s boundary — this step never parses, produces or re-applies
  * framing itself.</p>
  *
- * <p>Failure messages are static plus the configured path and, where a position is implicated, the RFC 6901
- * locator — never payload values, never a replacement fragment. Masking cannot fail on content: there is no
+ * <p>Failure messages are static plus the configured path — never payload values, never a replacement fragment, and no
+ * locator is carried (a splice has no positional failure mode to localize). Masking cannot fail on content: there is no
  * value to reject.</p>
  *
  * <p><strong>A dead mask logs a warning, never an error.</strong> At the first tree member under a framed or

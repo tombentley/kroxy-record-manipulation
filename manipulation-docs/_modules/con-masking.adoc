@@ -10,10 +10,10 @@
 = Masking: replace the value, keep the shape
 
 [role="_abstract"]
-`AvroRedaction` is the step for when the answer to a validation failure is not "reject the record"
-but "change the value" — hide a PAN, blank a CVV, substitute a stand-in. This module is how
-to think about it: what it guarantees, and the one message-policy rule every failure message
-it emits obeys.
+`AvroRedaction` and `JsonRedaction` are the steps for when the answer to a validation failure is not
+"reject the record" but "change the value" — hide a PAN, blank a CVV, substitute a stand-in. This module
+is how to think about masking: what the two siblings guarantee, and the one message-policy rule every
+failure message they emit obeys.
 
 == Write a mask, not a check
 
@@ -24,35 +24,53 @@ If the intent is *change* this value, a masking step is the tool; a check config
 
 == What masking guarantees
 
+Both siblings guarantee:
+
+* *Shape-preserving.* Only selected positions change; untouched siblings are never copied.
+  A mask that selects nothing returns the member reference-identical.
+* *All or nothing.* A member whose masking fails is never forwarded — and never forwarded
+  half-masked; the failure aborts the member, `onError` policy governs.
+
+`AvroRedaction` additionally guarantees:
+
 * *Schema-valid by construction.* Replacements are coerced to the schema of the exact
   position they land in — unions try declaration-order branches and the first branch the
   value fully coerces to wins, enums must name an existing symbol, decimals must fit the
   position's scale and precision, `fixed` sizes are exact. The same schema re-encodes the
   member.
-* *Shape-preserving.* Only selected positions change; untouched siblings are never copied.
-  A mask that selects nothing returns the member reference-identical.
-* *All or nothing.* A member whose masking fails is never forwarded — and never forwarded
-  half-masked; the failure aborts the member, `onError` policy governs.
 * *Configuration-dead selectors fail loudly.* A path that can enumerate zero candidate
   positions against the registered schema poisons the artifact at first use — the first
   record fails permanently naming the entry and the schema id; every later record under the
   same artifact fails identically. A typo'd path never flows PII through a mask that does
   nothing.
 
+`JsonRedaction` is deliberately weaker on those two points, and it says so:
+
+* *Well-formed JSON by construction — nothing more.* A replacement is spliced verbatim into the
+  matched position; JSON has no position typing, so there is nothing to coerce against and no
+  schema-validity promise is made or needed. Conformance is the previous step's job — run
+  `SchemaValidation` ahead if the record must re-encode schema-valid.
+* *A dead selector warns, never poisons.* JSON Schema is an open world, so a zero-candidate
+  analysis cannot be decided in general. A *decided* closed-world mismatch logs one WARN per schema
+  id per plugin instance (naming the entry and the schema id); anything undecidable
+  over-approximates to "candidate" and logs nothing. Records are never failed by the analysis.
+
 == Message policy: the replacement never speaks
 
-A masking failure message names the *configured path*, the *RFC 6901 locator* of the matched
-position, and the *expected type* at that position — never the payload value, never the
-configured replacement text, never bytes. This is the same option-A class of policy as
-validation (see <<domain-validation>>): the configuration is the only text that may be
-echoed into a message, and locators are bounded and control-character-escaped by the sink.
-Author YAML literals expecting no reward or punishment from the message channel: it will not
-carry them. (A message-returning expression was rejected for the same reason it was rejected
-for checks — it cannot be held by anything weaker than convention.)
+A masking failure message names the *configured path* — for `AvroRedaction`, the *RFC 6901
+locator* of the matched position and the *expected type* at that position; for `JsonRedaction`,
+neither (there is no coercion to localise, so there is no expected type and no locator in a
+message) — never the payload value, never the configured replacement text, never bytes. This is
+the same option-A class of policy as validation (see <<domain-validation>>): the configuration
+is the only text that may be echoed into a message, and locators are bounded and
+control-character-escaped by the sink. Author YAML literals expecting no reward or punishment
+from the message channel: it will not carry them. (A message-returning expression was rejected
+for the same reason it was rejected for checks — it cannot be held by anything weaker than
+convention.)
 
 == Ordering is still yours to compose
 
 Conformance → domain validation → masking. A check that reads a value belongs before the
 step that destroys it — a mask turns a PAN into a fixed stand-in and every downstream step
-sees the stand-in. The worked ordering example lives in the Proxy User reference and in
+sees the stand-in. The worked ordering examples live in the Proxy User reference and in
 <<domain-validation>>.

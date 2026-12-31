@@ -75,7 +75,9 @@ include::_modules/con-stability.adoc[leveloffset=+1]
   `manipulation-spi` and the SPI packages
 * Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
   (`manipulation-steps`, record scope), `JsonPropertyDeletion` and `JsonPatchApplication`
-  (`manipulation-format-json-jackson2`, payload scope), `FailOnNull`, `RemoveMemberOnNull`
+  (`manipulation-format-json-jackson2`, payload scope), `JsonRedaction`
+  (`manipulation-format-json-jackson2`, payload scope — the worked example of a step that *rewrites*
+  a member without coercion: in-place mutation of the member-owned tree, verbatim splice), `FailOnNull`, `RemoveMemberOnNull`
   and `SynthesizeIfNull` (`manipulation-steps`, the presence gates — the minimal
   presence-aware payload plugins), `SchemaResolution` (`manipulation-frame`, payload scope —
   the worked example of a head step: framed and configured-schema shapes, configure-time

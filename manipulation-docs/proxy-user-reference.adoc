@@ -58,6 +58,7 @@ include::_modules/ref-plugin-json-patch-application.adoc[leveloffset=+2]
 include::_modules/ref-plugin-avro-domain-validation.adoc[leveloffset=+2]
 include::_modules/ref-plugin-json-domain-validation.adoc[leveloffset=+2]
 include::_modules/ref-plugin-avro-redaction.adoc[leveloffset=+2]
+include::_modules/ref-plugin-json-redaction.adoc[leveloffset=+2]
 
 include::_modules/ref-error-handling.adoc[leveloffset=+1]
 include::_modules/con-resource-control.adoc[leveloffset=+1]

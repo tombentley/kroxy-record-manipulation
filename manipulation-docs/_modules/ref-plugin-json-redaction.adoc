@@ -1,0 +1,243 @@
+////
+  // Copyright Record Manipulation Contributors.
+  //
+  // Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+////
+
+:_mod-docs-content-type: REFERENCE
+
+[#json-redaction]
+= JsonRedaction
+
+[role="_abstract"]
+The built-in payload-scope `JsonRedaction` step rewrites the values at the selected positions of JSON
+members in flight — masking a PAN, blanking a CVV — leaving the rest of the record untouched. It is
+nested in an `ApplyTo` step targeting the record's key and/or value — one `ApplyTo` per member — behind a
+`ReadJson` step in the same pipeline (with a `SchemaResolution` step at the head when the topic is framed).
+Each configured replacement is spliced into the tree exactly as configured — there is no coercion — and a
+member whose paths select nothing is returned reference-identical.
+
+It is the destructive companion to <<json-domain-validation>>: the validation steps measure the
+values, `JsonRedaction` replaces them. Compose conformance → domain validation → masking (see
+<<ordering-json-redaction>>) — a check that reads a value must run before the step that destroys it. It is
+the JSON sibling of <<avro-redaction>>; the *removal* sibling is <<json-property-deletion>>.
+
+[source,yaml]
+----
+services:
+  - name: registry
+    type: SchemaRegistryClientFactory
+    config:
+      url: https://kafka-schema-registry.example.com
+manipulations:
+  - when: { direction: INTO_CLUSTER, inTopic: { withName: orders } }
+    then:
+      steps:
+        - plugin: ApplyTo
+          config:
+            recordMember: recordValue   # one ApplyTo per member — add a second for recordKey
+            via:
+              plugin: Chain
+              config:
+                steps:
+                  - plugin: SchemaResolution   # 1. schema resolved once, at the head — no parse (see <<schema-resolution>>)
+                    config: { service: registry, framing: confluent }
+                  - plugin: ReadJson           # 2. the member decoded once, at the read step
+                  - plugin: SchemaValidation   # 3. (optional) the payload conforms to its schema
+                  - plugin: JsonRedaction
+                    config:
+                      masks:                          # required, at least one entry; each entry is {path, with}
+                        - path: $.card.number         # Tier-0 selector: $, .name, ['name'], [n], *, ..name, ..*
+                          with: "0000-0000-0000-0000" # spliced verbatim — any JSON value, incl. null
+                        - path: $..cvv
+                          with: "000"                 # every cvv, at any depth
+                        - path: $.meta
+                          with: { owner: "***" }      # a whole subtree, spliced as configured
+                        - path: $.card.pan_token
+                          with: null                  # present literal — splices JSON null
+----
+
+For schemaless JSON, drop the `services:` block and the `SchemaResolution` step — `ReadJson` at the head is
+the whole pipeline:
+
+[source,yaml]
+----
+- plugin: JsonRedaction
+  config:
+    masks:
+      - path: $..cvv
+        with: "000"
+----
+
+== The scalar keys
+
+*None.* `JsonRedaction` carries no keys other than `masks`. Where the Avro sibling has `treeType` (a flavour
+pin) and `encoding` (the wire encoding of an unframed matched member), this plugin has neither: JSON has
+exactly one flavour in this distribution (`jackson2`) — the pin would be vacuous — and exactly one encoding,
+so an unframed member whose positions match re-encodes through the shared bare `JsonCodec`, always. For the
+same reason there is no `withBase64` entry key for bytes positions: JSON has no bytes type, and a base64
+string is just a JSON string (`with: "AAECAwQFBgcICQ=="`). Those keys — and any other unknown key — fail
+binding at startup, naming the key.
+
+== The `masks` entries
+
+Each entry is `{path, with}` — `with` is required:
+
+* `path` — a Tier-0 selector (`$`, `.name`, `['name']`, `[n]`, `*`, `..name`, `..*`). No expression
+  language, no type predicates. Unions contribute no segment; out-of-bounds indices and absent object
+  members match nothing (they are not errors). A key present at any JSON value — `null`, `false`, `0`,
+  `""` — *is* a position and is masked. Paths are compiled at startup; a path that does not compile fails
+  startup with a message naming the entry (`masks[i]`).
+* `with` — the replacement as a YAML literal, bound as a JSON value (a Jackson `JsonNode`) and spliced
+  *verbatim* into every matched position. Any JSON value is legal: a string, a number, a boolean, an object,
+  an array, or `null`. There is no per-position coercion, because JSON has no position typing — the
+  replacement you write is the document the consumer decodes, and masking can never fail on content (there is
+  no value to reject). An explicit YAML `null` is a present literal — the position becomes JSON `null`.
+
+Masks apply in configured order; overlapping selections — and duplicate entries — are permitted and are
+last-write-wins. A `$` match replaces the whole datum. The configured replacement is deep-copied per matched
+position, so a member never aliases the configuration, and positions matched by one mask never alias each
+other.
+
+== What happens to the member
+
+The member arrives resolved or schemaless, and the datum is the tree the read step decoded, reached through
+`Payload#tree()` — no re-parse, no registry call. Nothing else of the entry is consulted: there is **no
+admissibility gate** and **no coercion** — a verbatim splice cannot corrupt a tree structurally, and
+conformance is the previous step's job (run <<schema-registry-validate>> ahead if the record must re-encode
+schema-valid).
+
+* When the member carries an entry (a `SchemaResolution` + `ReadJson` head attached one), it is
+  coherence-checked — the same checks the domain-validation step applies: its raw type must be JSON, its
+  schema id must agree with the member's identity triple, and the raw type must agree with the entry's. A
+  carried tree that is not a Jackson `JsonNode`, a non-`SchemaEntry` resolved object, a non-JSON raw type,
+  or an incoherent identity/entry pair fails permanently naming the case.
+* A member carrying no identity — a schemaless pipeline with `ReadJson` at the head — is masked the same
+  way; there is nothing to check.
+* Matched slots are mutated *in place* on the member-owned tree — a deliberate departure from the copy rule
+  the JSON edit plugins follow (`JsonPropertyDeletion`, `JsonPatchApplication`): the read step produced the
+  tree fresh for this member and nothing else references it, and downstream steps in the same pipeline are
+  supposed to observe the mask. A member whose paths select nothing is returned reference-identical — zero
+  encode cost, and any byte-splicing the enclosing framework performs for untouched members is preserved.
+* A member with at least one matched position is handed back re-tagged with a shell equivalent to the carried
+  one — a framed member keeps its own framing shell (same family, same schema id, same encoding); an unframed
+  member is re-tagged with the shared bare `JsonCodec` — so the identity triple rides verbatim and the
+  boundary re-frames with the framing id unchanged. This step never parses, produces or re-applies framing
+  itself.
+* A member that fails is never forwarded, and never forwarded half-masked: the failure aborts the member (a
+  half-mutated tree is never observable — it does not reach the broker).
+
+== Dead selectors and the best-effort warning
+
+A selector that enumerates zero candidate positions against the schema document the carried artifact
+compiled can never match a record under that schema — a typo'd path, a field the producer renamed. JSON
+Schema is an open world, so the analysis is *best-effort*: it over-approximates to "candidate" for every
+construct it cannot decide (open objects, remote or unresolvable `$ref`s, `not`, uncompilable
+`patternProperties`, exhausted caps — 4096 expansions, depth 40, local-`$ref` depth 32), and logs nothing for
+those. A *decided* closed-world mismatch logs one WARN per schema id per plugin instance, naming the entry
+and the schema id:
+
+ schema id <id>: masks[i] (path '<path>'): no position in the schema can ever match this path — records under this schema pass through unmasked
+
+Never an error, never an artifact poisoning, never per-record — a record is never failed, delayed or sent
+down any other path because of this analysis, and an analysis failure is swallowed to debug with the member
+masked regardless. A schemaless member carries no schema document and is never analysed. The verdicts cache
+is a bounded LRU (256 schema ids per plugin instance).
+
+The Avro sibling poisons the artifact on a zero answer; JSON deliberately warns instead — the open world
+defeats a decidable zero-candidate answer, and a dead mask's failure mode is silence, not corruption.
+
+== Presence of the member
+
+* **absent** (tombstone, keyless record): passes through reference-identical, without inspection. To fail
+  them, prepend a `FailOnNull` gate in a `Chain`.
+* **zero-byte**: not JSON — fails permanently with a `SchemaConformanceException`.
+* **unresolved** (`Bytes` — no read step configured) or **unread** (`SchemaTagged` — the resolving step ran
+  but nothing read the member): fails permanently naming `ReadJson`.
+* **present** (a `Tree`): masked as above. The tree is not otherwise inspected — there is no admissibility
+  gate.
+
+== Failure output
+
+Failure messages never carry payload values or a replacement fragment. Where a configured entry is
+implicated, the message names it — the path (bounded at 256 on the record path), or the entry index in
+the dead-mask WARN; the zero-byte case carries a static `parse` problem instead. There is no "expected
+type" in a message (there is no coercion), and no locator is carried: a splice has no positional failure
+mode to localize. A dead selector is a WARN, never an error.
+
+[cols="2,3",options="header"]
+|===
+| Cause | Category
+
+| Member arrives unread (`SchemaTagged` — no read step ahead) | Permanent, naming `ReadJson`
+| Member arrives as bytes (`Bytes` — no read step configured) | Permanent, naming `ReadJson`
+| A tree whose carried tree is not a Jackson `JsonNode` | Permanent
+| Identity carried but raw type ≠ `JSON`, or an incoherent identity/entry pair | Permanent naming the case
+| Non-conformance to the registered schema — never detected here; `SchemaValidation` ahead reports it | Permanent (`SchemaConformanceException`), attributed to that step
+| An empty (zero-byte) member | Permanent (`SchemaConformanceException`)
+| A member nested deeper than the walk cap (1024 container levels) | Permanent
+| A configured selector that can never match under the framed schema (a decided closed world) | WARN (best-effort) — records are unaffected
+| Schema id not registered (HTTP 404) — fails at the resolving step, before this one | Permanent
+| The registry serving something unusable — fails at the resolving step | Permanent
+| The registry being unreachable, a timeout, or a 5xx — at the resolving step | Temporary
+|===
+
+Permanent failures surface as `INVALID_RECORD` under produce `respond`; temporary failures
+surface as retriable `UNKNOWN_SERVER_ERROR`.
+
+[#ordering-json-redaction]
+== Ordering with conformance and domain validation
+
+Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: **conformance (`SchemaValidation`) → domain validation (`JsonDomainValidation`) → masking (this step)**.
+Domain checks belong on conforming data — they run on values that exist and type — and a check that reads a
+value must run before the step that destroys it. Example configuration showing the full order:
+
+[source,yaml]
+----
+- plugin: ApplyTo
+  config:
+    recordMember: recordValue
+    via:
+      plugin: Chain
+      config:
+        steps:
+          - plugin: SchemaResolution           # 1. schema resolved once, at the head
+            config: { service: registry, framing: confluent }
+          - plugin: ReadJson                   # 2. the member decoded once, at the read step
+          - plugin: SchemaValidation           # 3. the payload conforms to its schema
+          - plugin: JsonDomainValidation       # 4. the values satisfy the business rules
+            config: { validations: [ … ] }
+          - plugin: JsonRedaction              # 5. then destroy the values, never before
+            config: { masks: [ … ] }
+----
+
+== Limitations and notes
+
+* Ordering is the Proxy User's to compose — the steps cannot enforce it (see <<ordering-json-redaction>>).
+* A member whose paths select nothing passes reference-identical. A record-level absent optional is normal —
+  out-of-bounds indices and absent object members match nothing, and are never failures.
+* Object members are positions whenever the datum carries them — an explicit `null` is a position; a missing
+  key is not.
+* Duplicate or overlapping `masks` entries are permitted — masks apply in configured order, last-write-wins.
+* `with: null` splices JSON `null` into any matched position — including one the schema pins to non-null.
+  There is no coercion and no gate in this step to stop it; if the record must re-encode schema-valid, run
+  `SchemaValidation` ahead (or after, on the masked output).
+* A `$` path replaces the whole datum — the replacement is re-encoded from the configured literal (any JSON
+  value, including a scalar).
+* Duplicate member names along a locator path are an accepted, documented ambiguity (last-wins at the
+  reader; duplicates along a path match *all* such positions — inherited from the path-selection library and
+  documented there, not enforced). The strict parser rejects duplicates on read by default
+  (`FAIL_ON_READING_DUP_TREE_KEY`), so the case arises only under a relaxed override; a locator is
+  unambiguous only where member names are unique along the path.
+* Failure messages never carry payload content; on the record path the configured path is bounded
+  (256 characters, truncated with an ellipsis). Startup binding failures echo the configured path as
+  written — it is the Proxy User's own configuration, not record data.
+* `AVRO`/`PROTOBUF`-typed registry ids fail permanently — this step masks JSON payloads only.
+* The schemaless shape carries no schema anywhere: no conformance check runs and the dead-mask analysis
+  never fires. A schemaless topic that wants either composes `SchemaValidation` (with an explicit `schema:`)
+  or stays unguarded by design — `minMatches`-style presence guards do not exist here, by design: the mask
+  is not a check.
+* A mask that matches nothing is silent — silence is the contract of a no-op, not a failure.
+
+.Additional resources
+* Javadoc of `plugin.json.jackson2.redaction.JsonRedaction` — the normative contract
