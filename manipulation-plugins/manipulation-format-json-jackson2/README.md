@@ -187,16 +187,16 @@ Read the package documentation — it carries the caller contract (tag identity,
 overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonRemoveProperties` / `JsonApplyPatch`, or inside a
 `Chain` (schemaless, at the head, or behind `SchemaResolution` for a schemaful topic); `WriteJson` slots in
 after the operating steps when a canonical re-encode at a chosen point is wanted (an unconfigured boundary is
-the verbatim path); see [docs/proxy-user-reference.adoc#steps](../../docs/proxy-user-reference.adoc#steps) and
-[docs/plugin-developer-guide.adoc](../../docs/plugin-developer-guide.adoc) (zero-marshalling, codec use). The
+the verbatim path); see [manipulation-docs/proxy-user-reference.adoc#steps](../../manipulation-docs/proxy-user-reference.adoc#steps) and
+[manipulation-docs/plugin-developer-guide.adoc](../../manipulation-docs/plugin-developer-guide.adoc) (zero-marshalling, codec use). The
 `JsonSchemaCompiler` is wired through the registry's named service — its artifact parses and checks
 registry-framed members in payload-scope validation; see `manipulation-core`. To prove a codec:
 run `PayloadCodecConformanceTest` from `manipulation-core`'s test-jar.
 
 ## See also
 
-- [docs/plugin-developer-guide.adoc](../../docs/plugin-developer-guide.adoc) — codec development and the zero-marshalling rule
-- [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) — Proxy User configuration
+- [manipulation-docs/plugin-developer-guide.adoc](../../manipulation-docs/plugin-developer-guide.adoc) — codec development and the zero-marshalling rule
+- [manipulation-docs/proxy-user-reference.adoc](../../manipulation-docs/proxy-user-reference.adoc) — Proxy User configuration
 - `manipulation-core` — `PayloadCodec`, `CodecTag`, the conformance kit; the schema model this module's compiler implements
 - `manipulation-registry-confluent` — the wire framing and the registry client
 - `manipulation-core` (`manipulation.core.path`) — the selector grammar the `.path` binding executes

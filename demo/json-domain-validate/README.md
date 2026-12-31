@@ -284,7 +284,7 @@ the two modes fail closed against each other's input.)
 
 ## See also
 
-- [Proxy User reference](../../docs/proxy-user-reference.adoc) — configuration schema, failure semantics,
+- [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — configuration schema, failure semantics,
   and the ordering rule (conformance → domain → masking)
 - `manipulation-format-json-jackson2` — the plugin this scenario exercises; its README carries the full rules
 - `demo/avro-domain-validate` — the framed-Avro sibling: same composition, but schema-relative typing and

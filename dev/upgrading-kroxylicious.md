@@ -1,13 +1,13 @@
 # Record Manipulation Filter — Upgrading Kroxylicious
 
-*This page is for maintainers of this project: how to bump the Kroxylicious dependency this filter is built against. It is not a Proxy User guide and not a plugin-developer guide — see [proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) for deployment and [plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) for writing plugins. It assumes you can build the project and read its build files.*
+*This page is for maintainers of this project: how to bump the Kroxylicious dependency this filter is built against. It is not a Proxy User guide and not a plugin-developer guide — see [proxy-user-reference.adoc](../manipulation-docs/proxy-user-reference.adoc) for deployment and [plugin-developer-guide.adoc](../manipulation-docs/plugin-developer-guide.adoc) for writing plugins. It assumes you can build the project and read its build files.*
 
 <a id="what-this-page-is"></a>
 ## What this page is, and is not
 
 This page is the playbook for moving the `kroxylicious.version` property in the parent `pom.xml`. It covers what the project actually consumes from Kroxylicious, what breaks or drifts when the pin moves, how the testing artifacts are aligned, and what the build insists on before you merge the bump.
 
-It is not a guide to deploying the filter (see the Proxy User reference) and not a policy for the project's own API (see the [SPI compatibility policy](../docs/spi-compatibility.adoc)). The two interact in exactly one place, which this page calls out: this project's published API references types from the Kroxylicious jars, so an upstream change can in principle surface as a breakage of this project's published contract. When it does, treat it as a deliberate release decision, not as a build nuisance.
+It is not a guide to deploying the filter (see the Proxy User reference) and not a policy for the project's own API (see the [SPI compatibility policy](../manipulation-docs/spi-compatibility.adoc)). The two interact in exactly one place, which this page calls out: this project's published API references types from the Kroxylicious jars, so an upstream change can in principle surface as a breakage of this project's published contract. When it does, treat it as a deliberate release decision, not as a build nuisance.
 
 <a id="the-one-property"></a>
 ## The one property
@@ -150,12 +150,12 @@ Two practical notes:
 <a id="japicmp"></a>
 ## How the japicmp gate relates
 
-The API-compatibility gate described in the [SPI compatibility policy](../docs/spi-compatibility.adoc) compares this project's artifacts against this project's *last release*. It does not watch Kroxylicious; the kroxylicious pin does not move its baseline, and running an upgrade does not change what the gate does. What the upgrade can do is change this project's artifacts.
+The API-compatibility gate described in the [SPI compatibility policy](../manipulation-docs/spi-compatibility.adoc) compares this project's artifacts against this project's *last release*. It does not watch Kroxylicious; the kroxylicious pin does not move its baseline, and running an upgrade does not change what the gate does. What the upgrade can do is change this project's artifacts.
 
 Note that this project's published API already exposes Kroxylicious types in public signatures (see [what-drifts](#what-drifts)). The consequences, in the order they will actually happen:
 
 1. an upstream change to one of those types — say, a removal or a package move — fails compilation of `manipulation-filter` (the engine) or `manipulation-core` (`core.record`) first. That is the signal, and it arrives whether or not any release has ever been cut;
-2. if the repair changes a public signature of a covered module, this project's artifacts now differ from its last release, and the japicmp gate fails the build — by design. That outcome is a release decision with the options spelled out in the [SPI compatibility policy](../docs/spi-compatibility.adoc#breaking-the-policy-on-purpose), not something to silence with `-Djapicmp.skip`;
+2. if the repair changes a public signature of a covered module, this project's artifacts now differ from its last release, and the japicmp gate fails the build — by design. That outcome is a release decision with the options spelled out in the [SPI compatibility policy](../manipulation-docs/spi-compatibility.adoc#breaking-the-policy-on-purpose), not something to silence with `-Djapicmp.skip`;
 3. if the repair does not change any public signature, the gate is silent and correct: nothing downstream of this project can tell the bump happened.
 
 The gate is disabled in CI until the freezing release is tagged and published (see [ADR 0008](adrs/0008-spi-compatibility-gate-and-freezing-release.md)), so none of this is enforced yet — but the compile-failure signal always works, and the discipline of not changing published signatures in an upgrade commit should hold regardless.

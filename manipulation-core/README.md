@@ -24,7 +24,7 @@ types), `core.payload` (the payload-scope contract), `core.error` (the failure m
 and `core.path` (the path-selection library — plugin-facing by audience).
 Once the freezing release is cut, evolution is
 additive-only within a major line and the `api-compat` japicmp gate enforces it in CI. See
-[docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) ("policy at a glance").
+[manipulation-docs/spi-compatibility.adoc](../manipulation-docs/spi-compatibility.adoc) ("policy at a glance").
 
 **Internal to this project; deliberately unfrozen, never covered** — the
 `io.github.tombentley.kroxylicious.manipulation.core.internal` package: public only to cross the module
@@ -60,9 +60,9 @@ Requirements localised from the requirements document (IDs stable). Evidence cit
 | FR-SR-07 | Schema types plug in as `SchemaCompiler` plugins discovered by the proxy runtime's plugin registry; duplicate (raw type, tree type) capability fails configuration naming both classes and code sources; token names unique across loaded compilers (enforced separately). | `SchemaCompiler`, `SchemaCompilers`; `SchemaCompilersTest` |
 | FR-SR-03 | Content failures are permanent (`RegistryContentException`), transport failures temporary (`RegistryUnavailableException`), 404 permanent-but-own-type (`SchemaNotFoundException`); categorisation never diverges between client, plugin and consumers. | `core.error` package; `SchemaExceptionsTest` |
 | NFR-PERF-03 | Views are zero-copy and valid only during one invocation; unchanged members are not re-encoded. | `BatchView`, `RecordView`, `ResolvedRecord` |
-| NFR-COMPAT-01 | From the freezing release, the covered packages evolve additively within a major; the `api-compat` japicmp gate breaks the build on binary incompatibility or semver violation, 0.x included. The gate is disabled in CI until the freezing release is published.[^gate] | `pom.xml`; `docs/spi-compatibility.adoc#what-the-gate-checks` |
+| NFR-COMPAT-01 | From the freezing release, the covered packages evolve additively within a major; the `api-compat` japicmp gate breaks the build on binary incompatibility or semver violation, 0.x included. The gate is disabled in CI until the freezing release is published.[^gate] | `pom.xml`; `manipulation-docs/spi-compatibility.adoc#what-the-gate-checks` |
 | NFR-COMPAT-02 | CI resolves the baseline via `etc/resolve-api-compat-reference-version.sh`; inert with no release, failing if a release exists but cannot be resolved. **Disabled in CI until the freezing release is tagged and published.**[^gate] | `.github/workflows/ci.yml` |
-| NFR-COMPAT-03 | Sealed `StepOutcome` (`StepEdit` only), `TransformException`, `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`) and `Result` (`Value` / `Problems` / `Clear`) fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `docs/spi-compatibility.adoc#policy-at-a-glance` |
+| NFR-COMPAT-03 | Sealed `StepOutcome` (`StepEdit` only), `TransformException`, `Payload` (`Null` / `Empty` / `Bytes` / `SchemaTagged` / `Tree`) and `Result` (`Value` / `Problems` / `Clear`) fixed per SPI major; `CodecTag` shape frozen; javadoc is the contract. | `manipulation-docs/spi-compatibility.adoc#policy-at-a-glance` |
 | NFR-DEP-02 | `kroxylicious-identity-api` `provided`; `kroxylicious-api` re-exposed at normal scope. | `pom.xml`; `dev/upgrading-kroxylicious.md#where-the-binding-lives` |
 | NFR-DEP-03 | Codec classes and SPI packages are never shaded/relocated (the `CodecTag` identifies a codec by `Class`; relocation silently deopts every tag check). | `core.payload.package-info` ("Shading") |
 | NFR-SEC-01 (collaborates) | Compilers perform no I/O and resolve nothing outside the supplied schema document — a compiler that fetches a remote `$ref` is broken, not helpful. Contract obligation; enforcement lives in the format modules. | `SchemaCompiler` javadoc |
@@ -101,7 +101,7 @@ attacker-influenced configuration reaches the grammar only through a trusted plu
 | Plugin retains a view past its validity window | Not enforceable by the engine — *no mitigation*; views share memory with the record block and will read garbage afterwards. Plugins must not retain views; this is a documented contract, not a checked one |
 | Plugin reads record bytes and treats attacker-controlled payload as structured input | Contract, not enforcement: javadoc directs plugins to parse with strict codecs; wire buffers are read-only views |
 | Plugin leaks a payload/tree past its record | Not enforced — *no mitigation*; documented validity window; retention reads garbage (memory-safe, silently wrong) |
-| Failure messages embed payload content, then land in logs — or back in the produce client's `recordErrors` | Accepted residual risk, **documented**: `ValidationProblem` bounds (64 / 256 / 512), escapes (no log forging) and caps the fragments, but does not redact — what is in them is record content. Artifacts must synthesize messages (keyword + static description), never relay validator/decoder text. See [plugin-developer-guide](../docs/plugin-developer-guide.adoc) ("What a failure message may not contain") |
+| Failure messages embed payload content, then land in logs — or back in the produce client's `recordErrors` | Accepted residual risk, **documented**: `ValidationProblem` bounds (64 / 256 / 512), escapes (no log forging) and caps the fragments, but does not redact — what is in them is record content. Artifacts must synthesize messages (keyword + static description), never relay validator/decoder text. See [plugin-developer-guide](../manipulation-docs/plugin-developer-guide.adoc) ("What a failure message may not contain") |
 | A presence-aware plugin creates, rewrites or deletes a member (synthesize from `Null`, `Result.Clear` a present member) | By design — presence handling is the plugin's job; classpath ownership is the accepted risk |
 | Hostile registry content exhausts compile-time resources (huge or deep-nesting documents) | **No mitigation** in this module — bounded compilation is the compiler's obligation (see the format modules' bounds); startup log records what was loaded |
 | Pre-truncation validator peak (validator allocates more than `maxProblems` before the list is capped) | **No mitigation** — `maxProblems` bounds retention, not peak allocation; `maxProblems == 1` (the default) fail-fast bounds it |
@@ -189,10 +189,10 @@ kit from the test-jar, never shade the module. For paths: `PathProgram.compile(S
 
 ## See also
 
-- [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the freeze policy and the japicmp gate
-- [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — how to build a step
+- [manipulation-docs/spi-compatibility.adoc](../manipulation-docs/spi-compatibility.adoc) — the freeze policy and the japicmp gate
+- [manipulation-docs/plugin-developer-guide.adoc](../manipulation-docs/plugin-developer-guide.adoc) — how to build a step
 - [dev/upgrading-kroxylicious.md](../dev/upgrading-kroxylicious.md) — the `kroxylicious.version` pin
 - `manipulation-steps` — the general-purpose plugins (including `SchemaValidation` and `RecordMemberTarget`)
 - `manipulation-registry-confluent` — the Confluent framing family: wire envelope, registry client and cache
-- [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc#path-selection) — the selector's role in plugin configuration
+- [manipulation-docs/plugin-developer-guide.adoc](../manipulation-docs/plugin-developer-guide.adoc#path-selection) — the selector's role in plugin configuration
 - `dev/adrs/0024-path-selection-static-subset-rfc-6901-locators.md`, `dev/adrs/0025-path-core-internal-library-with-bindings.md` — the durable decisions behind `core.path`

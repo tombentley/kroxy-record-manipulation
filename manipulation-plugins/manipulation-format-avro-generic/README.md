@@ -205,9 +205,9 @@ documentation — is the contract.
 
 - `manipulation-core` — `SchemaCompiler`, `SchemaEntry`, `SchemaCompilers`, the failure types
 - `manipulation-registry-confluent` — the wire framing and the registry client
-- `manipulation-plugins/frame` (`manipulation-frame`) — `SchemaResolution`, the resolving head whose `SchemaTagged` members `ReadAvro` decodes
-- `manipulation-plugins/format-json-jackson2` — the sibling format module (JSON)
+- `manipulation-plugins/manipulation-frame` (`manipulation-frame`) — `SchemaResolution`, the resolving head whose `SchemaTagged` members `ReadAvro` decodes
+- `manipulation-plugins/manipulation-format-json-jackson2` — the sibling format module (JSON)
 - `manipulation-core` (`manipulation.core.path`) — the selector grammar the `.path` binding executes
 - `manipulation-validation-check` — the check engine `AvroDomainValidate` runs
 - `manipulation-steps` — `ApplyTo`/`Chain`, under which this module's plugins are typically nested
-- [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) — the enforcer section
+- [manipulation-docs/proxy-user-reference.adoc](../../manipulation-docs/proxy-user-reference.adoc) — the enforcer section

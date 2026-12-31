@@ -27,7 +27,7 @@ and signing — as an ordered pipeline of single-purpose plugins.
 | `manipulation-test-plugins` | Scripted/recording plugins for unit and integration tests |
 | `manipulation-it` | Integration tests against a real proxy and Kafka cluster |
 
-Each module — and the `docs/` directory and the demos under `demo/` (see `demo/README.md`) — carries its own `README.md` covering
+Each module — and the `manipulation-docs/` directory and the demos under `demo/` (see `demo/README.md`) — carries its own `README.md` covering
 its public API surface, the requirements it owns, and its threat model. Read the module's
 README first.
 
@@ -50,16 +50,16 @@ the SPI-compatibility policy. They are currently in flux;
 nothing is frozen and APIs will change. The release that freezes them will be designated
 by the project owner when it is ready — it is not tied to any version number in this
 repository. The policy that applies from then on is in
-[SPI compatibility policy](docs/spi-compatibility.adoc).
+[SPI compatibility policy](manipulation-docs/spi-compatibility.adoc).
 
 ## Documentation
 
-- [Proxy User reference](docs/proxy-user-reference.adoc) — configuration schema, error-handling
+- [Proxy User reference](manipulation-docs/proxy-user-reference.adoc) — configuration schema, error-handling
   semantics, the memory budget and decode-time caps, metrics, and sizing guidance.
-- [Plugin developer guide](docs/plugin-developer-guide.adoc) — how to build record-scope and
+- [Plugin developer guide](manipulation-docs/plugin-developer-guide.adoc) — how to build record-scope and
   payload-scope plugins: lifecycle, threading, error semantics, the zero-marshalling
   rule, packaging and testing.
-- [SPI compatibility policy](docs/spi-compatibility.adoc) — the semver policy for the
+- [SPI compatibility policy](manipulation-docs/spi-compatibility.adoc) — the semver policy for the
   published API modules, what counts as additive, and how the japicmp gate in CI
   enforces it.
 - [Upgrading Kroxylicious](dev/upgrading-kroxylicious.md) — how to bump the

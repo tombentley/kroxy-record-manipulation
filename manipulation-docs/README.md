@@ -77,8 +77,8 @@ Read the page for your audience (see the table). If you are changing behaviour, 
 the module README and in this documentation set in the same change — not "later". To render the pages locally:
 
 ```shell
-mvn -pl docs package
-# html in docs/target/docs/html/
+mvn -pl manipulation-docs package
+# html in manipulation-docs/target/html/
 ```
 
 ## See also

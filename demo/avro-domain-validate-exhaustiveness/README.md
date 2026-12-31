@@ -205,6 +205,6 @@ mechanism you just exercised, aimed at a moving schema.
 - `demo/avro-domain-validate` — the flagship: the composed, correct configuration and every failure shape
 - `demo/proxy-misconfiguration` — the startup-time half: unknown plugins, missing `minMatches`, JSON CEL errors
 - `manipulation-format-avro-generic` — the plugin; its README carries exhaustiveness and poisoning in full
-- [Proxy User reference](../../docs/proxy-user-reference.adoc) — failure semantics and the ordering rule
+- [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — failure semantics and the ordering rule
 - `dev/adrs/0026-domain-validation-kind-discriminated-checks.md` — the kind-discriminated grammar and the exhaustiveness ruling
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure

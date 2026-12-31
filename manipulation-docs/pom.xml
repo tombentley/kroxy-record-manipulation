@@ -38,7 +38,7 @@
                     <!-- Entry documents: the top-level *.adoc pages. Paths whose names start
                          with an underscore (_modules/, _snippets/) are internal and skipped. -->
                     <sourceDirectory>${project.basedir}</sourceDirectory>
-                    <outputDirectory>${project.build.directory}/docs/html</outputDirectory>
+                    <outputDirectory>${project.build.directory}/html</outputDirectory>
                     <!-- Copy no resources: point the resource copy at an internal (_-prefixed)
                          directory, from which resources are never copied. Without this, the
                          plugin defaults to copying every non-AsciiDoc file under here —

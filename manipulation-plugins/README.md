@@ -76,8 +76,8 @@ and the root `README.md` for the module map.
 
 ## See also
 
-- `manipulation-plugins/steps` (`manipulation-steps`) — the format-agnostic steps
-- `manipulation-plugins/frame` (`manipulation-frame`) — the framing-pipeline steps
-- `manipulation-plugins/format-json-jackson2` — the JSON flavour
-- `manipulation-plugins/format-avro-generic` — the Avro flavour
-- [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — writing a plugin
+- `manipulation-plugins/manipulation-steps` (`manipulation-steps`) — the format-agnostic steps
+- `manipulation-plugins/manipulation-frame` (`manipulation-frame`) — the framing-pipeline steps
+- `manipulation-plugins/manipulation-format-json-jackson2` — the JSON flavour
+- `manipulation-plugins/manipulation-format-avro-generic` — the Avro flavour
+- [manipulation-docs/plugin-developer-guide.adoc](../manipulation-docs/plugin-developer-guide.adoc) — writing a plugin

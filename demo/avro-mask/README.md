@@ -257,7 +257,7 @@ The proxy does not police writes — the raw bytes are in the topic. The fetch f
 `SchemaConformanceException`, a conformance fault, **not a mask failure** — the mask never ran. For the
 matched subject this record bricks the partition for every later consume of `orders` — fail-closed at
 partition granularity, the fetch-path twin of the produce-side KIP-467 short-circuit (see *Error handling*
-in the [Proxy User reference](../../docs/proxy-user-reference.adoc)). Unmatched subjects are not touched:
+in the [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc)). Unmatched subjects are not touched:
 `fraud-investigator` never runs the chain and keeps reading. The way past it here is `demo/rig/down.sh`,
 or `--fresh`. Part 4d is deliberately last.
 
@@ -286,7 +286,7 @@ position/value mismatch (coercion); non-conformant bytes = the head fails closed
 
 ## See also
 
-- [Proxy User reference](../../docs/proxy-user-reference.adoc) — the `AvroMask` entry, the coercion table,
+- [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — the `AvroMask` entry, the coercion table,
   the ordering rule and the fetch-path failure semantics
 - `manipulation-format-avro-generic` — the plugin; its README carries the threat model and the zero-candidate poison
   policy in full; its `.path` package (`AvroPathBinding`, `AvroSchemaEnumeration`) is the walk and the enumeration the poison policy consumes

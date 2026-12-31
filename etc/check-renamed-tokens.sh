@@ -15,7 +15,7 @@ set -euo pipefail
 # review: it fails the build if a retired token reappears anywhere tracked.
 #
 # dev/adrs and dev/plans are append-only records of past decisions and work; the retired names
-# appear there legitimately and are not searched. Tracked files under target/ and docs/target/
+# appear there legitimately and are not searched. Tracked files under target/ and manipulation-docs/target/
 # do not exist (build output is gitignored); git grep searches tracked files only.
 # This script is excluded from the search: it necessarily names the retired tokens.
 

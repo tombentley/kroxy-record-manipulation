@@ -219,7 +219,7 @@ You should see only the ACCEPTED keys: `order-valid`, `order-two-phones`, `order
 
 ## See also
 
-- [Proxy User reference](../../docs/proxy-user-reference.adoc) — the configuration surface, failure semantics,
+- [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — the configuration surface, failure semantics,
   and the ordering rule (conformance → domain → masking)
 - `manipulation-format-avro-generic` — the plugin this scenario exercises; its README carries the full rules
 - `demo/avro-domain-validate-exhaustiveness` — the other half: what happens when the config cannot cover the schema

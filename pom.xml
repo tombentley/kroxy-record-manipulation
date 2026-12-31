@@ -51,7 +51,7 @@
         <module>manipulation-registry-confluent</module>
         <module>manipulation-test-plugins</module>
         <module>manipulation-it</module>
-        <module>docs</module>
+        <module>manipulation-docs</module>
     </modules>
 
     <!--
@@ -76,7 +76,7 @@
 
         Those rules do NOT apply yet. While the SPIs are in flux, the covered surface may
         change in any release. The full policy, which takes effect from the freezing
-        release, lives in docs/spi-compatibility.adoc.
+        release, lives in manipulation-docs/spi-compatibility.adoc.
     -->
 
     <properties>
@@ -147,7 +147,7 @@
         <!-- api-compat profile: set to false only in the modules that publish a public API
              (manipulation-core). The reference
              version is resolved in CI (see .github/workflows/ci.yml and
-             docs/spi-compatibility.adoc); it is deliberately not a property pinned in this pom. -->
+             manipulation-docs/spi-compatibility.adoc); it is deliberately not a property pinned in this pom. -->
         <api.compat.skip>true</api.compat.skip>
     </properties>
 
@@ -733,7 +733,7 @@
             API-compatibility check for the published API module (manipulation-core), against the last
             released artifact. Activates only when -Dapi.compat.reference.version=<released-version> is passed.
             CI does not pass it yet: the api-compat-reference job in .github/workflows/ci.yml is disabled until
-            the freezing release is designated, tagged and published (see docs/spi-compatibility.adoc and
+            the freezing release is designated, tagged and published (see manipulation-docs/spi-compatibility.adoc and
             dev/adrs/0008); once enabled, CI passes it whenever a release exists. Once active, a binary-incompatible
             change fails the build unconditionally, and the semantic-versioning analysis applies to the 0.x
             line as it would post-1.0 (breakBuildBasedOnSemanticVersioningForMajorVersionZero). The reference

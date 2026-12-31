@@ -109,7 +109,7 @@ The scenarios document themselves — start with `demo/README.md`.
 
 ## See also
 
-- [Proxy User reference](../../docs/proxy-user-reference.adoc) — configuration surface, failure semantics,
+- [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — configuration surface, failure semantics,
   startup validation, and the Apicurio/ccompat notes
 - `demo/README.md` — the index of scenarios and how to write a new one
 - `manipulation-it` — what the project's own integration tests verify, in case you want the non-demo proof

@@ -147,15 +147,15 @@ failures (`UNKNOWN_SERVER_ERROR`) — the filter does not hide them.
 
 ## Using it
 
-Proxy Users: [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) is the configuration reference — schema,
+Proxy Users: [manipulation-docs/proxy-user-reference.adoc](../manipulation-docs/proxy-user-reference.adoc) is the configuration reference — schema,
 selection semantics, error handling, resource control, metrics. Plugin developers: read
-[docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) and the `core.record` package documentation; this
+[manipulation-docs/plugin-developer-guide.adoc](../manipulation-docs/plugin-developer-guide.adoc) and the `core.record` package documentation; this
 module is not an API surface for them. This repo's own plugins (`manipulation-steps`,
 `manipulation-format-json-jackson2`, `manipulation-format-avro-generic`) are the worked examples.
 
 ## See also
 
-- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the Proxy User's reference
-- [docs/plugin-developer-guide.adoc](../docs/plugin-developer-guide.adoc) — plugin development
+- [manipulation-docs/proxy-user-reference.adoc](../manipulation-docs/proxy-user-reference.adoc) — the Proxy User's reference
+- [manipulation-docs/plugin-developer-guide.adoc](../manipulation-docs/plugin-developer-guide.adoc) — plugin development
 - `manipulation-core` — the views, edit model and plugin contracts the engine operates on (the covered surface)
 - `manipulation-plugin-parent` / `manipulation-steps` — the general-purpose plugins (`ApplyTo`, gates, `Chain`, …) this filter hosts

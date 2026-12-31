@@ -108,12 +108,12 @@ behaviour for its flavor).
 
 Declare a normal-scope dependency on `manipulation-registry-confluent`. The schema compilers are **not**
 dependencies of this module — deploy the format modules you need alongside it (`manipulation-format-avro-generic`,
-`manipulation-format-json-jackson2`; see `docs/proxy-user-reference.adoc` / `docs/_modules/proc-installing.adoc`
+`manipulation-format-json-jackson2`; see `manipulation-docs/proxy-user-reference.adoc` / `manipulation-docs/_modules/proc-installing.adoc`
 for the co-install list). `jackson-databind` is `provided`; the proxy supplies it at runtime. Obtain a
 `SchemaRegistryClient` through the `SchemaRegistryClientFactory` named service — do not create one per record.
 
 ## See also
 
-- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the SchemaValidation section (what Proxy Users see)
+- [manipulation-docs/proxy-user-reference.adoc](../manipulation-docs/proxy-user-reference.adoc) — the SchemaValidation section (what Proxy Users see)
 - `manipulation-core` — the registry model (ids, tree types, compilers, entries, failure types) and the validation plugin
-- [docs/spi-compatibility.adoc](../docs/spi-compatibility.adoc) — the freeze policy
+- [manipulation-docs/spi-compatibility.adoc](../manipulation-docs/spi-compatibility.adoc) — the freeze policy

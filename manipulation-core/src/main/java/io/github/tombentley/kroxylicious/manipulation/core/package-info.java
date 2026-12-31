@@ -34,7 +34,7 @@
  * {@code manipulation-filter}. Plugins must not reference it.</p>
  *
  * <p>The covered contract is this package tree wherever it lives, not any module layout; see the
- * project's SPI-compatibility policy ({@code docs/spi-compatibility.adoc}).</p>
+ * project's SPI-compatibility policy ({@code manipulation-docs/spi-compatibility.adoc}).</p>
  *
  * <p>The proxy supplies the Kroxylicious artifacts at run time: {@code kroxylicious-identity-api} is a {@code provided}
  * dependency of this module, and nothing here may reference proxy implementation classes.</p>

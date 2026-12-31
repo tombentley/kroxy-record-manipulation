@@ -24,10 +24,10 @@
     <description>Aggregator for the plugin modules: every module here packages plugin implementations discovered by the proxy. Enforces the plugin boundary — plugins do not compile against manipulation-core internals and do not depend on the filter (the host).</description>
 
     <modules>
-        <module>steps</module>
-        <module>frame</module>
-        <module>format-json-jackson2</module>
-        <module>format-avro-generic</module>
+        <module>manipulation-steps</module>
+        <module>manipulation-frame</module>
+        <module>manipulation-format-json-jackson2</module>
+        <module>manipulation-format-avro-generic</module>
     </modules>
 
     <build>

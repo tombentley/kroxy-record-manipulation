@@ -133,15 +133,15 @@ input-handling attack surface beyond the pipeline's own.
 Configure by implementation name in the proxy YAML — see class javadocs for the exact `config` block of each
 plugin (`ApplyTo`, `Chain`, `InjectHeader`, `OnError`, `FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`,
 `SchemaValidation`), and
-[docs/proxy-user-reference.adoc#steps](../../docs/proxy-user-reference.adoc#steps) for the configuration reference and
-[docs/proxy-user-reference.adoc#chain](../../docs/proxy-user-reference.adoc#chain) for composition. Typical wiring:
+[manipulation-docs/proxy-user-reference.adoc#steps](../../manipulation-docs/proxy-user-reference.adoc#steps) for the configuration reference and
+[manipulation-docs/proxy-user-reference.adoc#chain](../../manipulation-docs/proxy-user-reference.adoc#chain) for composition. Typical wiring:
 `ApplyTo` (record scope) → `Chain` (payload scope) → JSON steps (`manipulation-format-json-jackson2`), with a
 presence gate prepended when the pipeline must not see an absent member.
 
 ## See also
 
-- [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) — configuration reference
-- [docs/plugin-developer-guide.adoc](../../docs/plugin-developer-guide.adoc) — writing your own single-purpose steps
+- [manipulation-docs/proxy-user-reference.adoc](../../manipulation-docs/proxy-user-reference.adoc) — configuration reference
+- [manipulation-docs/plugin-developer-guide.adoc](../../manipulation-docs/plugin-developer-guide.adoc) — writing your own single-purpose steps
 - `manipulation-core` — the contracts these plugins implement
 - `manipulation-plugin-parent` — the plugin boundary (import control, no host dependency) this module builds under
 

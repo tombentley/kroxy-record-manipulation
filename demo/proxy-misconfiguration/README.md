@@ -229,7 +229,7 @@ registry every time.
 
 ## See also
 
-- [Proxy User reference](../../docs/proxy-user-reference.adoc) — what is validated at startup, failure
+- [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — what is validated at startup, failure
   semantics (`respond`/`fail`/`drop`/`passthrough`), and the Apicurio notes
 - `demo/schema-registry-validate` — the flagship scenario Part B builds on
 - `demo/json-domain-validate` — where the `minMatches` rule Part A3 abuses is explained properly

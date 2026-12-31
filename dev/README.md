@@ -1,7 +1,7 @@
 # The development process
 
 This directory describes how work is proposed, executed and closed out in this repository. `dev/` is
-deliberately separate from `docs/`, which holds the user- and contributor-facing guides; nothing in
+deliberately separate from `manipulation-docs/`, which holds the user- and contributor-facing guides; nothing in
 `dev/` is published, and the process here applies to every change to the repository.
 
 Three artifact types, each with a strict job and a clear lifespan:

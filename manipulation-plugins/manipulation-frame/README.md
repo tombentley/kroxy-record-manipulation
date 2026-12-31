@@ -30,7 +30,7 @@ reference them by implementation name in the proxy configuration, and nothing ou
 Java types. Not covered by the SPI-compatibility policy; may change in any release. Class javadocs carry the full
 behavioural contract including configuration blocks (see `SchemaResolution` and `Reframe`); this README
 points at them. The `Framing`/`FramedCodec` SPI types this module's shells implement are covered by the SPI surface
-— see `manipulation-core` and `docs/spi-compatibility.adoc`.
+— see `manipulation-core` and `manipulation-docs/spi-compatibility.adoc`.
 
 ## Requirements
 
@@ -137,15 +137,15 @@ are trusted only to be an id the boundary can re-encode.
 
 Configure by implementation name in the proxy YAML — see the class javadocs for the exact `config` blocks of
 `SchemaResolution` and `Reframe` (slim: optional `targetId`, `encoding`, `targetService` — no
-`service`, no `treeType`), and [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) for the
+`service`, no `treeType`), and [manipulation-docs/proxy-user-reference.adoc](../../manipulation-docs/proxy-user-reference.adoc) for the
 wiring (`SchemaResolution → Read → …` inside an `ApplyTo`'s `via:`).
 `manipulation-frame` is unfrozen: configuration keys may gain additions; nothing here is a stable API surface for
 plugins to link against.
 
 ## See also
 
-- [docs/proxy-user-reference.adoc](../../docs/proxy-user-reference.adoc) — configuration reference
-- [docs/spi-compatibility.adoc](../../docs/spi-compatibility.adoc) — the `Payload.schemaId()` / `framing()` surface
+- [manipulation-docs/proxy-user-reference.adoc](../../manipulation-docs/proxy-user-reference.adoc) — configuration reference
+- [manipulation-docs/spi-compatibility.adoc](../../manipulation-docs/spi-compatibility.adoc) — the `Payload.schemaId()` / `framing()` surface
 - `manipulation-core` — the payload seam the shells plug into
 - `manipulation-registry-confluent` — the wire primitives (`ConfluentFraming`, `HeaderFraming`) and the registry client
 - `manipulation-steps` — `SchemaValidation`, the validation plugin that consumes resolved members

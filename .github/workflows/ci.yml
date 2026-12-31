@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   # The API-compatibility (japicmp) gate is DISABLED until the freezing release is designated
-  # (dev/adrs/0008; docs/spi-compatibility.adoc#freezing-release). Releases cut before then are not
+  # (dev/adrs/0008; manipulation-docs/spi-compatibility.adoc#freezing-release). Releases cut before then are not
   # freezes, so comparing against them would veto the SPI changes still intended pre-freeze.
   # TO ENABLE: delete the `if: ${{ false }}` line below, in the first commit after the freezing
   # release has been tagged and published (not before: the previous release is pre-freeze and the

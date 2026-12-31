@@ -72,5 +72,5 @@ proxy YAML inline, and assert on what the *client* observes — that is the cont
 
 ## See also
 
-- [docs/proxy-user-reference.adoc](../docs/proxy-user-reference.adoc) — the semantics these ITs pin
+- [manipulation-docs/proxy-user-reference.adoc](../manipulation-docs/proxy-user-reference.adoc) — the semantics these ITs pin
 - `manipulation-test-plugins` — the deterministic hooks the ITs configure

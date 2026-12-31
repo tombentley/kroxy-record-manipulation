@@ -138,7 +138,7 @@ record.
 
 ## See also
 
-- [Proxy User reference](../../docs/proxy-user-reference.adoc) — the `JsonRemoveProperties` entry and the
+- [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — the `JsonRemoveProperties` entry and the
   membership grammar
 - `demo/inject-header` — the record-scope sibling (stamping, not removing)
 - `demo/schema-registry-validate` — the conformance sibling (framed, registry-backed)

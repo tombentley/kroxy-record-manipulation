@@ -12,8 +12,8 @@
 :idprefix:
 
 // Assembly for plugin developers of the Record Manipulation filter for Kroxylicious. It
-// assembles the concept, procedure and reference modules in docs/_modules/ (shared content
-// via docs/_snippets/) with the IBM Style Guide and the modular docs method.
+// assembles the concept, procedure and reference modules in manipulation-docs/_modules/ (shared content
+// via manipulation-docs/_snippets/) with the IBM Style Guide and the modular docs method.
 //
 // Anchor policy: the pages' anchors are link targets (from READMEs, other docs and code
 // comments). Anchors keep their historical spellings; do not rename them.

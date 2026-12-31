@@ -139,7 +139,7 @@ will land as **several** scenarios here, not one. Use this checklist:
 
 ## See also
 
-- [Proxy User reference](../docs/proxy-user-reference.adoc) — the configuration surface the scenarios
+- [Proxy User reference](../manipulation-docs/proxy-user-reference.adoc) — the configuration surface the scenarios
   exercise, and the failure semantics they demonstrate
 - [CONTRIBUTING.md](../CONTRIBUTING.md) — build, test, and contribution mechanics
 - `AGENTS.md` — the module rules the scenario READMEs follow

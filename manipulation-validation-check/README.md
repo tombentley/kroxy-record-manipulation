@@ -126,4 +126,4 @@ exists so you know where to read.
   per-format conversion matrices
 - `dev/adrs/0026-domain-validation-kind-discriminated-checks.md` — the nested grammar, exhaustiveness and the
   `any`-as-fallback ruling
-- `docs/_modules/con-errors-and-failure-semantics.adoc` — the failure-message rule (option A)
+- `manipulation-docs/_modules/con-errors-and-failure-semantics.adoc` — the failure-message rule (option A)
