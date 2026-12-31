@@ -27,6 +27,7 @@ This directory owns no requirements; it collects what the scenarios demonstrate,
 | — | Avro artifact poisoning at first record (uncovered candidate, unreachable sub-check, zero candidates); `kind: any` rescue; startup vs record-time detection | `avro-domain-validation-exhaustiveness/` |
 | — | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed | `json-property-deletion/` |
 | — | Payload-scope transformation on framed Avro, on the fetch path: per-consumer redaction by SASL subject (`SaslInspection` + `clientSubject`); replacements coerced to the position's schema; deep scans; detection-time split | `avro-redaction/` |
+| — | Payload-scope transformation on framed JSON, on the fetch path: per-consumer redaction by SASL subject; replacements spliced verbatim (no coercion); the schemaless head-of-pipeline shape; the dead-mask warning tier — one WARN, never poisoning | `json-redaction/` |
 | — | Record-scope transformation: static header stamping with `replace`/`whenAbsent` policies | `inject-header/` |
 | FR-ERR-03 | Failure detection: startup binding (unknown plugin/key, missing `minMatches`, CEL compile) vs record-time (`UNKNOWN_SERVER_ERROR` vs `INVALID_RECORD`) | `proxy-misconfiguration/` |
 
@@ -45,7 +46,7 @@ bytes, and (in `proxy-misconfiguration`) hostile configurations.
 | Destructive resets | `up.sh` reuses running containers (nothing is deleted on re-run); `down.sh` removes them; `work/` is disposable — all documented, none surprising in a rig |
 
 **Not a boundary:** most scenarios manipulate on the produce path (INTO_CLUSTER) — nothing here stops a
-producer pointed at 9092 directly; `avro-redaction` manipulates on the fetch path instead, and its honest
+producer pointed at 9092 directly; `avro-redaction` and `json-redaction` manipulate on the fetch path instead, and their honest
 limit is the same shape. **Not a boundary:** the demo pins `kroxylicious-runtime` **0.25.1** to match the
 project's `kroxylicious.version` pin.
 
@@ -107,9 +108,10 @@ failure mode in about ten minutes.
 | `inject-header/` | Record-scope transformation: static header stamping with `replace`/`whenAbsent` — the `ApplyTo` contrast |
 | `proxy-misconfiguration/` | When and how a broken proxy config is detected: startup (unknown plugin/key, missing `minMatches`, CEL error) vs record-time (registry down → retriable; unknown id → permanent), and how to read the log |
 | `avro-redaction/` | Per-consumer fetch-path redaction of framed Avro: pristine in the topic, redacted on the way out for one SCRAM subject; masked records still schema-valid under the same schema id; where a broken mask dies — startup (`withBase64`), first record (zero-candidate poison), every record (uncoercible literal) |
+| `json-redaction/` | Per-consumer fetch-path redaction of framed JSON: same shape as `avro-redaction`, verbatim splice instead of coercion; the schemaless (`ReadJson`-at-head) shape; where a broken mask dies — startup (uncompilable path), the first record (one WARN, records flow — never poisoning) |
 
 Suggested order: `schema-registry-validate` → `json-domain-validation` → `avro-domain-validation` →
-`avro-domain-validation-exhaustiveness` → `avro-redaction` → `json-property-deletion` and
+`avro-domain-validation-exhaustiveness` → `avro-redaction` → `json-redaction` → `json-property-deletion` and
 `inject-header` (either order) → `proxy-misconfiguration`. Any scenario works standalone.
 
 ### Writing a new scenario (the contract)

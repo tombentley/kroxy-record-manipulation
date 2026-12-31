@@ -291,6 +291,7 @@ position/value mismatch (coercion); non-conformant bytes = the head fails closed
 - `manipulation-format-avro-generic` — the plugin; its README carries the threat model and the zero-candidate poison
   policy in full; its `.path` package (`AvroPathBinding`, `AvroSchemaEnumeration`) is the walk and the enumeration the poison policy consumes
 - `demo/avro-domain-validation` — the conformance-then-destroy ordering lesson; `demo/avro-domain-validation-exhaustiveness` is the artifact poisoning, validation side
-- `demo/json-property-deletion` — the JSON sibling (unframed; JSONPath redaction)
+- `demo/json-redaction` — the JSON sibling: same walkthrough shape, verbatim splice instead of coercion, the warning tier instead of artifact poisoning
+- `demo/json-property-deletion` — the JSON removal sibling (unframed; JSONPath)
 - `demo/proxy-misconfiguration` — the startup-detection half of Part 4 in depth
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure

@@ -141,5 +141,6 @@ record.
 - [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — the `JsonPropertyDeletion` entry and the
   membership grammar
 - `demo/inject-header` — the record-scope sibling (stamping, not removing)
+- `demo/json-redaction` — the replace-with-stand-in sibling (masking, not removal)
 - `demo/schema-registry-validate` — the conformance sibling (framed, registry-backed)
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure

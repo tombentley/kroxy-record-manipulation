@@ -289,6 +289,7 @@ the two modes fail closed against each other's input.)
 - `manipulation-format-json-jackson2` — the plugin this scenario exercises; its README carries the full rules
 - `demo/avro-domain-validation` — the framed-Avro sibling: same composition, but schema-relative typing and
   first-record exhaustiveness instead of the JSON ruling
+- `demo/json-redaction` — what runs after the check: the destroy side of the ordering rule (masking, never checking)
 - `demo/schema-registry-validate` — the conformance step the framed variant composes ahead of the checks
 - `demo/proxy-misconfiguration` — when and how a broken proxy configuration is detected
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure

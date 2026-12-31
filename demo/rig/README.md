@@ -21,7 +21,7 @@ This directory owns no requirements; it provides what the scenarios demonstrate 
 | — | A one-command local world (broker, registry, proxy) any scenario can target | `up.sh`, `down.sh` |
 | — | A registry choice: Apicurio (`--registry apicurio`, default) or Confluent (`--registry confluent`) | `up.sh` |
 | — | A SASL_PLAINTEXT listener (`:9093`, SCRAM-SHA-512) with two dummy users (`analytics`, `fraud-investigator`), bootstrapped idempotently on every `up.sh` run | `up.sh`, `lib.sh` |
-| — | Faithful production of framed/tombstone/non-conformant records, Avro encoding, and framed-Avro consuming/decoding (including SASL clients) | `record` (SendRecord) |
+| — | Faithful production of framed/tombstone/non-conformant records, Avro encoding, framed-Avro consuming/decoding, and framed-JSON consuming (the registry's `schemaType` decides the decode; pretty-printed as JSON) (including SASL clients) | `record` (SendRecord) |
 | — | One-call schema registration printing the id for shell capture | `register-schema.sh` |
 
 ## Threat model
@@ -55,9 +55,11 @@ the rig will not silently reuse a broker that would refuse every SASL client.
   the SendRecord tool; `register-schema.sh` wraps the registry REST call.
 - **SendRecord is the only client-side Java.** The stock console producer cannot emit true tombstones, and
   pre-crafted binary frames have no CLI path; the pre-canned Avro fixtures need a real encoder. Framed Avro
-  also has no CLI decode path the walkthroughs can use, so the same tool carries `consume` (from-earliest,
-  schema-by-id off the registry) and `decode-avro` (offline, for the fixtures). Everything else — producing
-  unframed bytes and the registry REST API — is CLI (`podman exec`, `curl`, `jq`).
+  and framed JSON also have no CLI decode path the walkthroughs can use, so the same tool carries `consume`
+  (from-earliest, schema-by-id off the registry — framed JSON members, `schemaType: JSON` in the registry
+  response, are pretty-printed as JSON; AVRO members decode against the registered AVRO schema as before)
+  and `decode-avro` (offline, for the fixtures). Everything else — producing unframed bytes and the registry
+  REST API — is CLI (`podman exec`, `curl`, `jq`).
 - **A SASL_PLAINTEXT listener on `:9093`, next to the PLAINTEXT one on `:9092`.** The apache/kafka image's
   built-in default binds the KRaft controller on `:9093`, so the rig passes an explicit listener config and
   moves the controller to `:9094` (internal; not a client listener). The SASL listener speaks SCRAM-SHA-512;

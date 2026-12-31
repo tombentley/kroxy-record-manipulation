@@ -79,8 +79,10 @@ import java.util.concurrent.ExecutionException;
  * <em>deliberately non-conformant</em> records (truncated frames, wrongly-typed payloads), true tombstones
  * (null values, which the Kafka console producer cannot emit reliably) and zero-byte values cannot be done
  * faithfully with the stock CLI clients, and because the pre-canned Avro fixtures need a real Avro encoder
- * — and because framed Avro has no CLI decode path the walkthroughs can use, so the tool decodes too:
+ * — and because framed Avro/JSON has no CLI decode path the walkthroughs can use, so the tool decodes too:
  * {@code consume} (from the earliest offset, against the registry) and {@code decode-avro} (offline).
+ * {@code consume} pretty-prints framed JSON members as JSON when the registry reports {@code schemaType: JSON}
+ * for the id; otherwise the member is decoded as AVRO against the registered AVRO schema.
  *
  * <p>{@code --sasl-mechanism} and {@code --sasl-jaas-config} (both required together) switch the client to the
  * rig's SASL_PLAINTEXT listener with the given mechanism and JAAS config — e.g. SCRAM-SHA-512 for the
@@ -110,8 +112,9 @@ import java.util.concurrent.ExecutionException;
  *                      [--max-records N] [--timeout-ms M]
  *       Subscribe from the earliest offset (fresh throwaway group; nothing is committed) and print each
  *       record: a header line (partition, offset, key[, headers]) then pretty-printed JSON (logical types
- *       print as ISO-8601, bytes and fixed as Base64), the same Confluent framing strip and schema-by-id
- *       fetch as decode-avro. A member that cannot be decoded
+ *       print as ISO-8601, bytes and fixed as Base64 for AVRO members; framed JSON members — the registry
+ *       reports {@code schemaType: JSON} for the id — are printed as pretty JSON as-is, unvalidated), the
+ *       same Confluent framing strip and schema-by-id fetch as decode-avro. A member that cannot be decoded
  *       prints a labelled hex/ASCII fallback instead of JSON and does not stop the run. A partition-level
  *       failure (e.g. a record the broker failed during fetch, surfacing as a fetch error) prints a
  *       FAILED line naming the offset and stops the run. A tombstone prints a tombstone line. Exit code is
@@ -577,9 +580,27 @@ public class SendRecord {
         return new Framed(-1, bytes);
     }
 
+    /** A schema fetched from the registry, tagged by the registry-reported type. */
+    private record RegistrySchema(String schemaType, String schemaText) {
+
+        boolean isJson() {
+            return "JSON".equalsIgnoreCase(schemaType);
+        }
+
+        /** Parse the schema as AVRO, or fail with the reason. */
+        Schema avro(int schemaId) {
+            try {
+                return new Schema.Parser().parse(schemaText);
+            } catch (Exception e) {
+                throw new IllegalArgumentException("registry returned an unparseable schema for id " + schemaId
+                        + ": " + firstLine(e.getMessage()));
+            }
+        }
+    }
+
     /** Fetch the schema registered under {@code id} from a Confluent-compatible registry. */
-    private static Schema fetchSchemaById(String registryUrl, int schemaId, Map<Integer, Schema> cache) {
-        Schema cached = cache.get(schemaId);
+    private static RegistrySchema fetchSchemaById(String registryUrl, int schemaId, Map<Integer, RegistrySchema> cache) {
+        RegistrySchema cached = cache.get(schemaId);
         if (cached != null) {
             return cached;
         }
@@ -614,17 +635,29 @@ public class SendRecord {
         String schemaJson = schemaNode != null && schemaNode.isTextual() ? schemaNode.asText()
                 : body != null && body.has("type") ? body.toString()   // registry handed us the schema itself
                 : null;
+        String schemaType = body != null && body.get("schemaType") instanceof JsonNode typeNode && typeNode.isTextual()
+                ? typeNode.asText()
+                : "AVRO";   // the registry did not say; the historical assumption (decode as AVRO) holds
         if (schemaJson == null) {
             throw new IllegalArgumentException("registry response for schema id " + schemaId
                     + " has no 'schema' string (expected the Confluent wire shape)");
         }
+        RegistrySchema fetched = new RegistrySchema(schemaType, schemaJson);
+        cache.put(schemaId, fetched);
+        return fetched;
+    }
+
+    /**
+     * Pretty-print a framed JSON payload as JSON. Like the Avro decode, this parses and re-emits — a payload
+     * that is not JSON fails with the reason — but it does not validate against the registered schema (the
+     * proxy's conformance step is the thing that enforces the schema; this tool shows what is on the wire).
+     */
+    private static String decodeJsonFrame(byte[] payload) {
         try {
-            Schema schema = new Schema.Parser().parse(schemaJson);
-            cache.put(schemaId, schema);
-            return schema;
+            JsonNode document = MAPPER.readTree(payload);
+            return MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(document);
         } catch (Exception e) {
-            throw new IllegalArgumentException("registry returned an unparseable schema for id " + schemaId
-                    + ": " + firstLine(e.getMessage()));
+            throw new IllegalArgumentException("value does not parse as JSON: " + firstLine(e.getMessage()));
         }
     }
 
@@ -823,7 +856,10 @@ public class SendRecord {
         }
         int schemaId = explicitId != null ? explicitId : framed.schemaId();
         require(schemaId >= 0, "--schema-id", "no frame id to fall back on; the payload is not framed - pass --schema-id");
-        return fetchSchemaById(opts.get("--registry-url").get(0), schemaId, new HashMap<>());
+        RegistrySchema fetched = fetchSchemaById(opts.get("--registry-url").get(0), schemaId, new HashMap<>());
+        require(!fetched.isJson(), "--registry-url", "registry reports schemaType JSON for schema id " + schemaId
+                + "; decode-avro decodes AVRO — for framed JSON, use 'record consume' or strip the frame and pipe to jq");
+        return fetched.avro(schemaId);
     }
 
     private static void consume(Map<String, List<String>> opts) {
@@ -846,7 +882,7 @@ public class SendRecord {
         props.put(ConsumerConfig.REQUEST_TIMEOUT_MS_CONFIG, "5000");
         applySasl(props, opts);
 
-        Map<Integer, Schema> schemaCache = new HashMap<>();
+        Map<Integer, RegistrySchema> schemaCache = new HashMap<>();
         long idleDeadline = System.currentTimeMillis() + timeoutMs;
         int printed = 0;
         try (KafkaConsumer<byte[], byte[]> consumer = new KafkaConsumer<>(props)) {
@@ -881,7 +917,7 @@ public class SendRecord {
         System.err.printf("consume: %d record(s)%n", printed);
     }
 
-    private static void printMember(ConsumerRecord<byte[], byte[]> record, String registryUrl, Map<Integer, Schema> cache) {
+    private static void printMember(ConsumerRecord<byte[], byte[]> record, String registryUrl, Map<Integer, RegistrySchema> cache) {
         StringBuilder header = new StringBuilder()
                 .append("partition=").append(record.partition())
                 .append(" offset=").append(record.offset())
@@ -909,8 +945,10 @@ public class SendRecord {
             return;
         }
         try {
-            Schema schema = fetchSchemaById(registryUrl, framed.schemaId(), cache);
-            String json = decodeToPrettyJson(schema, framed.payload());
+            RegistrySchema fetched = fetchSchemaById(registryUrl, framed.schemaId(), cache);
+            String json = fetched.isJson()
+                    ? decodeJsonFrame(framed.payload())
+                    : decodeToPrettyJson(fetched.avro(framed.schemaId()), framed.payload());
             System.out.println(header);
             System.out.println(json);
         } catch (IllegalArgumentException e) {

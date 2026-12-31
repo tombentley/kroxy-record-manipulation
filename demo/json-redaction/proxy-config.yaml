@@ -1,0 +1,110 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy: fetch-path (OUT_OF_CLUSTER) JsonRedaction for ONE consumer subject.
+#
+# The topic holds pristine payment records; redaction happens on the way OUT, never on the way
+# in. Clients produce to localhost:9199 (the proxy), which forwards to Kafka on localhost:9093 —
+# the broker's SASL_PLAINTEXT listener, SCRAM-SHA-512, with two dummy users (analytics and
+# fraud-investigator, deliberately committed to the rig). SaslInspection runs ahead of
+# RecordManipulation and observes the client↔broker exchange (SASL passthrough inspection — the
+# broker remains the authenticator; the proxy never terminates it) and builds the
+# User(<sasl authorized id>) principal. RecordManipulation matches clientSubject against it:
+# User(analytics) gets the redacted view; any other authenticated subject (e.g.
+# fraud-investigator) gets pristine bytes. The produce path is untouched by this config —
+# direction matches OUT_OF_CLUSTER only. An anonymous client cannot traverse this path at all
+# (the broker demands SCRAM on :9093); consumed directly at :9092 it is pristine too.
+#
+# __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
+# Confluent-compatibility API by default — http://localhost:8080/apis/ccompat/v7 — or the
+# Confluent Schema Registry at http://localhost:8081 with --registry confluent).
+# Do not run this file directly; use up.sh.
+#
+# The chain is the minimal one — SchemaResolution (head) → ReadJson → JsonRedaction — the same
+# shape as demo/avro-redaction. To conformance-gate first, insert SchemaValidation between
+# ReadJson and JsonRedaction; see the Proxy User reference's ordering rule (a check that reads
+# a value must run before the step that destroys it) — conformance is never JsonRedaction's job.
+#
+# The masks, on framed JSON, positions the fixtures exercise:
+#   $.card.number → "0000000000000000"   the PAN stand-in (a JSON string, spliced verbatim)
+#   $..cvv        → "000"                every cvv at any depth (here: exactly /card/cvv)
+#   $.card.holder → "***"                the cardholder name
+#   $.card.expiry → "1970-01-01"         a legible stand-in — JSON has no date type; the mask is
+#                                        not date-aware, there is nothing to be aware of
+# Untouched positions (id, amount, loyaltyTier, notes, meta) are never copied — the unselected
+# showcase. Every replacement is the configured JSON value, spliced verbatim; there is no
+# coercion and no position typing to coerce against.
+#
+# On failures: this manipulation's onError policy is `respond`. On the fetch path that rewrites
+# each failed partition in place — records=null and INVALID_RECORD — sibling partitions deliver
+# normally. The consumer observes the partition error; no half-masked member crosses.
+# (Masking itself cannot fail on record content — but a member the read step never saw fails
+# permanently, and so does a member that is not JSON. See the README.)
+#
+# This file is the framed, schemaful shape. The schemaless head-of-pipeline shape — ReadJson at
+# the head, no registry anywhere — is proxy-config.schemaless.yaml.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9093
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - sasl-inspection
+      - manipulation
+filterDefinitions:
+  - name: sasl-inspection
+    type: SaslInspection
+    config:
+      enabledMechanisms: [ "SCRAM-SHA-512" ]   # PLAIN stays disabled — no cleartext-password mechanism
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when:
+            direction: OUT_OF_CLUSTER
+            clientSubject:
+              containsPrincipal:
+                withType: io.kroxylicious.proxy.authentication.User
+                withName: analytics
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue   # one ApplyTo per member — add a second with recordKey to mask keys too
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: ReadJson   # 2. the member decoded once, at the read step
+                        - plugin: JsonRedaction      # 3. redact on the way out, never before
+                          config:
+                            masks:
+                              - path: $.card.number
+                                with: "0000000000000000"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"
+                              - path: $.card.expiry     # a string; JSON has no date type and the mask is not date-aware
+                                with: "1970-01-01"

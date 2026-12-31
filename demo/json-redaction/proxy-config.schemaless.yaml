@@ -1,0 +1,67 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy: the schemaless head-of-pipeline shape — JsonRedaction on unframed
+# JSON, produced through the proxy, with NO registry anywhere in the pipeline.
+#
+# Where proxy-config.yaml composes SchemaResolution → ReadJson → JsonRedaction behind a registry
+# (framed, fetch-path, per-subject), this file is the unframed produce-side sibling: ReadJson at
+# the head of an unframed pipeline, JsonRedaction behind it. The carried entry is optional — a
+# member carrying no identity is masked the same way; the schema document is never consulted, so
+# there is no dead-mask warning on this path (there is no schema to consult for one).
+#
+# Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
+# The produce path masks what crosses INTO the cluster — the natural shape for a schemaless topic.
+# To redact on the way out instead, change `direction: INTO_CLUSTER` to `OUT_OF_CLUSTER` and add a
+# `clientSubject` criterion — the mask list needs no changes. (Consumer-side then wants a SASL
+# listener to authenticate subjects against; see the main config.)
+#
+# Masks are identical to the main config (see proxy-config.yaml for the commentary).
+# Output: the bytes on the wire are re-encoded JSON — masked positions spliced, everything else
+# preserved verbatim; a record no path selects is returned reference-identical.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: ReadJson   # the head of an unframed pipeline — the member is parsed once, here
+                        - plugin: JsonRedaction
+                          config:
+                            masks:
+                              - path: $.card.number
+                                with: "0000000000000000"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"
+                              - path: $.card.expiry
+                                with: "1970-01-01"

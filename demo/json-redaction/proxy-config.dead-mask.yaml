@@ -1,0 +1,89 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config: masks[0] selects a field that does not exist in the schema
+# ($.card.pan — a typo of $.card.number). Unlike the Avro sibling (demo/avro-redaction's
+# zero-candidates, where the artifact is poisoned at the first record), the JSON dead-mask
+# verdict is a WARNING, never an error — JSON Schema is an open world, so the analysis
+# over-approximates to "candidate" everywhere it cannot decide, and what it can decide here is:
+# under this closed schema, no position $.card.pan can ever match.
+#
+# The proxy STARTS fine. At the first record under the schema id, the configured entries are
+# enumerated against the compiled schema document; masks[0] enumerates zero candidate positions,
+# so ONE WARN is logged naming masks[0], the path and the schema id — and the record flows
+# through with the PAN fully readable (and so does every record after it, under this schema id,
+# until the config is fixed — the other masks apply as usual). Never an error, never poisoning,
+# never per-record: a record is never failed, delayed or dropped by the analysis.
+#
+# (The schemas/payment.schema.json this demo registers is deliberately closed along the selected
+# path — additionalProperties: false on the root and on card — which is what makes the zero-candidate
+# answer decidable here. An open schema would log nothing.)
+#
+# Fix: correct the path and restart the proxy (demo/rig/up.sh with the main config).
+# Use with:
+#   demo/rig/up.sh --registry apicurio --config demo/json-redaction/proxy-config.dead-mask.yaml
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9093
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - sasl-inspection
+      - manipulation
+filterDefinitions:
+  - name: sasl-inspection
+    type: SaslInspection
+    config:
+      enabledMechanisms: [ "SCRAM-SHA-512" ]
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when:
+            direction: OUT_OF_CLUSTER
+            clientSubject:
+              containsPrincipal:
+                withType: io.kroxylicious.proxy.authentication.User
+                withName: analytics
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: ReadJson   # 2. the member decoded once, at the read step
+                        - plugin: JsonRedaction      # 3. masks[0] can never match — one WARN, records flow
+                          config:
+                            masks:
+                              - path: $.card.pan         # <-- no such field in schemas/payment.schema.json (it is 'number')
+                                with: "0000000000000000"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"
+                              - path: $.card.expiry
+                                with: "1970-01-01"

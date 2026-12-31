@@ -97,7 +97,7 @@ Javadoc is the contract.
 | FR-SR-06 | JSON Schemas compile per `$schema` (absent → 2020-12; unrecognised → content failure); remote `$ref`s are never fetched — the loader refuses every external resource, at compile time and at validation time. | `JsonSchemaCompiler`, `JsonSchemaParser`; `JsonSchemaCompilerTest#remoteRefIsNotFetchedAtCompileTime`, `JsonSchemaParserTest#remoteRefAtValidationFailsClosedAsDataAndNeverFetches` |
 | FR-PLG-05 | `JsonPatchApplication` strictly applies a startup-validated RFC 6902 patch; non-JSON input fails JSON steps permanently; a patch applied to nothing changes nothing reference-identically. | `JsonPatchApplication`, `JsonCodec#read`; `JsonPatchApplicationTest`, `JsonCodecTest` |
 | FR-SPI-02 / FR-SPI-03 | `PayloadCodec`/`CodecTag` implementation: tree sharing across steps with matching tags (`(JsonCodec.class, null)`) or re-encode on mismatch — never a correctness compromise. | `JsonCodec`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
-| UC-1 | Mask or remove JSON properties on produce or fetch. | `JsonMaskIT` (`manipulation-it`) |
+| UC-1 | Mask or remove JSON properties on produce or fetch. | `JsonMaskIT`, `JsonRedactionIT` (`manipulation-it`) |
 | UC-7 | Composed JSON steps on one member via `ApplyTo`/`Chain`. | `ChainTest` (`manipulation-steps`), `ApplyToBridgeFilterTest` (`manipulation-filter`) |
 | NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `spi.payload.package-info`; this module's javadoc |
 
@@ -106,7 +106,7 @@ domain-validation umbrella (`dev/plans/2026-12-domain-validation.md`, ADR 0026/0
 `manipulation-validation-check`) for the plugin, the conversion matrix and the framed/unframed modes; the
 redaction umbrella (`dev/plans/2026-12-json-redaction.md`, ADR 0024/0026) cites this module for `JsonRedaction`;
 do not mint IDs for check, multiplicity, masking or failure semantics here. Evidence for the as-built masking behaviour:
-`JsonRedactionTest`, `JsonRedactionFramedTest`, `JsonRedactionDeadMaskTest`.
+`JsonRedactionTest`, `JsonRedactionFramedTest`, `JsonRedactionDeadMaskTest`, and end to end (both pipeline shapes, both masked and warned-not-poisoned paths) in `JsonRedactionIT`.
 
 Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The framed shells and
 `JsonFramedShells` are exercised by `FramedShellsTest` (and by the edit plugins' framed-member tests); they land with the framing-pipeline work
