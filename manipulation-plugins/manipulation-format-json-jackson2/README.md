@@ -104,7 +104,7 @@ Javadoc is the contract.
 The domain-validation (`JsonDomainValidation`), redaction (`JsonRedaction`) and path-binding (`path`) parts own **no requirement IDs** — the
 domain-validation umbrella (`dev/plans/2026-12-domain-validation.md`, ADR 0026/0028) cites this module (with the engine in
 `manipulation-validation-check`) for the plugin, the conversion matrix and the framed/unframed modes; the
-redaction umbrella (`dev/plans/2026-12-json-redaction.md`, ADR 0024/0026) cites this module for `JsonRedaction`;
+redaction work (ADR 0024/0026) cites this module for `JsonRedaction`;
 do not mint IDs for check, multiplicity, masking or failure semantics here. Evidence for the as-built masking behaviour:
 `JsonRedactionTest`, `JsonRedactionFramedTest`, `JsonRedactionDeadMaskTest`, and end to end (both pipeline shapes, both masked and warned-not-poisoned paths) in `JsonRedactionIT`.
 
