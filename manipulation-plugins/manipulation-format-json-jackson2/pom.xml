@@ -21,7 +21,7 @@
     <artifactId>manipulation-format-json-jackson2</artifactId>
 
     <name>Record Manipulation — JSON Format (Jackson 2)</name>
-    <description>L2 JSON (Jackson 2) payload codec, the built-in JSON schema compiler and its PayloadParser artifact, ReadJson — the JSON arm of the payload pipeline's read stage — operations such as JsonRemoveProperties and JsonApplyPatch, the JsonNode path binding and the JsonDomainValidate domain-validation plugin.</description>
+    <description>L2 JSON (Jackson 2) payload codec, the built-in JSON schema compiler and its PayloadParser artifact, ReadJson — the JSON arm of the payload pipeline's read stage — operations such as JsonPropertyDeletion and JsonPatchApplication, the JsonNode path binding and the JsonDomainValidation domain-validation plugin.</description>
 
     <dependencies>
         <dependency>

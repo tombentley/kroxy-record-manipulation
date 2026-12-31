@@ -195,7 +195,7 @@ slices, `[a,b]`, scripts, `#number` segments — v1 has no expression language; 
 
 ## Replacement values (`with`) — YAML literal, coerced per position
 
-`with` binds as a Jackson `JsonNode` (like `JsonApplyPatch`); `withBase64` is the mutually-exclusive sibling
+`with` binds as a Jackson `JsonNode` (like `JsonPatchApplication`); `withBase64` is the mutually-exclusive sibling
 for bytes. Coercion against the position type carried by the walk:
 
 - integer → any int of matching width **and range** (`int32`…`uint64`); 64-bit-unsigned bounds validated
@@ -225,7 +225,7 @@ replaced with a conforming YAML literal.
 
 ## Plugin behaviour (`ProtobufMask`, payload-scope, nested in `ApplyTo`)
 
-Mirrors `AvroMask` under the framing-pipeline redesign: `Payload.Null` passes through reference-identical;
+Mirrors `AvroRedaction` under the framing-pipeline redesign: `Payload.Null` passes through reference-identical;
 `Payload.Empty` fails closed; a framed record reaches the plugin **only through `Deframe`** (raw protobuf
 bytes are a configuration error, fail closed); the deframed payload is tree-backed and tag-reused against the
 artifact codec (one parse per member across the chain); the mask pass walks the `DynamicMessage`; unless
@@ -325,7 +325,7 @@ re-encodes (`toByteArray`) and re-frames with the same id and **same message-ind
    in `manipulation-format-protobuf` (`{ id, messageIndexes (verbatim bytes) }` carried on the codec instance;
    encode = `toByteArray` + re-wrap); tests incl. malformed preamble, index out of range, multi-message FDSet.
 4. **`manipulation-protobuf-mask`** — module + pom + README: `ProtobufMask` plugin (config binding & startup
-   validation, registry plumbing mirroring `AvroMask`, mask pass, coercion engine incl. BigInteger uint64
+   validation, registry plumbing mirroring `AvroRedaction`, mask pass, coercion engine incl. BigInteger uint64
    range, `null`-clears, proto2 required rejection, oneof no-switch); unit tests: coercion matrix
    (int/long/uint64/float/double/bool/string/enum-symbol/enum-number/bytes-base64/null-clear/subtree/map/
    repeated/oneof; no decimal case), overlap ordering, no-match identity, framing/registry/conformance failure
@@ -358,7 +358,7 @@ re-encodes (`toByteArray`) and re-frames with the same id and **same message-ind
 - An unknown enum value present on the wire round-trips through a mask that does not touch it;
   `with: 7` replaces it by number; `with: "UNKNOWN_ENUM_VALUE_Color_7"` is rejected.
 - IT proves end-to-end masking on produce; failure modes (unframed, bad id, non-conformant) map as for
-  `AvroMask`/`SchemaRegistryValidate`.
+  `AvroRedaction`/`SchemaRegistryValidate`.
 
 ## Open questions (deliberately deferred, not silently decided)
 

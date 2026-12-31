@@ -22,11 +22,11 @@ This directory owns no requirements; it collects what the scenarios demonstrate,
 | ID | What is demonstrated | Where |
 |---|---|---|
 | UC-3 / FR-SR-01…04 | Conformance validation against a live registry (Avro + JSON Schema); `INVALID_RECORD`; tombstone default; named service | `schema-registry-validate/` |
-| — | Domain (business-rule) validation of JSON: unframed (schemaless) and framed (JSON Schema, registry-backed, composed after conformance) — predicates vs multiplicity; CEL compiled at startup | `json-domain-validate/` |
-| — | Framed Avro domain validation composed after conformance: predicates vs multiplicity; union `null`-branch coverage with a `this` cross-field invariant; map-position cardinality | `avro-domain-validate/` |
-| — | Avro artifact poisoning at first record (uncovered candidate, unreachable sub-check, zero candidates); `kind: any` rescue; startup vs record-time detection | `avro-domain-validate-exhaustiveness/` |
-| — | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed | `json-remove-properties/` |
-| — | Payload-scope transformation on framed Avro, on the fetch path: per-consumer redaction by SASL subject (`SaslInspection` + `clientSubject`); replacements coerced to the position's schema; deep scans; detection-time split | `avro-mask/` |
+| — | Domain (business-rule) validation of JSON: unframed (schemaless) and framed (JSON Schema, registry-backed, composed after conformance) — predicates vs multiplicity; CEL compiled at startup | `json-domain-validation/` |
+| — | Framed Avro domain validation composed after conformance: predicates vs multiplicity; union `null`-branch coverage with a `this` cross-field invariant; map-position cardinality | `avro-domain-validation/` |
+| — | Avro artifact poisoning at first record (uncovered candidate, unreachable sub-check, zero candidates); `kind: any` rescue; startup vs record-time detection | `avro-domain-validation-exhaustiveness/` |
+| — | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed | `json-property-deletion/` |
+| — | Payload-scope transformation on framed Avro, on the fetch path: per-consumer redaction by SASL subject (`SaslInspection` + `clientSubject`); replacements coerced to the position's schema; deep scans; detection-time split | `avro-redaction/` |
 | — | Record-scope transformation: static header stamping with `replace`/`whenAbsent` policies | `inject-header/` |
 | FR-ERR-03 | Failure detection: startup binding (unknown plugin/key, missing `minMatches`, CEL compile) vs record-time (`UNKNOWN_SERVER_ERROR` vs `INVALID_RECORD`) | `proxy-misconfiguration/` |
 
@@ -45,7 +45,7 @@ bytes, and (in `proxy-misconfiguration`) hostile configurations.
 | Destructive resets | `up.sh` reuses running containers (nothing is deleted on re-run); `down.sh` removes them; `work/` is disposable — all documented, none surprising in a rig |
 
 **Not a boundary:** most scenarios manipulate on the produce path (INTO_CLUSTER) — nothing here stops a
-producer pointed at 9092 directly; `avro-mask` manipulates on the fetch path instead, and its honest
+producer pointed at 9092 directly; `avro-redaction` manipulates on the fetch path instead, and its honest
 limit is the same shape. **Not a boundary:** the demo pins `kroxylicious-runtime` **0.25.1** to match the
 project's `kroxylicious.version` pin.
 
@@ -100,16 +100,16 @@ failure mode in about ten minutes.
 | Scenario | What it teaches |
 |---|---|
 | `schema-registry-validate/` | The flagship: framed Avro + JSON Schema conformance against a live registry; crafted rejections; tombstones and the fail-closed variant; registry ids, subjects, curl |
-| `json-domain-validate/` | Business-rule validation of JSON in both modes: unframed (schemaless, no registry) and framed (JSON Schema in a registry, composed after conformance) — predicates vs multiplicity (`minMatches`/`maxMatches`); CEL compiled at startup |
-| `avro-domain-validate/` | Business-rule validation on framed Avro (registry-backed), composed after conformance in a `Chain`: union `null`-branch coverage, cross-field `this` invariants, map-position cardinality |
-| `avro-domain-validate-exhaustiveness/` | The Avro-unique failure mode: schema-relative verdicts at artifact build — artifact poisoning at the first record, permanent and cached; the `kind: any` rescue |
-| `json-remove-properties/` | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed |
+| `json-domain-validation/` | Business-rule validation of JSON in both modes: unframed (schemaless, no registry) and framed (JSON Schema in a registry, composed after conformance) — predicates vs multiplicity (`minMatches`/`maxMatches`); CEL compiled at startup |
+| `avro-domain-validation/` | Business-rule validation on framed Avro (registry-backed), composed after conformance in a `Chain`: union `null`-branch coverage, cross-field `this` invariants, map-position cardinality |
+| `avro-domain-validation-exhaustiveness/` | The Avro-unique failure mode: schema-relative verdicts at artifact build — artifact poisoning at the first record, permanent and cached; the `kind: any` rescue |
+| `json-property-deletion/` | Payload-scope transformation: JSONPath redaction in flight; no-op paths; not-JSON fail-closed |
 | `inject-header/` | Record-scope transformation: static header stamping with `replace`/`whenAbsent` — the `ApplyTo` contrast |
 | `proxy-misconfiguration/` | When and how a broken proxy config is detected: startup (unknown plugin/key, missing `minMatches`, CEL error) vs record-time (registry down → retriable; unknown id → permanent), and how to read the log |
-| `avro-mask/` | Per-consumer fetch-path redaction of framed Avro: pristine in the topic, redacted on the way out for one SCRAM subject; masked records still schema-valid under the same schema id; where a broken mask dies — startup (`withBase64`), first record (zero-candidate poison), every record (uncoercible literal) |
+| `avro-redaction/` | Per-consumer fetch-path redaction of framed Avro: pristine in the topic, redacted on the way out for one SCRAM subject; masked records still schema-valid under the same schema id; where a broken mask dies — startup (`withBase64`), first record (zero-candidate poison), every record (uncoercible literal) |
 
-Suggested order: `schema-registry-validate` → `json-domain-validate` → `avro-domain-validate` →
-`avro-domain-validate-exhaustiveness` → `avro-mask` → `json-remove-properties` and
+Suggested order: `schema-registry-validate` → `json-domain-validation` → `avro-domain-validation` →
+`avro-domain-validation-exhaustiveness` → `avro-redaction` → `json-property-deletion` and
 `inject-header` (either order) → `proxy-misconfiguration`. Any scenario works standalone.
 
 ### Writing a new scenario (the contract)

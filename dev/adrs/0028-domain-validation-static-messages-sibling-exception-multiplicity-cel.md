@@ -14,8 +14,8 @@ Schema conformance (`SchemaRegistryValidate`) answers "does this payload match i
 contract. Business-domain rules ("this postcode is GB-shaped", "at most six phone numbers", "end ≥ start") are
 an operator's constraint, checked on data already vetted for shape. The domain-validation family — a shared
 check engine (`manipulation-validation-check`), per-format bindings (`manipulation-avro-path`,
-`manipulation-json-path`, and later `manipulation-protobuf-path`) and the plugins (`AvroDomainValidate`,
-`JsonDomainValidate`, and later `ProtobufDomainValidate`) — needed its load-bearing decisions recorded
+`manipulation-json-path`, and later `manipulation-protobuf-path`) and the plugins (`AvroDomainValidation`,
+`JsonDomainValidation`, and later `ProtobufDomainValidate`) — needed its load-bearing decisions recorded
 outside the plans that introduced it.
 
 ## Decision
@@ -116,6 +116,6 @@ outside the plans that introduced it.
 
 - The flat `{path, check, message}` entry shape (implemented in c849d8a) is superseded by the
   kind-discriminated nested form (ADR 0026); this ADR assumes ADR 0026 throughout.
-- `minMatches`/`maxMatches` for masking entries (`AvroMask`/`ProtobufMask` fail when a selection matches
+- `minMatches`/`maxMatches` for masking entries (`AvroRedaction`/`ProtobufMask` fail when a selection matches
   unexpectedly many — or zero — positions) is a demand-gated follow-up, not decided here.
 - Observe-only mode (count, pass) — demand-gated; problems-are-data makes it one flag.

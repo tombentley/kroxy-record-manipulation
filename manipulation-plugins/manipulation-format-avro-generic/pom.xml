@@ -24,7 +24,7 @@
     <description>L2 AVRO (generic datum tree) schema compiler for the schema registry, its strict
     PayloadParser artifact (pre-flight walk, materialising read), ReadAvro — the Avro arm of the
     payload pipeline's read stage (bounded binary decode, Avro JSON decode) — the Avro path binding,
-    the AvroDomainValidate and AvroMask domain plugins and the AvroSchemaEnumeration mode. Not part of the frozen SPI.</description>
+    the AvroDomainValidation and AvroRedaction domain plugins and the AvroSchemaEnumeration mode. Not part of the frozen SPI.</description>
 
     <dependencies>
         <!-- The schema model: SchemaCompiler, SchemaEntry, SchemaId, TreeType and the failure types -->

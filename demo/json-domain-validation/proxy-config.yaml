@@ -1,0 +1,64 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy: INTO_CLUSTER domain validation via ApplyTo nesting JsonDomainValidation.
+# Clients produce to localhost:9199 (the proxy); the proxy forwards to Kafka on localhost:9092.
+#
+# This file is the unframed mode: JsonDomainValidation runs without a registry — the member is
+# parsed as strict JSON and checked against the configured rules. The schemaful equivalent
+# (Confluent-framed JSON behind a SchemaValidation step) is proxy-config.framed.yaml;
+# see the README's Part 5.
+#
+# Two rules are configured, chosen to show both failure shapes:
+#   gb-postcode  required postcode in GB format — minMatches: 1 (absence fails), one string predicate
+#   phones-max   at most two well-formed phone numbers — maxMatches: 2 (excess fails), plus a predicate
+#                per number (a malformed number fails even below the limit)
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9092
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - manipulation
+filterDefinitions:
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      manipulations:
+        - when: { direction: INTO_CLUSTER }
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: JsonDomainValidation
+                    config:
+                      validations:
+                        - path: $.address.postcode
+                          code: gb-postcode
+                          minMatches: 1                # every record must carry a postcode
+                          checks:
+                            - kind: string
+                              check: "value.matches('^[A-Za-z]{1,2}[0-9][0-9A-Za-z]? ?[0-9][A-Za-z]{2}$')"
+                              message: postcode is not a GB format
+                        - path: $.phones[*]
+                          code: phones-max
+                          minMatches: 0                # optional, but…
+                          maxMatches: 2                # …never more than two
+                          checks:
+                            - kind: string
+                              check: "value.matches('^[+]?[0-9]{10,15}$')"
+                              message: phone must be 10-15 digits, optionally led by a +

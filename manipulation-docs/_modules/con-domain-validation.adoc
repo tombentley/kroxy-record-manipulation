@@ -10,7 +10,7 @@
 = Domain validation: business rules, not schema rules
 
 [role="_abstract"]
-`AvroDomainValidate` and `JsonDomainValidate` check *business* predicates — postcode formats,
+`AvroDomainValidation` and `JsonDomainValidation` check *business* predicates — postcode formats,
 numeric bounds, cross-field invariants — on values that the schema steps have already vetted.
 This module is how to think about writing those checks: what they are for, what they are not
 for, and where the boundary sits between conformance, validation and masking.
@@ -33,7 +33,7 @@ Steps cannot enforce ordering across `ApplyTo`s, so compose deliberately: resolv
 then the read step (the member is decoded exactly once), then `SchemaValidation` (the payload conforms), then the domain validator (the values
 satisfy your rules), then anything that destroys the values being checked — a mask turns a PAN
 into a stand-in and every later step sees the stand-in. The worked example lives in the
-Proxy User reference (`AvroDomainValidate`, `JsonDomainValidate`); the rule itself is one
+Proxy User reference (`AvroDomainValidation`, `JsonDomainValidation`); the rule itself is one
 paragraph in <<first-payload-scope>>.
 
 == Write a mask, not a fix-up

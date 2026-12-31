@@ -1,16 +1,16 @@
-# Plan — AvroMask demo, fetch path: per-consumer redaction, real decoding, a tighter Chain
+# Plan — AvroRedaction demo, fetch path: per-consumer redaction, real decoding, a tighter Chain
 
 > **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the head is `SchemaResolution → ReadAvro` (the `Deframe` name is gone; `ReadAvro` owns the declared-items bound and the pre-flight walk); references to the redundant `SchemaRegistryValidate` in the `Chain` now read `SchemaValidation`.
 
 
-**Status:** proposed 2026-12-29. Supersedes the current `demo/avro-mask/` shape added in 9a9a625.
+**Status:** proposed 2026-12-29. Supersedes the current `demo/avro-redaction/` shape added in 9a9a625.
 Design was settled in the 2026-12-29 evaluation (direction flip, subject targeting, decode tool,
 `SchemaRegistryValidate` removal); this plan is the execution.
 Amended 2026-12-29 (owner): demo schema improvement added as its own task — money in minor units,
 card expiry as a logical date.
 Amended 2026-12-29 (owner): extra task T5 — showcase masking of the logical-date expiry.
 
-**Goal.** Re-aim `demo/avro-mask/` at the use case the plugin is actually built for: the topic holds
+**Goal.** Re-aim `demo/avro-redaction/` at the use case the plugin is actually built for: the topic holds
 **pristine** payment records and redaction happens **on the fetch path**, shown for **one designated
 consumer subject** (a SCRAM user `analytics`), with the consumer **decoding the Avro back to text** instead
 of staring at mojibake. The demo schema is improved in the same pass: `amount` becomes integer minor units
@@ -27,7 +27,7 @@ enforces conformance at the head; see Settled decision 3).
   and must not overclaim a deny-by-default posture. If a deny-list ever becomes required, that is a
   filter feature, not a demo tweak.
 - **No revival of INTO_CLUSTER masking here.** INTO_CLUSTER masking loses its only showcase with this
-  flip (owner accepted this 2026-12-29). The mechanism is unchanged and covered by `manipulation-avro-mask`
+  flip (owner accepted this 2026-12-29). The mechanism is unchanged and covered by `manipulation-avro-redaction`
   tests and the ordering sibling demos; we do not keep a second scenario just to re-show it.
 - **No authentication for other demos.** The SASL listener and SCRAM users are additive, unused by every
   other scenario, and the registry is untouched.
@@ -70,11 +70,11 @@ enforces conformance at the head; see Settled decision 3).
    Anonymous consumers and `fraud-investigator` see raw data — inherent to positive matching; the demo
    documents it as such, it is not a bug to fix.
 3. **`SchemaRegistryValidate` removed from the `Chain`** — all four configs become
-   `Deframe → AvroMask`. Deframe's Javadoc: a payload not conforming to its schema fails the member as
+   `Deframe → AvroRedaction`. Deframe's Javadoc: a payload not conforming to its schema fails the member as
    `SchemaConformanceException` at the head (screening-free pipelines are explicitly supported), so
    `SchemaRegistryValidate` re-checks the one thing the head just enforced — and as the owner noted,
    validation belongs INTO_CLUSTER anyway. The conformance-then-destroy ordering lesson lives on in
-   `demo/avro-domain-validate` (referenced from the README), and Part 4 of the current walkthrough
+   `demo/avro-domain-validation` (referenced from the README), and Part 4 of the current walkthrough
    ("ordering: conformance before masking") is retired, not reworked.
 4. **Real decoding in the consumer, via a new rig tool verb — not the console consumer.**
    `kafka-console-consumer --property value.deserializer=…` was evaluated and rejected: the apache/kafka
@@ -132,13 +132,13 @@ documents `clientSubject`). Files touched, by task:
   idempotent SCRAM user bootstrap via `kafka-configs --alter --entity-type users`), `demo/rig/send/SendRecord.java`
   (`--sasl-*` options for `send` and `consume`), `demo/rig/README.md` (ports/threat model), `demo/rig/pom.xml`
   (+1 dependency).
-- T3: `demo/avro-mask/schemas/payment.avsc`, `demo/avro-mask/records/*.json`,
-  `demo/avro-mask/proxy-config.coercion-failure.yaml`, `demo/rig/send/SendRecord.java` (logical-type support),
-  `demo/avro-mask/README.md` (targeted line edits: fixtures table, Part 5c, "plain primitives" bullet,
+- T3: `demo/avro-redaction/schemas/payment.avsc`, `demo/avro-redaction/records/*.json`,
+  `demo/avro-redaction/proxy-config.coercion-failure.yaml`, `demo/rig/send/SendRecord.java` (logical-type support),
+  `demo/avro-redaction/README.md` (targeted line edits: fixtures table, Part 5c, "plain primitives" bullet,
   threat-model fixture rows — the expiry is dummy fixture data like the test PANs) — the end-to-end
   rewrite stays in T4.
-- T4: `demo/avro-mask/proxy-config*.yaml` (×4), `demo/avro-mask/README.md`, `demo/README.md`.
-- T5: `demo/avro-mask/proxy-config*.yaml` (×4, one mask appended each), `demo/avro-mask/README.md`
+- T4: `demo/avro-redaction/proxy-config*.yaml` (×4), `demo/avro-redaction/README.md`, `demo/README.md`.
+- T5: `demo/avro-redaction/proxy-config*.yaml` (×4, one mask appended each), `demo/avro-redaction/README.md`
   (surgical line edits only).
 
 ## Task breakdown (one PR each)
@@ -157,18 +157,18 @@ documents `clientSubject`). Files touched, by task:
    final schema once, not be revisited.
 4. **Demo rework** — flip all four configs to `OUT_OF_CLUSTER` with the `SaslInspection` filter and the
    `clientSubject` criterion (happy-path config), drop `SchemaRegistryValidate`, rewrite
-   `demo/avro-mask/README.md` end-to-end: pristine-in-topic story, two-consumer/two-view comparison as the
+   `demo/avro-redaction/README.md` end-to-end: pristine-in-topic story, two-consumer/two-view comparison as the
    centrepiece (`record consume --as analytics` vs `--as fraud-investigator`), failures on the fetch path
    (startup / poison / every record — how each surfaces to a consumer now), Part 4 retired, threat model
    gains the positive-match caveat and the "fetch-path redaction applies however the record arrived"
    change to the bypass row, requirements table, `See also` (drop `schema-registry-validate`, point
-   ordering at `avro-domain-validate`). Update `demo/README.md` scenario lines.
+   ordering at `avro-domain-validation`). Update `demo/README.md` scenario lines.
 5. **Showcase logical-date redaction** — add `expiry` to the masks to show the coercion engine's actual
    contract, which is wire-typed, not calendar-typed. **The mask literal is an epochDay int**:
    `- { path: $.card.expiry, with: 0 }` (`0` = 1970-01-01 — an unmistakable stand-in, never a plausible
    expiry). ISO strings are **rejected** for `int` positions by the coercion engine
    (`stringAndBooleanNeverCoerceToInt`; integer literals coerce into `logicalType: date` int positions,
-   cf. `MaskCoercionTest.integerCoercesToStampAndDayLogicalTypes`), so `with: "2029-12-31"` would fail
+   cf. `RedactionCoercionTest.integerCoercesToStampAndDayLogicalTypes`), so `with: "2029-12-31"` would fail
    every record at 5c-style coercion time — deliberately *not* how the demo shows this. Teaching points
    for the README: (a) the mask knows wire types, not calendars — dates are ints on the wire, and the
    stand-in's meaning is supplied by the position's logical type, not by the YAML literal; (b) the
@@ -179,7 +179,7 @@ documents `clientSubject`). Files touched, by task:
    the README's 5c story intact; `masks[3]` appended in `bad-base64` and `zero-candidates`, whose failure
    indices are `masks[0]`/binding-time and unaffected). `fraud-investigator` view shows the fixture date;
    `analytics` shows `1970-01-01`. Requirements table gains a row citing the coercion-table evidence
-   (`MaskCoercionTest#integerCoercesToStampAndDayLogicalTypes`). README line edits: Part 2/3 outputs
+   (`RedactionCoercionTest#integerCoercesToStampAndDayLogicalTypes`). README line edits: Part 2/3 outputs
    table, masks comment header, the "positions the mask doesn't select" bullet (the unselected showcase
    is now carried by `id`/`amount`/`loyaltyTier`/`notes`/`meta` alone).
    Rejected: ISO-string coercion into date positions (engine is wire-typed; would be new module behaviour,
@@ -304,7 +304,7 @@ decode path must render the stand-in date); T6 requires T5.
   IllegalStateException for unlisted codes), so `consume` prints a `FAILED` line naming the offset; failure
   ordering in the walkthrough keeps the non-conformant fixture last because it bricks the partition for
   everyone. Offline verification only (no Podman in the authoring session): the four configs deserialize
-  against the project's own config records (direction, clientSubject, masks, Deframe/AvroMask chain); the
+  against the project's own config records (direction, clientSubject, masks, Deframe/AvroRedaction chain); the
   walkthrough's produce/consume flows and the log-line expectations are unverified — bring-up on both
   registries is outstanding and may amend this note.]**
   **[T4, bring-up 2026-12-29 (podman available, both registries): the whole walkthrough passes under

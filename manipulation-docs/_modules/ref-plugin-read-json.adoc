@@ -38,7 +38,7 @@ Two shapes are accepted — the schemaless shape is the new capability the fused
             config:
               readFeatures: { ALLOW_JAVA_COMMENTS: true }    # optional; JsonReadFeature by enum-constant name
               deserializationFeatures: { FAIL_ON_READING_DUP_TREE_KEY: false }   # optional; DeserializationFeature by enum-constant name
-          - plugin: JsonRemoveProperties
+          - plugin: JsonPropertyDeletion
             config: { remove: ["$.card.cvv"] }
 ----
 

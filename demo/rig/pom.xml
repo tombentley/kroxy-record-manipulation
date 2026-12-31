@@ -56,8 +56,8 @@
       <artifactId>manipulation-format-json-jackson2</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
-    <!-- JsonDomainValidate ships inside manipulation-format-json-jackson2 (with the check engine and the JSON path binding). -->
-    <!-- AvroDomainValidate ships inside manipulation-format-avro-generic (the check engine and the AVRO path binding ride with it). -->
+    <!-- JsonDomainValidation ships inside manipulation-format-json-jackson2 (with the check engine and the JSON path binding). -->
+    <!-- AvroDomainValidation ships inside manipulation-format-avro-generic (the check engine and the AVRO path binding ride with it). -->
     <!-- manipulation-frame — the SchemaResolution (and Reframe) steps. Required ahead of every framed step:
          without it on the proxy classpath every framed scenario dies at startup with
          "Unknown plugin instance for name 'SchemaResolution'". -->
@@ -66,7 +66,7 @@
       <artifactId>manipulation-frame</artifactId>
       <version>0.1.0-SNAPSHOT</version>
     </dependency>
-    <!-- SaslInspection — the filter the avro-mask scenario uses to make the client's authenticated
+    <!-- SaslInspection — the filter the avro-redaction scenario uses to make the client's authenticated
          principal available to clientSubject matchers (OUT_OF_CLUSTER fetch-path redaction).
          Discovered through the proxy runtime's plugin registry, so it must be on the proxy classpath:
          without it the proxy dies at startup with "Unknown plugin instance for name 'SaslInspection'". -->
@@ -75,7 +75,7 @@
       <artifactId>kroxylicious-sasl-inspection</artifactId>
       <version>0.25.1</version>
     </dependency>
-    <!-- AvroMask ships inside manipulation-format-avro-generic (the AVRO path binding and the coercion engine ride with it). -->
+    <!-- AvroRedaction ships inside manipulation-format-avro-generic (the AVRO path binding and the coercion engine ride with it). -->
     <!-- Needed by the record tool (SendRecord) to produce records; also on the proxy classpath
          so the demo runs one classpath for everything. -->
     <dependency>

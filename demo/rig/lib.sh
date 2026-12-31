@@ -26,7 +26,7 @@ RIG_NETWORK_MODE="${RIG_NETWORK_MODE:-host}"
 KAFKA_PORT=9092
 KAFKA_SASL_PORT=9093
 # The apache/kafka image's built-in default binds the KRaft controller on :9093, so the rig moves it to
-# :9094 to make room for the SASL_PLAINTEXT listener the avro-mask scenario needs (see README).
+# :9094 to make room for the SASL_PLAINTEXT listener the avro-redaction scenario needs (see README).
 KAFKA_CONTROLLER_PORT=9094
 APICURIO_PORT=8080
 CONFLUENT_PORT=8081

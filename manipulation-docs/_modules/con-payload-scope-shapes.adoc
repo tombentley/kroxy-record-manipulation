@@ -32,7 +32,7 @@ four-stage pipeline for schemaful members: **resolve** — `SchemaResolution` at
 identity at the head (framed members: strip the framing and fetch the entry; unframed members: attach
 the configured schema) and never parses; **read** — `ReadAvro`/`ReadJson` decode the bytes to a tree,
 exactly once; **operate** — the schema-aware steps (`SchemaValidation`, the domain validators,
-`AvroMask`) consume the carried tree; **write** — the boundary re-encodes via the carried codec (an
+`AvroRedaction`) consume the carried tree; **write** — the boundary re-encodes via the carried codec (an
 unedited member ships its original bytes verbatim), or an explicit writer step normalises the encoding.
 Your plugin belongs to one of these stages by what it reads: `Payload.Bytes` means "before the read",
 `Payload.SchemaTagged` means "after resolve, before read", `Payload.Tree` means "after read". Payload
@@ -42,7 +42,7 @@ permanent mis-wiring naming the missing step, never as a silently skipped member
 *Ordering conformance, domain checks and mutation.* Steps cannot enforce ordering across
 `ApplyTo`s or `Chain`s, so when a pipeline both checks and destroys values, compose
 deliberately: **resolve** (`SchemaResolution`) **→ read** (`ReadAvro`/`ReadJson`) **→
-conformance** (`SchemaValidation`) **→ domain validation** (`AvroDomainValidate`/`JsonDomainValidate`)
+conformance** (`SchemaValidation`) **→ domain validation** (`AvroDomainValidation`/`JsonDomainValidation`)
 **→ masking/encryption**. The resolving step sits at the head — everything behind it sees a
 member whose schema identity rides the payload; the read step decodes it exactly once. The rules of thumb: a check belongs on conforming data — run it after
 conformance so it can trust the tree; a check that reads a value belongs before the step that
@@ -50,5 +50,5 @@ destroys it — a mask turns a PAN into a fixed-length stand-in, and every downs
 the stand-in. The two failure classes stay distinct by construction — a payload that fails its
 schema raises `SchemaConformanceException`; a member that breaks an operator-authored rule
 raises `ValidationException` — attribution travels on the exception type, never on message
-text. Full worked ordering examples live in the Proxy User reference (`AvroDomainValidate`,
-`JsonDomainValidate`, `AvroMask`).
+text. Full worked ordering examples live in the Proxy User reference (`AvroDomainValidation`,
+`JsonDomainValidation`, `AvroRedaction`).

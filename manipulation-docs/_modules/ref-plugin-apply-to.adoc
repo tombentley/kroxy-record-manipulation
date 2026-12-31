@@ -23,7 +23,7 @@ payload-scope steps on the member, nest a `Chain` (see <<chain>>).
   config:
     recordMember: recordValue  # recordKey | recordValue | headersWithKey(<name>) — the name is exact, case-sensitive
     via:                       # required: the payload-scope step to apply
-      plugin: JsonRemoveProperties
+      plugin: JsonPropertyDeletion
       config: { remove: ["$.card.cvv"] }
 ----
 

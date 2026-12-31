@@ -13,9 +13,9 @@ Parent POM (`packaging: pom`) of the four plugin modules shipped by this reposit
 - `frame` (`manipulation-frame`) — the framing-pipeline steps: `SchemaResolution` (resolve + attach the
   carried schema entry) and `Reframe` (re-tag for a target registry content id, optional encoding change).
 - `format-json-jackson2` (`manipulation-format-json-jackson2`) — the JSON flavour: codec, compiler,
-  `ReadJson`/`WriteJson`, the Jackson 2 tree manipulations and the `JsonDomainValidate` plugin.
+  `ReadJson`/`WriteJson`, the Jackson 2 tree manipulations and the `JsonDomainValidation` plugin.
 - `format-avro-generic` (`manipulation-format-avro-generic`) — the Avro flavour: codec, compiler,
-  `ReadAvro`/`WriteAvro`, the Avro path binding, `AvroDomainValidate` and `AvroMask`.
+  `ReadAvro`/`WriteAvro`, the Avro path binding, `AvroDomainValidation` and `AvroRedaction`.
 
 It also carries the two build-enforcement rules (W1–W2) every child builds under — see Architecture and
 decisions — so the boundary holds for new plugin modules as well as the current four.
@@ -24,7 +24,7 @@ decisions — so the boundary holds for new plugin modules as well as the curren
 
 **Not an API at all.** This is a POM aggregator: there are no sources, nothing to link against, and no
 Proxy User-facing identifier. The Proxy User-facing identifiers are the plugin type names in the children
-(`Chain`, `ApplyTo`, `SchemaResolution`, `ReadJson`, `AvroDomainValidate`, …); the configuration contract of
+(`Chain`, `ApplyTo`, `SchemaResolution`, `ReadJson`, `AvroDomainValidation`, …); the configuration contract of
 each child is its `.config` package — see the child READMEs.
 
 ## Requirements

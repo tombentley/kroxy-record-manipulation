@@ -20,8 +20,8 @@ that consume it. Nothing outside this repository should link against it. The pub
 `CompiledValidation`, `CelCheck`, `CheckValues`, `PositionSignature`, `ProblemCollector`,
 `CheckCompileException`, `ZeroCandidatePositionsException`. Javadoc is the contract — read the package
 documentation first; it states the compilation and failure semantics in one place. No Proxy User-facing
-identifier of its own: it is consumed by the domain-validation plugins (`AvroDomainValidate`,
-`ProtobufDomainValidate`, `JsonDomainValidate`).
+identifier of its own: it is consumed by the domain-validation plugins (`AvroDomainValidation`,
+`ProtobufDomainValidate`, `JsonDomainValidation`).
 
 ## Requirements
 

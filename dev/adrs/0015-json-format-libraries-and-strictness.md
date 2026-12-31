@@ -24,10 +24,10 @@ parsing of payloads.
   via `readFeatures`/`deserializationFeatures`.
 - **A carried tree is never mutated in place.** Change detection keeps an unchanged result
   reference-identical, preserving the splice path (ADR 0011).
-- `JsonRemoveProperties`: a path that matches nothing, or doesn't fit the document's shape, is a
+- `JsonPropertyDeletion`: a path that matches nothing, or doesn't fit the document's shape, is a
   no-op, not an error. Only an unparseable payload fails the record. Paths must start with `$`;
   whole-document paths and negative indices are rejected at startup.
-- `JsonApplyPatch`: the patch is configured as a YAML-native list of operations, not JSON embedded in
+- `JsonPatchApplication`: the patch is configured as a YAML-native list of operations, not JSON embedded in
   a string, and is validated operation by operation at startup. A failing `test` or an unresolvable
   pointer fails the record.
 

@@ -35,7 +35,7 @@ filterDefinitions:
                 config:
                   recordMember: recordValue
                   via:
-                    plugin: JsonDomainValidate
+                    plugin: JsonDomainValidation
                     config:
                       validations:
                         - path: $.address.postcode

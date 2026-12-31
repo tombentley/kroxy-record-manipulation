@@ -230,7 +230,7 @@ Config (breaking):
 Modules and plugins:
 
 - `manipulation-format-json` → `manipulation-format-json-jackson2` (module, artifactId and packages,
-  `7571916`). `JsonRemoveProperties` and `JsonApplyPatch` move into per-transformation packages
+  `7571916`). `JsonPropertyDeletion` and `JsonPatchApplication` move into per-transformation packages
   (`b075a11`); plugin names are unchanged.
 - **New `Chain` plugin** (ADR 0013).
 - **New `manipulation-framing-confluent` module**, unfrozen (ADR 0016). Apicurio is supported via
@@ -246,7 +246,7 @@ Modules and plugins:
 Behaviour (from the #15 review, `f9254b1`):
 
 - Strict JSON parsing by default, with `readFeatures` / `deserializationFeatures` overrides.
-  `JsonRemoveProperties` rejects whole-document paths and negative indices at startup.
+  `JsonPropertyDeletion` rejects whole-document paths and negative indices at startup.
 - Decode-time header-count caps.
 - Avro per-record item budget (`avroMaxDecodedItems`). Avro type errors are poison-cached.
 - A step-raised `StepFailure` is re-attributed to that step.

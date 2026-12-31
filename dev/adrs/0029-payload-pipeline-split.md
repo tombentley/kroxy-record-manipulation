@@ -52,7 +52,7 @@ zero-marshalling) were the goals; the fused head could not deliver them without 
    Id-only payloads are unsupported; a third-party resolver producing one fails at the first consuming
    step like any malformed payload. (Owner rulings D3, A1/A2/A3.)
 4. **Retagging is design-only in this change.** The SPI javadoc documents the pair invariant as the
-   contract a schema-changing plugin relies on; no retag hook and no built-in retag plugin ship. `AvroMask`
+   contract a schema-changing plugin relies on; no retag hook and no built-in retag plugin ship. `AvroRedaction`
    stays schema-preserving. (Owner ruling D4.)
 5. **Identity is a typed, methodless-ish `SchemaId`** — an interface, value-semantic equality, `toString()`
    only (`ContentId(int)`, `GlobalId32(int)`, `FileSchemaId(rawType, sha256Hex)`; third parties may add
@@ -138,7 +138,7 @@ zero-marshalling) were the goals; the fused head could not deliver them without 
   Pre-freeze; recorded in `docs/spi-compatibility.adoc` `[#pre-freeze-changes]`.
 - **`manipulation-core` is a merge** of three modules — mechanical, no behaviour change; the plugin rework
   landed after it in the same plan.
-- **Domain validators keep their own `service:`** — `AvroMask`/`AvroDomainValidate`/`JsonDomainValidate`
+- **Domain validators keep their own `service:`** — `AvroRedaction`/`AvroDomainValidation`/`JsonDomainValidation`
   re-resolve the carried id at record time by design (the fetch-path use case; this is why their
   `service:` stayed). Everything that *requires* a registry at the head names it on `SchemaResolution`
   only.
@@ -168,7 +168,7 @@ zero-marshalling) were the goals; the fused head could not deliver them without 
   header framing are the in-scope families.
 - **`encoding:` on the resolver's `schema:` block** — the resolver attaches identity, not wire format;
   encoding moved to `ReadAvro`. (As-built correction to the PR-2 sketch.)
-- **A `retag` SPI hook and a built-in schema-changing plugin** — design-only this change (D4); `AvroMask`
+- **A `retag` SPI hook and a built-in schema-changing plugin** — design-only this change (D4); `AvroRedaction`
   stays schema-preserving until the hook lands as its own follow-up.
 - **Typed-id parsing from configuration** (`framing: confluent, targetId: "ContentId:123"`) — `Reframe`
   binds a wide JSON number, non-negative at binding, signed-int32 enforced at record time; no stringly
@@ -195,14 +195,14 @@ zero-marshalling) were the goals; the fused head could not deliver them without 
   renamed `missing-schema-resolution.yaml`; all framed demos re-walked in the rig.
 - Failure messages carry code + locator only; the `recordErrors` and log rules are unchanged.
 - 2026-12-30 (owner-approved follow-up): the byte-path fallback in the fetch-path plugins is gone.
-  `AvroMask`, `AvroDomainValidate` and `JsonDomainValidate` consume the carried tree (admissibility-gated via
+  `AvroRedaction`, `AvroDomainValidation` and `JsonDomainValidation` consume the carried tree (admissibility-gated via
   the entry's artifact); a byte-carrying non-tree member fails permanently naming the missing step; `service:`
   is dropped from all three — completing this ADR's "one fetch per member at the head, zero downstream"
   consequence, and superseding the "Domain validators keep their own `service:`" consequence above (the
   fetch-path plugins now hold no registry handle at record time, exactly as `SchemaValidation` does).
-  `avroMaxDecodedItems:` moved wholesale onto `ReadAvro` (already its home); `JsonDomainValidate`'s `treeType:`
-  is gone with it (the pin warning derives from the entry). The JSON edit plugins (`JsonApplyPatch`,
-  `JsonRemoveProperties`) re-tag edited members with the member's own framing shell — framing and identity ride
+  `avroMaxDecodedItems:` moved wholesale onto `ReadAvro` (already its home); `JsonDomainValidation`'s `treeType:`
+  is gone with it (the pin warning derives from the entry). The JSON edit plugins (`JsonPatchApplication`,
+  `JsonPropertyDeletion`) re-tag edited members with the member's own framing shell — framing and identity ride
   an edit verbatim; they previously dropped both at the boundary. Unframed-member support (`SchemaResolution`
-  configured-schema mode) works end to end in all three plugins for the first time; `AvroMask` gained
+  configured-schema mode) works end to end in all three plugins for the first time; `AvroRedaction` gained
   `encoding: binary|json` for the unobservable unframed encoding.

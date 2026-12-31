@@ -57,7 +57,7 @@ class FetchSideIT extends BaseIT {
                                 "config", Map.of(
                                         "recordMember", "recordValue",
                                         "via", Map.of(
-                                                "plugin", "JsonRemoveProperties",
+                                                "plugin", "JsonPropertyDeletion",
                                                 "config", Map.of("remove", List.of("$.card.cvv"))))))))));
     }
 

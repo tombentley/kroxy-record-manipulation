@@ -16,9 +16,9 @@ core and the ADRs filed from it) and, per format, on the path binding landed by 
 (`manipulation-avro-path` / `manipulation-protobuf-path`) or by the JSON plan (`manipulation-json-path`).
 
 **2026-12-29 update:** the Avro and JSON legs are implemented (`manipulation-avro-validate`,
-`manipulation-json-validate`; `AvroDomainValidateIT` and `JsonDomainValidateIT` both carry the umbrella's
+`manipulation-json-validate`; `AvroDomainValidationIT` and `JsonDomainValidationIT` both carry the umbrella's
 produce-side assertions including `minMatches`/`maxMatches`/`maxMatches: 0`). Task 5's docs/ADR items landed:
-the proxy-user-reference `JsonDomainValidate` entry, the developer-guide section
+the proxy-user-reference `JsonDomainValidation` entry, the developer-guide section
 (`con-domain-validation.adoc`), the option-A failure-message note, and ADR 0028 (message policy,
 `ValidationException` vs `SchemaConformanceException`, multiplicity, CEL admission). The plan deletion still
 awaits the protobuf leg. The `{plugin, outcome}` metric contract for the family is recorded in ADR 0028 as an
@@ -212,7 +212,7 @@ the Proxy User, not by the producer, and fail-closed at the proxy.
      an ordinary match that `kind: "null"` (or `any`) covers explicitly.
 8. **Ordering: conformance first, domain validation second, masking/encryption last.** Business checks run on
    conforming data (post-`SchemaRegistryValidate`), before anything destroys the values being checked
-   (`AvroMask`/`ProtobufMask`, `FieldEncrypt`). The plugins cannot enforce ordering across steps; the developer
+   (`AvroRedaction`/`ProtobufMask`, `FieldEncrypt`). The plugins cannot enforce ordering across steps; the developer
    guide and the proxy-user-reference state it, and example configs show it.
 9. **Unmatched-at-runtime problems never carry values; messages never carry values — end of story.** The
    `ValidationProblem` bounds/escaping apply unchanged; locator (RFC 6901, property names) is the accepted
@@ -351,7 +351,7 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
    failure classes with distinct causes; metrics and docs must not collapse them into one "validation failed"
    label.
 10. **Zero-candidate artifact poisoning is family-wide.** ✓ Ruled 2026-12-21: the masking plugins
-    (`AvroMask`/`ProtobufMask`) and `FieldEncrypt` adopt the same Decision 6 mechanism (selector enumeration
+    (`AvroRedaction`/`ProtobufMask`) and `FieldEncrypt` adopt the same Decision 6 mechanism (selector enumeration
     at artifact-build; zero candidates ⇒ poisoned artifact; permanent failure naming entry + schema id;
     startup check when the schema is pinned). Record-level absence of an optional position passes — poisoning
     only fires when *no* record under the schema could ever match. The JSON format keeps the degraded form
@@ -408,10 +408,10 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 2. **Avro** — see `2026-12-domain-validation-avro.md`.
 3. **Protobuf** — see `2026-12-domain-validation-protobuf.md`.
 4. **JSON** — see `2026-12-domain-validation-json.md`.
-5. **IT + docs + ADR** — `DomainValidateIT` (produce-side: valid record passes, invalid fails `INVALID_RECORD`
+5. **IT + docs + ADR** — `DomainValidationIT` (produce-side: valid record passes, invalid fails `INVALID_RECORD`
    with locator + static message; unrelated member untouched; `minMatches: 1` rejects an absent position;
    `maxMatches: 1` rejects a duplicated position; `maxMatches: 0` asserts absence);
-   proxy-user-reference entries (`AvroDomainValidate`, `ProtobufDomainValidate`, `JsonDomainValidate`);
+   proxy-user-reference entries (`AvroDomainValidation`, `ProtobufDomainValidate`, `JsonDomainValidation`);
    developer-guide section
    (ordering rule; "write a mask, not a fix-up"; conformance vs business-rule failure attribution;
    min/max multiplicity idiom with the phone/spouse/jobs examples);
@@ -466,7 +466,7 @@ Payload-scope step, nested in `ApplyTo` (`recordMember: recordKey|recordValue`).
 - Exact decimal predicates (`decimal_eq`, `decimal_cmp`) — or a Java backend — for scale-sensitive business
   rules; demand-gated.
 - Observe-only mode (metric + pass) and violation-counting aggregation beyond the log line — demand-gated.
-- `minMatches`/`maxMatches` bounds for masking entries (the same match-set counting could make `AvroMask`/
+- `minMatches`/`maxMatches` bounds for masking entries (the same match-set counting could make `AvroRedaction`/
   `ProtobufMask` fail when a selection matches unexpectedly many — or zero — positions) — demand-gated
   follow-up; not decided in this plan.
 - Whether schema-conformance and domain validation should ever merge into one plugin with two rule lists —

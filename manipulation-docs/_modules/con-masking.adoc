@@ -10,7 +10,7 @@
 = Masking: replace the value, keep the shape
 
 [role="_abstract"]
-`AvroMask` is the step for when the answer to a validation failure is not "reject the record"
+`AvroRedaction` is the step for when the answer to a validation failure is not "reject the record"
 but "change the value" — hide a PAN, blank a CVV, substitute a stand-in. This module is how
 to think about it: what it guarantees, and the one message-policy rule every failure message
 it emits obeys.

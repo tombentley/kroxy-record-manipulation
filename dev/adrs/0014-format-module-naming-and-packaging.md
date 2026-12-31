@@ -20,7 +20,7 @@ We also had to decide how transformations relate to codec modules.
   flavours never co-exist on one classpath. Trees are not portable across flavours, and flavours share
   no conditional code — they are separate implementations.
 - Transformations ship **co-located in the flavour module, each in its own package**
-  (`…jackson2.removeproperties`, `…jackson2.applypatch`). The codec and shared helpers sit in the
+  (`…jackson2.propertydeletion`, `…jackson2.patchapplication`). The codec and shared helpers sit in the
   module's root package.
 - The codec module is the supported dependency for third-party format plugins. Its codec surface and
   the conformance kit must stay easy to consume.

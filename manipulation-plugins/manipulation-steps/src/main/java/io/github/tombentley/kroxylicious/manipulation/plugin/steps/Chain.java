@@ -44,9 +44,9 @@ import static org.slf4j.LoggerFactory.getLogger;
  *       plugin: Chain
  *       config:
  *         steps:
- *           - plugin: JsonRemoveProperties
+ *           - plugin: JsonPropertyDeletion
  *             config: { remove: ["$.card.cvv"] }
- *           - plugin: JsonApplyPatch
+ *           - plugin: JsonPatchApplication
  *             config:
  *               patch: [ { op: replace, path: /card/token, value: "***" } ]
  * }</pre>

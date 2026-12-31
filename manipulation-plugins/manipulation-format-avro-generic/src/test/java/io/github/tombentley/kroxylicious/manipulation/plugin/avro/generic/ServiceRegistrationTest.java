@@ -12,8 +12,8 @@ import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.mask.AvroMask;
-import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.validate.AvroDomainValidate;
+import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.redaction.AvroRedaction;
+import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.validation.AvroDomainValidation;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompiler;
 
@@ -46,6 +46,6 @@ class ServiceRegistrationTest {
                 .filter(name -> name.startsWith("io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic."))
                 .collect(Collectors.toSet()))
                 .containsExactlyInAnyOrder(ReadAvro.class.getName(), WriteAvro.class.getName(),
-                        AvroDomainValidate.class.getName(), AvroMask.class.getName());
+                        AvroDomainValidation.class.getName(), AvroRedaction.class.getName());
     }
 }

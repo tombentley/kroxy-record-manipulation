@@ -1,0 +1,85 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Deliberately broken demo config: masks[3] replaces the long-typed $.amount with the
+# string "not a number". Coercion is against the position's schema and is lossless-or-fails —
+# a JSON string can never become an Avro long. The failure lands at EVERY record, at the
+# position, naming the configured path, the RFC 6901 locator and the expected type — never a
+# value. Entries 0-2 mask fine, the tree is mutated in memory — and the member never crosses:
+# on this fetch path the failed partition is rewritten to records=null with INVALID_RECORD,
+# so the consumer sees the partition error and no record — not the failing one, not its
+# already-masked siblings — crosses. No half-masked member leaves the proxy.
+# masks[4] (the well-formed expiry stand-in, the same shape as the main config) sits behind
+# the failing entry and is never reached.
+#
+# Fix: correct the replacement (or the position's type) and restart the proxy
+# (demo/rig/up.sh with the main config).
+# Use with:
+#   demo/rig/up.sh --registry apicurio --config demo/avro-redaction/proxy-config.coercion-failure.yaml
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9093
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - sasl-inspection
+      - manipulation
+filterDefinitions:
+  - name: sasl-inspection
+    type: SaslInspection
+    config:
+      enabledMechanisms: [ "SCRAM-SHA-512" ]
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when:
+            direction: OUT_OF_CLUSTER
+            clientSubject:
+              containsPrincipal:
+                withType: io.kroxylicious.proxy.authentication.User
+                withName: analytics
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: ReadAvro   # 2. the member decoded once, at the read step
+                        - plugin: AvroRedaction         # 3. masks[3] can never coerce to the long position
+                          config:
+                            masks:
+                              - path: $.card.number
+                                with: "0000000000000000"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"
+                              - path: $.amount            # <-- a string literal into a long position
+                                with: "not a number"
+                              - path: $.card.expiry     # well-formed, but behind the failing masks[3] — never reached
+                                with: 0

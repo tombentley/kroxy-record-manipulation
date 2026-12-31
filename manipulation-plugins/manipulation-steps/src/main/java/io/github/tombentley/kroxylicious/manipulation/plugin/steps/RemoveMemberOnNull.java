@@ -33,7 +33,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
  *       config:
  *         steps:
  *           - plugin: RemoveMemberOnNull  # leave an absent value absent instead of processing it
- *           - plugin: JsonRemoveProperties
+ *           - plugin: JsonPropertyDeletion
  *             config: { remove: ["$.card.cvv"] }
  * }</pre>
  *

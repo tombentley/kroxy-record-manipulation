@@ -1,4 +1,4 @@
-# Plan — Domain validation: JSON (`JsonDomainValidate`)
+# Plan — Domain validation: JSON (`JsonDomainValidation`)
 
 > **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the framed mode is `SchemaResolution → ReadJson → …`; the `Deframe` name is gone with the fused head. Failure-mode tables otherwise unchanged.
 
@@ -14,15 +14,15 @@ module architecture, min/max multiplicity, `ValidationException`, failure semant
 entry shape, same check engine, same failure type — with no position typing and two parse modes (framed vs
 unframed).
 
-**2026-12-29 update:** tasks 2 and 3 landed (`JsonDomainValidate` in `manipulation-json-validate`;
-`manipulation-json-validate` and `manipulation-json-path` in the reactor). `JsonDomainValidateIT` covers both
+**2026-12-29 update:** tasks 2 and 3 landed (`JsonDomainValidation` in `manipulation-json-validate`;
+`manipulation-json-validate` and `manipulation-json-path` in the reactor). `JsonDomainValidationIT` covers both
 modes produce-side (unframed strict JSON and framed behind `Deframe`), the hostile-interpolation failure
 assertion, unrelated members, the fail-closed cases (framed member without `Deframe`; framed bytes in unframed
 mode) and the multiplicity contract (`minMatches` 1/0, `maxMatches` 1/0). The docs sweep landed with the
-umbrella's closing change (proxy-user-reference `JsonDomainValidate` entry; developer-guide domain-validation
+umbrella's closing change (proxy-user-reference `JsonDomainValidation` entry; developer-guide domain-validation
 section; ADR 0028).
 
-**Goal.** A `JsonDomainValidate` payload-scope plugin (nested in `ApplyTo`) running the same
+**Goal.** A `JsonDomainValidation` payload-scope plugin (nested in `ApplyTo`) running the same
 `{path, checks}` entries against JSON members. Example:
 
 ```yaml
@@ -39,7 +39,7 @@ section; ADR 0028).
 backend). JSON-specific:
 
 - **No Jayway.** Selection is the Tier-0 grammar over `JsonNode` via a new binding; the family does not grow a
-  second selection dialect for one format (Jayway stays where it is, for `JsonRemoveProperties`, untouched).
+  second selection dialect for one format (Jayway stays where it is, for `JsonPropertyDeletion`, untouched).
 - **No JSON Schema authoring in this plugin.** Schema conformance stays with `SchemaRegistryValidate` /
   `JsonSchemaParser`; this plugin only runs business-domain checks. Ordering docs show conformance → domain
   → (any) mask steps.
@@ -67,7 +67,7 @@ backend). JSON-specific:
      `schemaKey()` ⇒ **permanent** ("deframing step not configured"), failing closed. The schema, when present,
      is used **only** for the best-effort warning in Decision 3.
    - `service` absent: the member is **unframed strict JSON** — parsed with the same strict codec
-     (`readFeatures`/`deserializationFeatures` overrides as for `JsonRemoveProperties`); no registry, no
+     (`readFeatures`/`deserializationFeatures` overrides as for `JsonPropertyDeletion`); no registry, no
      schema, no framing bytes are read or written. Framed-magic-byte members in this mode fail as malformed
      JSON (fail closed, correct).
    There is no half-framed ambiguity: presence of `service` plus a deframed member *is* the declaration of
@@ -120,7 +120,7 @@ backend). JSON-specific:
    `checks: [{kind, check, message}]`),
    same `ValidationException` on failure, same `{plugin, outcome}` metric, same `INVALID_RECORD` mapping, same
    ORDERING (conformance first, then domain, then nothing-else-destroys-the-values). A Proxy User migrating
-   from `AvroDomainValidate` to JSON changes one plugin name and nothing else — with the two documented
+   from `AvroDomainValidation` to JSON changes one plugin name and nothing else — with the two documented
    asymmetries (kind is a runtime filter; no exhaustiveness) stated where the entries are documented.
 
 ## Plugin behaviour
@@ -139,7 +139,7 @@ per sub-check; sub-check kinds pairwise disjoint per entry; `minMatches` require
    object keys/indices; unit tests (nested objects/arrays, deep scan, wildcard, bracket-quoted names with
    escapes, indices bounds, `$` root, empty-document edge cases).
 2. **`manipulation-json-validate`** — module + pom + README (internal; threat model): `CheckValues` converter
-   (matrix above; `DecimalNode` exactness tests first), `JsonDomainValidate` plugin (config-time untyped CEL
+   (matrix above; `DecimalNode` exactness tests first), `JsonDomainValidation` plugin (config-time untyped CEL
    compilation, `service`-discriminated framed/unframed modes, kind-as-runtime-node-class-filter dispatch,
    min/max multiplicity over all node classes, problem assembly, config
    rejections). Unit tests: dyn compile (syntax/arity/unknown-function errors at init; unknown names pass
@@ -147,10 +147,10 @@ per sub-check; sub-check kinds pairwise disjoint per entry; `minMatches` require
    (non-admitting node class ⇒ skipped silently, asserted; `minMatches` still counts the node — asserted),
    dyn `this` invariants, uncovered-branch / unreachable-sub-check **warning** (not error) with a framed schema
    pinning the position — no poisoning, by design; unframed mode emits no schema-derived warnings.
-3. **IT + docs fold-in** — `JsonDomainValidateIT` alongside the umbrella task-5 `DomainValidateIT` (unframed
+3. **IT + docs fold-in** — `JsonDomainValidationIT` alongside the umbrella task-5 `DomainValidateIT` (unframed
    AND framed produce-side cases; `INVALID_RECORD` carries locator + static message with hostile
    interpolation payload; unrelated member untouched; `minMatches: 1` and `minMatches: 0` both asserted). Proxy-user-reference gains the
-   `JsonDomainValidate` entry (docs land with the umbrella task-5 sweep, not here).
+   `JsonDomainValidation` entry (docs land with the umbrella task-5 sweep, not here).
 
 ## Acceptance criteria
 
@@ -184,6 +184,6 @@ per sub-check; sub-check kinds pairwise disjoint per entry; `minMatches` require
   unreachable warnings, never errors). Full schema-assisted enforcement remains demand-gated; JSON keeps
   runtime `kind` filtering and `minMatches` as its only hard guards, by owner ruling (2026-12-23).
 - JSON Schema `$data`-style unevaluated pruning interplay — JSON Schema's problem, not ours; noted.
-- `manipulation-json-path` reuse for masking-style JSON steps (`JsonRemoveProperties` migration onto the
+- `manipulation-json-path` reuse for masking-style JSON steps (`JsonPropertyDeletion` migration onto the
   own-grammar binding) — a separate, later plan; this binding is deliberately masking-compatible (Match
   `replace()` semantics) so that migration costs nothing when wanted.

@@ -39,7 +39,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
  *         steps:
  *           - plugin: SynthesizeIfNull    # an absent value becomes the literal 'backfill'
  *             config: { value: backfill }
- *           - plugin: JsonRemoveProperties
+ *           - plugin: JsonPropertyDeletion
  *             config: { remove: ["$.card.cvv"] }
  * }</pre>
  *

@@ -44,7 +44,7 @@ partial outcome.
    and `FieldDecrypt` (consume-side), each fused single-parse passes nesting in `ApplyTo`
    (`recordMember: recordValue`), sharing `manipulation-path-core`, the format bindings, the registry
    service and the coercion engine with the masking plugins. The KMS lifecycle (DEK mint/unwrap/cache,
-   cipher selection, KEK custody, KMS-failure categorisation) never enters `AvroMask`/`ProtobufMask`.
+   cipher selection, KEK custody, KMS-failure categorisation) never enters `AvroRedaction`/`ProtobufMask`.
    Payload scope — not record scope — because the header API plan removes the only blocker: a payload step
    can now emit (and strip) a header atomically with its member edit. Service caching is transparent to
    clients, so payload scope loses nothing to record scope here.
@@ -158,7 +158,7 @@ partial outcome.
 
 ### `FieldEncrypt` (payload-scope; nested in `ApplyTo`, `recordMember: recordValue`)
 
-Mirrors `AvroMask`/`ProtobufMask` plumbing. `Payload.Null` ⇒ pass reference-identical (no header).
+Mirrors `AvroRedaction`/`ProtobufMask` plumbing. `Payload.Null` ⇒ pass reference-identical (no header).
 `Payload.Empty` ⇒ fail closed. `Present` ⇒ registry artifact (fetch-coalesced, compile-at-fetch, poison
 cached per (id, flavor)) → parse with the artifact → the walk computes matches; per match the handler:
 

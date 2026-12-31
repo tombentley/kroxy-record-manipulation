@@ -47,7 +47,7 @@ the framed one later.
 
 Every framed plugin re-implements the same plumbing inline: `ConfluentFraming.require` (sync frame read + copy) →
 `client.schemaForIdAsync(id)` (fetch-coalesced, compile at fetch, poison-cached) → parse → check/mask → on edit,
-re-encode and re-frame inline. Concretely: `SchemaRegistryValidate`, `AvroDomainValidate`, `JsonDomainValidate`
+re-encode and re-frame inline. Concretely: `SchemaRegistryValidate`, `AvroDomainValidation`, `JsonDomainValidation`
 (framed mode). Consequences, all observed or imminent:
 
 - **Composability breaks at the framing boundary.** A second framing family (Glue — ADR 0016 already anticipates
@@ -56,7 +56,7 @@ re-encode and re-frame inline. Concretely: `SchemaRegistryValidate`, `AvroDomain
 - **The schema id — the only link from record bytes to registry schema — never leaves the framing layer.**
   Downstream steps cannot know which schema they are looking at without parsing the frame again.
 - **Trees are parsed once per step.** `SchemaRegistryValidate` parses with the conformance artifact;
-  `AvroDomainValidate` re-requires the frame and re-parses with the strict codec; masking (when it lands) would
+  `AvroDomainValidation` re-requires the frame and re-parses with the strict codec; masking (when it lands) would
   parse a third time. The `CodecTag((ShellClass, id))` zero-marshalling machinery (ADR 0011) exists precisely to
   avoid this and is currently unused on the framed path.
 - **Framing failure and validation failure are entangled** in each plugin's wiring, duplicating failure-mapping
@@ -73,7 +73,7 @@ malformed) fails the member permanently, exactly as `SchemaRegistryValidate`'s d
 "change my output" capability is `Reframe`.** Both live in a new unfrozen module `manipulation-frame` (depends on
 `manipulation-framing-confluent`, `manipulation-format-*`, `manipulation-schema-model`; not SPI-covered; READMEs
 per AGENTS.md from first commit). `SchemaRegistryValidate` is **not** merged with `Deframe` — validation-only and
-masking-only pipelines (`Deframe → AvroMask`) both work, one deframe implementation, no plugin pair special cases.
+masking-only pipelines (`Deframe → AvroRedaction`) both work, one deframe implementation, no plugin pair special cases.
 **(owner ruling)** — the alternative (fold deframing into `SchemaRegistryValidate`) deletes a step from validation
 pipelines but strands masking-only ones.
 
@@ -212,13 +212,13 @@ steps:
             - plugin: SchemaRegistryValidate   # 2. conformance (reference-identical on success)
               config:
                 service: registry
-            - plugin: AvroDomainValidate    # 3. business rules — no frame, no ConfluentFraming
+            - plugin: AvroDomainValidation    # 3. business rules — no frame, no ConfluentFraming
               config:
                 service: registry
                 validations: [ … ]
 ```
 
-`AvroDomainValidate`/`JsonDomainValidate`: `service` now means "registry service to resolve the carried schema
+`AvroDomainValidation`/`JsonDomainValidation`: `service` now means "registry service to resolve the carried schema
 against" — the frame discriminator disappears; **service configured + no `schemaKey()` on the member ⇒ permanent
 ("deframing step not configured")**, replacing today's frame requirement. Absent `service` keeps unframed mode
 unchanged. `treeType` semantics unchanged.
@@ -252,9 +252,9 @@ unchanged. `treeType` semantics unchanged.
    `keep()`; unequal ⇒ edit). **(owner ruling)**
 8. **ITs** — `SchemaRegistryValidateIT` re-baselined to `Deframe → SchemaRegistryValidate`; new `DeframeIT`
    (magic-byte and header framing; deframed validation-only pipeline yields `LF-clean keep()`; malformed frame ⇒
-   `INVALID_RECORD`; header-framed key and value in one record); `AvroDomainValidateIT` re-baselined.
+   `INVALID_RECORD`; header-framed key and value in one record); `AvroDomainValidationIT` re-baselined.
 9. **Demos + docs sweep** — every framed config gains `Deframe` (`schema-registry-validate`,
-   `json-domain-validate` framed variant, `avro-domain-validate`, `avro-domain-validate-exhaustiveness`,
+   `json-domain-validation` framed variant, `avro-domain-validation`, `avro-domain-validation-exhaustiveness`,
    `proxy-misconfiguration` configs); demo READMEs re-walked (`down.sh` → `up.sh` → produce);
    `proxy-user-reference.adoc` (`Deframe`, `Reframe`, refactored plugin entries, header framing, ordering rule
    updated); `_modules/con-fail-closed.adoc` (header framing now supported via `framing: header` — the
@@ -269,7 +269,7 @@ Dependency order: 1 → 2/3 (parallel) → 4 → 5/6 (parallel) → 7 → 8 → 
 
 ## Amendments to unlanded plans (recorded as they are amended)
 
-- `dev/plans/2026-12-avro-masking.md` — "Plugin behaviour (`AvroMask`)" plumbing becomes:
+- `dev/plans/2026-12-avro-masking.md` — "Plugin behaviour (`AvroRedaction`)" plumbing becomes:
   `Deframe` (head) → parse is the tag-reused artifact read; no-match ⇒ reference-identical (unchanged);
   match ⇒ `context.write(carriedCodec, tree)` — **re-frame with the same id and preamble is the carried
   codec's job**, not the plugin's. Dependency bullet drops `manipulation-framing-confluent` (shell codecs come

@@ -4,9 +4,9 @@ The Avro (generic datum tree) format module for the schema registry: the built-i
 and its strict `PayloadParser<Object>` artifact — the pre-flight walk and the materialising read — `ReadAvro`,
 the Avro arm of the payload pipeline's read stage, and `WriteAvro`, the Avro arm of the write stage. Also home
 of the Avro path binding (`plugin.avro.generic.path`, incl. the `AvroSchemaEnumeration` type-graph walk), the
-`AvroDomainValidate` domain-validation plugin (`plugin.avro.generic.validate`) and the `AvroMask` masking
-plugin (`plugin.avro.generic.mask`). A library and six plugins — the compiler is discovered by the proxy
-runtime; the reader, the writer, `AvroDomainValidate` and `AvroMask` are configured by the Proxy User.
+`AvroDomainValidation` domain-validation plugin (`plugin.avro.generic.validation`) and the `AvroRedaction` masking
+plugin (`plugin.avro.generic.redaction`). A library and six plugins — the compiler is discovered by the proxy
+runtime; the reader, the writer, `AvroDomainValidation` and `AvroRedaction` are configured by the Proxy User.
 
 ## What this module does
 
@@ -58,13 +58,13 @@ array indices, `Match` delivery with the position pinned to the Avro `Schema`, a
 position (the engine behind zero-candidate poisoning). It depends on `manipulation-spi` (`spi.path`) and
 `org.apache.avro:avro` only.
 
-`AvroDomainValidate` (`@Plugin`, payload-scope; `plugin.avro.generic.validate`) runs business-domain checks — CEL
+`AvroDomainValidation` (`@Plugin`, payload-scope; `plugin.avro.generic.validation`) runs business-domain checks — CEL
 predicates over configured paths — on resolved Avro members, behind a `SchemaResolution` (+ `ReadAvro`) head:
 `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}` entries evaluated over the selected
 positions, compiled per `(schemaId, flavor)` artifact, poison verdicts for zero-candidate or under-covered
 entries. The carried entry is authoritative; the step performs no registry I/O and never edits the member.
 
-`AvroMask` (`@Plugin`, payload-scope; `plugin.avro.generic.mask`) rewrites the values at selected positions of
+`AvroRedaction` (`@Plugin`, payload-scope; `plugin.avro.generic.redaction`) rewrites the values at selected positions of
 resolved Avro members in flight: `{path, with | withBase64}` entries spliced per position schema; a member whose
 paths select nothing is returned reference-identical; a selector that enumerates zero candidate positions poisons
 the artifact at first use. It never re-parses and never talks to a registry; the carried entry is authoritative.
@@ -87,7 +87,7 @@ Javadoc is the contract — read the package documentation.
 | FR-SR-06-adjacent | An `AVRO` payload is decode-walked with an allocation-free decoder before anything materialises: it must decode to exhaustion (trailing garbage is a conformance failure), may not declare more array/map elements than the bound (default 1 000 000; `0` disables), and may not nest deeper than 1024 levels — a tiny payload declaring unbounded repetitions is rejected before any allocation exists. The materialising read is bounded by the walk. `ReadAvro` (binary path) always decodes through this artifact with the walk on. The Avro JSON encoding carries no item-count bound — declared repetitions there drive materialisation directly; see the threat model. | `AvroSchemaParser`; `AvroSchemaParserTest#attackerDeclaredOverBudgetPayload…`, `#nestingPastMaxDepthIsRejectedTheSameWay`; `ReadAvro` (binary path); `ReadAvroTest#aBinaryMemberDeclaringMoreItemsThanTheBoundFailsAsConformance`, `#theDeclaredItemsBoundCanBeDisabled` |
 | NFR-SEC-01 (collaborates) | Compilers perform no I/O and resolve nothing outside the supplied schema document — Avro's `Schema.Parser` makes no network or filesystem access; remote schema references (Confluent's `references` feature) fail compilation as content failures. | `AvroSchemaCompiler` javadoc |
 
-The domain-validation (`AvroDomainValidate`), masking (`AvroMask`) and path-binding (`path`) parts own **no
+The domain-validation (`AvroDomainValidation`), masking (`AvroRedaction`) and path-binding (`path`) parts own **no
 requirement IDs** — the domain-validation umbrella and its Avro companion, and the masking work, specify these
 through the class Javadoc and the owning plans; do not mint IDs for check, multiplicity, coercion or failure
 semantics here. Zero-candidate **poisoning policy** is the consuming plugin's, never the binding's.
@@ -208,6 +208,6 @@ documentation — is the contract.
 - `manipulation-plugins/manipulation-frame` (`manipulation-frame`) — `SchemaResolution`, the resolving head whose `SchemaTagged` members `ReadAvro` decodes
 - `manipulation-plugins/manipulation-format-json-jackson2` — the sibling format module (JSON)
 - `manipulation-spi` (`manipulation.spi.path`) — the selector grammar the `.path` binding executes
-- `manipulation-validation-check` — the check engine `AvroDomainValidate` runs
+- `manipulation-validation-check` — the check engine `AvroDomainValidation` runs
 - `manipulation-steps` — `ApplyTo`/`Chain`, under which this module's plugins are typically nested
 - [manipulation-docs/proxy-user-reference.adoc](../../manipulation-docs/proxy-user-reference.adoc) — the enforcer section

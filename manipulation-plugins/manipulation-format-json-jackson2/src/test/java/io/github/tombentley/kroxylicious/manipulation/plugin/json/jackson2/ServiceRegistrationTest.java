@@ -12,9 +12,9 @@ import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.applypatch.JsonApplyPatch;
-import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.removeproperties.JsonRemoveProperties;
-import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.validate.JsonDomainValidate;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.patchapplication.JsonPatchApplication;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.propertydeletion.JsonPropertyDeletion;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.validation.JsonDomainValidation;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,11 +36,11 @@ class ServiceRegistrationTest {
                 .filter(name -> name.startsWith("io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2."))
                 .collect(Collectors.toSet()))
                 .containsExactlyInAnyOrder(
-                        JsonApplyPatch.class.getName(),
-                        JsonRemoveProperties.class.getName(),
+                        JsonPatchApplication.class.getName(),
+                        JsonPropertyDeletion.class.getName(),
                         ReadJson.class.getName(),
                         WriteJson.class.getName(),
-                        JsonDomainValidate.class.getName());
+                        JsonDomainValidation.class.getName());
     }
 
     @Test

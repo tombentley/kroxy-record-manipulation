@@ -31,7 +31,7 @@ prepended:
       config:
         steps:
           - plugin: FailOnNull             # tombstones fail here, before the redactor runs
-          - plugin: JsonRemoveProperties
+          - plugin: JsonPropertyDeletion
             config: { remove: ["$.card.cvv"] }
 ----
 

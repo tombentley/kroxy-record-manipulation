@@ -26,9 +26,9 @@
  * reference-identical, the identity rides verbatim, and no registry is named anywhere. Both are configured
  * payload-scope plugins — typically nested under an {@code ApplyTo}/{@code Chain}. The transformations ship in
  * their own packages alongside this one —
- * {@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.removeproperties.JsonRemoveProperties}
+ * {@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.propertydeletion.JsonPropertyDeletion}
  * removes the properties named by configured JSONPaths, and
- * {@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.applypatch.JsonApplyPatch}
+ * {@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.patchapplication.JsonPatchApplication}
  * applies a configured <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch document — typically
  * nested under an {@code ApplyTo} record-scope step.</p>
  *
@@ -61,7 +61,7 @@ import io.github.tombentley.kroxylicious.manipulation.plugin.steps.SchemaValidat
  *       see {@code FeatureConfigurations}).</li>
  *   <li>A step whose JSONPath matches nothing returns its input payload <em>reference-identical</em> — the
  *       "no change" signal the pipeline composes on.</li>
- *   <li>{@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.applypatch.JsonApplyPatch} validates the
+ *   <li>{@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.patchapplication.JsonPatchApplication} validates the
  *       patch at configuration time (array of operation objects; the six RFC 6902 operations only; RFC 6901
  *       pointer syntax) and applies it to a copy of the document — a payload carried as a tree is never modified
  *       in place; any application failure fails the step with the operation and pointer named. A patch that

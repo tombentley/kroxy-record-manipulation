@@ -1,4 +1,4 @@
-# Plan — Domain validation: Avro (`AvroDomainValidate`)
+# Plan — Domain validation: Avro (`AvroDomainValidation`)
 
 > **Amended 2026-12-30 (payload-pipeline-split, PR 6):** the parse-path plumbing reads `SchemaResolution → ReadAvro → …`; the `Present`-case references are now `SchemaTagged`/`Tree`. Failure-mode tables otherwise unchanged.
 
@@ -6,17 +6,17 @@
 **Status:** proposed 2026-12-21. **Revised 2026-12-23** (entry grammar: kind-discriminated nested form; ADR
 0026). **Amended 2026-12-24** (framing moves to the head — `Deframe` strips framing once and the payload carries
 the schema identity; `dev/plans/2026-12-framing-pipeline.md`, ADR 0027): the parse path below reads the deframed
-member via `Payload.schemaKey()` and tag-reused artifact codecs; `AvroDomainValidate` never parses framing. — read
+member via `Payload.schemaKey()` and tag-reused artifact codecs; `AvroDomainValidation` never parses framing. — read
 `2026-12-domain-validation.md` first (it is the cross-format plan; all shared decisions changed there). Companion
 to that plan; read it first. Depends on
 `manipulation-path-core` (ADRs 0024/0025/0026) and on `2026-12-avro-masking.md`'s `manipulation-avro-path` binding (lands with or
 before this plan; if masking is descoped, the binding lands standalone — this plan does not duplicate it).
 
 **2026-12-29 update:** tasks 1 and 2 landed (`manipulation-avro-path`, `manipulation-avro-validate`;
-`AvroDomainValidateIT` — now also asserting the `maxMatches: 0` absence assertion, per the umbrella acceptance
+`AvroDomainValidationIT` — now also asserting the `maxMatches: 0` absence assertion, per the umbrella acceptance
 criteria). The docs entry landed with the umbrella's closing change.
 
-**Goal.** An `AvroDomainValidate` payload-scope plugin (nested in `ApplyTo`) that runs configured
+**Goal.** An `AvroDomainValidation` payload-scope plugin (nested in `ApplyTo`) that runs configured
 `{path, checks}` entries against Confluent-framed Avro records, with position values converted
 losslessly into the neutral `CheckValue` model. Example: `$.card.number` on a `["null","string"]` position —
 
@@ -45,7 +45,7 @@ backend, no JSON). Avro-specific:
 
 ## Settled decisions (Avro-specific; the umbrella plan carries the shared ones)
 
-1. **Parse path.** Identical to `AvroMask`/`SchemaRegistryValidate`, amended 2026-12-24: the `Deframe` head
+1. **Parse path.** Identical to `AvroRedaction`/`SchemaRegistryValidate`, amended 2026-12-24: the `Deframe` head
    resolves the id once and hands over a tree-backed payload tagged `(shell, id)` →
    `client.schemaForIdAsync` (coalesced, poison-cached per `(schemaId, flavor)`) → `AvroSchemaParser` artifact
    (pre-flight walk on; `avroMaxDecodedItems` honoured) → tag-reused `GenericRecord` read. The parse budget is
@@ -76,7 +76,7 @@ backend, no JSON). Avro-specific:
    default in `GenericRecord` but **is not checked** (get returns the default — indistinguishable; the walk
    distinguishes by what the wire carried only for explicit unions). Precise rule, documented: the walk visits
    fields present in the datum; implicit-default scalars that were never put are skipped. (Same rule as
-   `AvroMask`, same documentation.)
+   `AvroRedaction`, same documentation.)
 4. **`this` binding.** The whole converted document (`record` → `Map` recursively) is bound as `this` in every
    entry's expression, typed as the root record's map shape; `value` is bound per position as above. Cross-field
    invariants (`this['end'] >= this['start']`) need no path changes. Union branches anywhere in `this` convert
@@ -101,9 +101,9 @@ backend, no JSON). Avro-specific:
 8. **Timestamps.** `timestamp-millis` keeps exact millis; `timestamp-micros` rounds to nanos-from-micros
    exactly (`Instant` supports micros); no `float` smuggling anywhere.
 
-## Plugin behaviour (`AvroDomainValidate`)
+## Plugin behaviour (`AvroDomainValidation`)
 
-Mirrors `AvroMask` plumbing minus mask pass:
+Mirrors `AvroRedaction` plumbing minus mask pass:
 
 - `Payload.Null` ⇒ reference-identical pass; `Payload.Empty` ⇒ permanent failure (fail closed).
 - `Present` ⇒ the member deframed by the `Deframe` head (2026-12-24 amendment): tag-reused artifact read
@@ -122,7 +122,7 @@ Mirrors `AvroMask` plumbing minus mask pass:
 ## Task breakdown
 
 1. **Conversion + plugin** — module + pom + README (internal API; threat model): `CheckValues` converter (the
-   full matrix above, invalid-UTF-8 and decimal-scale edge tests first), `AvroDomainValidate` plugin (config
+   full matrix above, invalid-UTF-8 and decimal-scale edge tests first), `AvroDomainValidation` plugin (config
    binding & startup validation, registry plumbing mirroring `SchemaRegistryValidate`, match→convert→check
    loop, problem assembly); unit tests: conversion matrix exhaustive (logical types, union branches, fixed,
    duplicate map keys), `this` binding over nested unions/records, artifact poisoning on zero candidates,
@@ -130,7 +130,7 @@ Mirrors `AvroMask` plumbing minus mask pass:
    per-branch union checking, `kind` routing per candidate signature, `minMatches`/`maxMatches` evaluation,
    config rejections (empty `validations`, empty `checks`, missing `check`/`message`, unknown kind,
    overlapping sub-check kinds, oversized expression).
-2. **IT + docs** — `AvroDomainValidateIT` (produce-side: pass-through on valid; `INVALID_RECORD` with locator +
+2. **IT + docs** — `AvroDomainValidationIT` (produce-side: pass-through on valid; `INVALID_RECORD` with locator +
    static message on invalid — asserted with values designed to leak into a naïve message; unrelated member
    untouched; zero-candidate poisoning; `minMatches: 1` rejects an absent required position); proxy-user-reference entry; developer-guide
    ordering note (conformance → domain → mask); final sweep. (The umbrella plan's task 5 owns the cross-format
@@ -160,7 +160,7 @@ Mirrors `AvroMask` plumbing minus mask pass:
 
 - Logical-type coverage extension: `uuid` → `String`? (java.util.UUID has no CEL type; string-checking is the
   pragmatic answer) — demand-gated, with custom function `is_uuid(value)` if it lands.
-- Whether `AvroDomainValidate` should also enforce *number bounds from the schema itself* (e.g. Avro has no
+- Whether `AvroDomainValidation` should also enforce *number bounds from the schema itself* (e.g. Avro has no
   min/max — no) — no; domain checks belong here, typing belongs to conformance.
 - Large-`bytes` positions checked with `size()` — allowed (CEL bytes size), zero conversion allocation for the
   no-op case only if the check can short-circuit pre-conversion; measure in #40 before optimising.

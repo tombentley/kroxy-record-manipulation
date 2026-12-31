@@ -157,7 +157,7 @@ encoding of the member (Avro binary vs Avro JSON, above all) is a **reader** con
 
 SchemaResolution composes like any other payload-scope step: order is the composition mechanism. The canonical
 pipeline is `SchemaResolution → ReadAvro` (or `ReadJson`) `→ …` inside an `ApplyTo`'s `via:`. A masking-only
-pipeline is equally valid (`SchemaResolution → ReadAvro → AvroMask` — see <<avro-mask>>) — conformance is not
+pipeline is equally valid (`SchemaResolution → ReadAvro → AvroRedaction` — see <<avro-redaction>>) — conformance is not
 forced on a pipeline that does not want it, but the bytes are still parsed at the read step.
 
 .Additional resources

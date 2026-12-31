@@ -38,10 +38,10 @@ mvn verify
 | `manipulation-filter` | The filter plugin itself — the Kroxylicious host, the pipeline, the YAML configuration, the inflight byte-permit budget and the wire engine (`manipulation.filter.engine`).
 | `manipulation-spi` | The plugin SPIs (record scope, payload scope and the named-service contract), the views and edit model they are written over, the schema model a registry serves and the path-selection library (`manipulation.spi.path`).
 | `manipulation-steps` | `InjectHeader`, `Chain`, `ApplyTo` and `OnError`, `SchemaValidation`, and the presence gates (`FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`).
-| `manipulation-format-json-jackson2` | `JsonRemoveProperties` and `JsonApplyPatch`, `JsonDomainValidate`, and `ReadJson` and `WriteJson` (only if used); also required by the validation step (its built-in JSON Schema compiler and parser artifact).
+| `manipulation-format-json-jackson2` | `JsonPropertyDeletion` and `JsonPatchApplication`, `JsonDomainValidation`, and `ReadJson` and `WriteJson` (only if used); also required by the validation step (its built-in JSON Schema compiler and parser artifact).
 | `manipulation-registry-confluent` | The Confluent wire framing, the shared registry client `SchemaResolution` resolves against and the named-service factory that hands the client to the filter.
 | `manipulation-frame` | The `SchemaResolution` and `Reframe` steps (only if used) — required ahead of every framed step in a pipeline.
-| `manipulation-format-avro-generic` | `AvroDomainValidate`, `AvroMask`, and `ReadAvro` and `WriteAvro` (only if used); its built-in `AVRO` schema compiler and parser artifact are also required by the validation and masking steps.
+| `manipulation-format-avro-generic` | `AvroDomainValidation`, `AvroRedaction`, and `ReadAvro` and `WriteAvro` (only if used); its built-in `AVRO` schema compiler and parser artifact are also required by the validation and masking steps.
 | `manipulation-validation-check` | The check engine the two domain-validation steps evaluate configured checks with — comes transitively with the format modules when copied with dependencies.
 |===
 +
@@ -56,7 +56,7 @@ The `SchemaValidation` step additionally needs the two format modules
 such as `commons-compress`, `itu` and `jackson-dataformat-yaml`) on the classpath. The Avro
 domain-validation step needs `manipulation-format-avro-generic` (for the strict Avro artifact)
 and `org.apache.avro:avro`; the check engine and the AVRO path binding come with the format
-module itself. The Avro masking step needs
+module itself. The Avro redaction step needs
 `manipulation-format-avro-generic` (for the strict Avro artifact and the shells) and
 `org.apache.avro:avro`; the path binding comes with the format module itself, and the grammar is
 part of `manipulation-spi` (`manipulation.spi.path`).

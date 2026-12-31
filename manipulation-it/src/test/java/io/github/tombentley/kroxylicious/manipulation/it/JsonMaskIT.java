@@ -50,7 +50,7 @@ class JsonMaskIT extends BaseIT {
                                 "config", Map.of(
                                         "recordMember", "recordValue",
                                         "via", Map.of(
-                                                "plugin", "JsonApplyPatch",
+                                                "plugin", "JsonPatchApplication",
                                                 "config", Map.of("patch", List.of(
                                                         Map.of("op", "replace", "path", "/number", "value", "0000000000000000"),
                                                         Map.of("op", "remove", "path", "/cvv"))))))))))));
@@ -92,7 +92,7 @@ class JsonMaskIT extends BaseIT {
                                 "config", Map.of(
                                         "recordMember", "recordValue",
                                         "via", Map.of(
-                                                "plugin", "JsonRemoveProperties",
+                                                "plugin", "JsonPropertyDeletion",
                                                 "config", Map.of("remove", List.of("$.cvv")))))))))));
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)

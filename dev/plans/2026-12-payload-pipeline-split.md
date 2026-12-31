@@ -112,7 +112,7 @@ fails like any malformed payload at the first consuming step. (Owner ruling, rev
 
 **D4. Retagging is design-only in this change.** The SPI javadoc documents the pair invariant (D3) as the
 contract a schema-changing plugin relies on; no `PayloadContext#retag` hook, no built-in schema-changing plugin.
-`AvroMask` stays schema-preserving. The hook is a small additive follow-up for another session. (Owner ruling.)
+`AvroRedaction` stays schema-preserving. The hook is a small additive follow-up for another session. (Owner ruling.)
 
 **D5. The payload's identity is a typed, methodless-ish `SchemaId`.** `interface SchemaId` with value-semantic
 equality, `toString()` only (implementations are records; `ContentId(int)`, `GlobalId32(int)`, `FileSchemaId(rawType, sha256Hex)`,
@@ -144,7 +144,7 @@ produces", not by an enum. `SchemaValidation` validates whatever tree its entry 
 - **`manipulation-schema-registry` is dissolved**: `SchemaValidation` moves to **`manipulation-core`** — under
   the carried-entry model it needs nothing outside core (tree-typed check against the carried entry's artifact).
 - `manipulation-plugins`, `manipulation-filter` (the `ApplyTo` bridge), `manipulation-budget`,
-  `manipulation-validation-check`, `manipulation-json/avro-validate`, `manipulation-avro-mask`, path modules:
+  `manipulation-validation-check`, `manipulation-json/avro-validate`, `manipulation-avro-redaction`, path modules:
   case-rename migration only (D1), no behavioural change.
 
 **D8. Per-format Reads, own config classes.** `ReadJson` accepts `Bytes` (schemaless — the new capability) or
@@ -220,7 +220,7 @@ test (`aFramedAvroMemberIsParsedExactlyOnceAcrossSteps`) is ported to the new sh
             config: { framing: confluent, service: registry }
           - plugin: ReadAvro
           - plugin: SchemaValidation
-          - plugin: AvroMask
+          - plugin: AvroRedaction
             config: { … }
 
 # (2) Framed JSON
@@ -232,7 +232,7 @@ test (`aFramedAvroMemberIsParsedExactlyOnceAcrossSteps`) is ported to the new sh
 # (3) Unframed schemaless JSON — no registry anywhere
           - plugin: ReadJson
             config: { readFeatures: { ALLOW_JAVA_COMMENTS: true } }
-          - plugin: JsonRemoveProperties
+          - plugin: JsonPropertyDeletion
 
 # (4) Unframed JSON, schema from a file — egress-of-a-legacy-system scenario
           - plugin: SchemaResolution
@@ -245,7 +245,7 @@ test (`aFramedAvroMemberIsParsedExactlyOnceAcrossSteps`) is ported to the new sh
             config: { schema: { file: /etc/kroxylicious/orders.avsc, rawType: AVRO, compiler: AvroSchemaCompiler } }
           - plugin: ReadAvro
             config: { encoding: binary }  # optional; binary (default) | json — the wire encoding is a reader concern
-          - plugin: AvroMask
+          - plugin: AvroRedaction
 
 # (6) Header framing (Apicurio header ids — kept, D13)
           - plugin: SchemaResolution
@@ -332,7 +332,7 @@ depend on all three. Core depends on nothing in-repo.
    (`orders`, `orders-json`) because one Chain names one read step; `demo/rig/up.sh` creates `orders-json`.
    The demos were re-walked in the rig end to end (produce/consume, masked fetch path, the fail-closed
    variant and the misconfiguration B4 case); two latent demo bugs surfaced and were fixed: an unquoted
-   `kind: null` in the AvroDomainValidate fixtures (YAML nulls it; the binding requires the string `null`,
+   `kind: null` in the AvroDomainValidation fixtures (YAML nulls it; the binding requires the string `null`,
    quoted) and, in passing, the stale `missing-schema-resolution.yaml` narrative.)*
 10. **PR 7a — Docs: ADR 0029** (payload pipeline split; supersedes the `Deframe`/`SchemaRegistryValidate` core of
     ADR 0027, keeps 0027's head/carry/re-frame decisions) **+ plugin-developer-guide modules** (new
@@ -347,26 +347,26 @@ depend on all three. Core depends on nothing in-repo.
     troubleshooting). `ref-plugin-deframe.adoc` deleted; `ref-plugin-schema-validation.adoc` and
     `ref-plugin-reframe.adoc` rewritten (the validation anchor `schema-registry-validate` is kept — it is a live
     link target; the deframe anchor is gone, all `<<deframe>>` references re-pointed to `<<schema-resolution>>`).
-    Every plugin page whose example pipeline named the fused head re-walked (`avro-mask`, `avro-domain-validate`,
-    `json-domain-validate` — pipeline examples gain the read step; failure-table rows and ordering prose updated);
+    Every plugin page whose example pipeline named the fused head re-walked (`avro-redaction`, `avro-domain-validation`,
+    `json-domain-validation` — pipeline examples gain the read step; failure-table rows and ordering prose updated);
     `proc-installing.adoc`'s jar table names the new plugins per format module; `con-payload-scope-shapes.adoc`
     gained the four-stage pipeline framing for plugin authors; `proxy-user-reference.adoc` includes the new pages
     (head → readers → validation → writers → reframe) and the migration table. `spi-compatibility.adoc` needed no
     change — the pre-freeze entries already cover the split (PR 1c + PR 4's `PayloadValidatingParser`/`tree()`), and
     this PR changes no SPI; the touched pages render warning-free under the docs build (`attribute-missing: warn`,
     fail-on-INFO). The domain-validator and mask pages note the read step ahead of them, and the tree-reuse
-    caveat is worded to match the code of the fetch-path plugins (`AvroMask`, `AvroDomainValidate`,
-    `JsonDomainValidate` — they reuse the carried tree only when a framing descriptor rides the payload, i.e.
+    caveat is worded to match the code of the fetch-path plugins (`AvroRedaction`, `AvroDomainValidation`,
+    `JsonDomainValidation` — they reuse the carried tree only when a framing descriptor rides the payload, i.e.
     header framing; otherwise they re-decode the unframed bytes once through the bounded artifact).)*
 
-**Amended 2026-12-30 (owner-approved follow-up):** the byte-path fallback is gone everywhere. `AvroMask`,
-`AvroDomainValidate` and `JsonDomainValidate` take the datum from `Payload#tree()` (admissibility-gated via the
+**Amended 2026-12-30 (owner-approved follow-up):** the byte-path fallback is gone everywhere. `AvroRedaction`,
+`AvroDomainValidation` and `JsonDomainValidation` take the datum from `Payload#tree()` (admissibility-gated via the
 carried entry's artifact — the same tree-typed check `SchemaValidation` runs); a byte-carrying non-tree member
 fails permanently naming the missing step; `service:` is dropped from all three (the carried entry is
 authoritative, completing D2's "zero downstream registry I/O"), `avroMaxDecodedItems:` from the two Avro
-plugins, and `treeType:` from `JsonDomainValidate` (the pin warning derives from the entry's single JSON flavor,
-skipped when ambiguous). `AvroMask` gained `encoding: binary|json` — required in effect for an unframed matched
-member, whose carried encoding is unobservable. The JSON edit plugins (`JsonApplyPatch`, `JsonRemoveProperties`)
+plugins, and `treeType:` from `JsonDomainValidation` (the pin warning derives from the entry's single JSON flavor,
+skipped when ambiguous). `AvroRedaction` gained `encoding: binary|json` — required in effect for an unframed matched
+member, whose carried encoding is unobservable. The JSON edit plugins (`JsonPatchApplication`, `JsonPropertyDeletion`)
 now re-tag edited members with the member's own framing shell (`JsonFramedShells#retagShell`); edits previously
 dropped the framing and the identity at the boundary. D16's "domain validators keep their own `service:`"
 consequence is superseded — see ADR 0029's Notes (as built).

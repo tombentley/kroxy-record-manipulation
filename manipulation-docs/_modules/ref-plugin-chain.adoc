@@ -23,9 +23,9 @@ member needs several payload transformations — redact, then patch, say.
       plugin: Chain
       config:
         steps:                # required: at least one step, applied in configured order
-          - plugin: JsonRemoveProperties
+          - plugin: JsonPropertyDeletion
             config: { remove: ["$.card.cvv"] }
-          - plugin: JsonApplyPatch
+          - plugin: JsonPatchApplication
             config:
               patch:
                 - { op: replace, path: /card/token, value: "***" }

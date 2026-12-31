@@ -33,8 +33,8 @@ binding) is rejected for, among other things:
   other unknown key (the policy is now expressed by composing a gate — see
   <<presence-gates>>; members are targeted by `ApplyTo` — see <<member-targets>>);
 * plugin-specific validation, e.g. `InjectHeader`'s missing `key`/`value` or unknown
-  `replace`/`whenAbsent`; `OnError`'s missing/empty `substitute`; `JsonRemoveProperties`'
-  empty `remove` list, paths not starting with `$`, or invalid JSONPath; `JsonApplyPatch`'s
+  `replace`/`whenAbsent`; `OnError`'s missing/empty `substitute`; `JsonPropertyDeletion`'
+  empty `remove` list, paths not starting with `$`, or invalid JSONPath; `JsonPatchApplication`'s
   operation list, unknown `op`, invalid pointers, or missing required members;
 * `when.inTopic` and `clientSubject.containsPrincipal` with not exactly one of
   `withName`/`withNameIn`/`withNameMatching` — see <<configuration-when>>.

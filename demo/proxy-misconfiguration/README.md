@@ -218,7 +218,7 @@ Pick any broken config from Part A, fix it, and watch the proxy come up healthy.
 demo/rig/up.sh --config demo/proxy-misconfiguration/broken/missing-min-matches.yaml
 ```
 
-and produce an order missing its postcode (`demo/json-domain-validate/records/order-no-postcode.json`) — the
+and produce an order missing its postcode (`demo/json-domain-validation/records/order-no-postcode.json`) — the
 proxy starts cleanly and *the record* (not the config) is what fails now. That's the whole contract in one
 edit: configuration mistakes die at startup; record-shaped problems die at record time; neither is silent.
 
@@ -232,5 +232,5 @@ registry every time.
 - [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — what is validated at startup, failure
   semantics (`respond`/`fail`/`drop`/`passthrough`), and the Apicurio notes
 - `demo/schema-registry-validate` — the flagship scenario Part B builds on
-- `demo/json-domain-validate` — where the `minMatches` rule Part A3 abuses is explained properly
+- `demo/json-domain-validation` — where the `minMatches` rule Part A3 abuses is explained properly
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure

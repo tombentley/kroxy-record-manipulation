@@ -112,5 +112,5 @@ and watch the original value survive. Other knobs worth trying in the same way: 
 
 - [Proxy User reference](../../manipulation-docs/proxy-user-reference.adoc) — the `InjectHeader` entry (`replace`,
   `whenAbsent`, and the member-targets grammar)
-- `demo/json-remove-properties` — the payload-scope sibling (editing a member inside `ApplyTo`)
+- `demo/json-property-deletion` — the payload-scope sibling (editing a member inside `ApplyTo`)
 - `demo/rig` — the shared Kafka/registry/proxy infrastructure

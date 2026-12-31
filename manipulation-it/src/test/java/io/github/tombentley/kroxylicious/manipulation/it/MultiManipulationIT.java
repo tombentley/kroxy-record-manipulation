@@ -65,7 +65,7 @@ class MultiManipulationIT extends BaseIT {
                                         "config", Map.of(
                                                 "recordMember", "recordValue",
                                                 "via", Map.of(
-                                                        "plugin", "JsonRemoveProperties",
+                                                        "plugin", "JsonPropertyDeletion",
                                                         "config", Map.of("remove", List.of("$.card.cvv")))))))))));
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)
@@ -120,7 +120,7 @@ class MultiManipulationIT extends BaseIT {
                                         "config", Map.of(
                                                 "recordMember", "recordValue",
                                                 "via", Map.of(
-                                                        "plugin", "JsonRemoveProperties",
+                                                        "plugin", "JsonPropertyDeletion",
                                                         "config", Map.of("remove", List.of("$.card.cvv")))))))))));
         var config = proxy(cluster)
                 .addToFilterDefinitions(filter)

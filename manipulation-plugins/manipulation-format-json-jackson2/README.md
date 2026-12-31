@@ -2,16 +2,16 @@
 
 JSON (RFC 8259) payload codec and JSON manipulations for the payload-scope SPI: a Jackson 2 `JsonCodec`,
 `ReadJson` (the JSON arm of the payload pipeline's read stage), `WriteJson` (the JSON arm of the write stage),
-`JsonRemoveProperties` and `JsonApplyPatch` — the reference format module. Also home of the built-in `JSON`
+`JsonPropertyDeletion` and `JsonPatchApplication` — the reference format module. Also home of the built-in `JSON`
 schema compiler and its `PayloadParser<JsonNode>` artifact (`JsonSchemaParser`), the JsonNode path binding
-(`plugin.json.jackson2.path`) and the `JsonDomainValidate` domain-validation plugin
-(`plugin.json.jackson2.validate`).
+(`plugin.json.jackson2.path`) and the `JsonDomainValidation` domain-validation plugin
+(`plugin.json.jackson2.validation`).
 
 ## What this module does
 
 This module teaches the pipeline JSON. `JsonCodec` parses RFC 8259 documents into Jackson 2 `JsonNode` trees
-(tagged `(JsonCodec.class, null)` — JSON is schemaless) and encodes them back. `JsonRemoveProperties` deletes
-properties matching Proxy User-configured JSONPaths; `JsonApplyPatch` applies a configured RFC 6902 patch. They are
+(tagged `(JsonCodec.class, null)` — JSON is schemaless) and encodes them back. `JsonPropertyDeletion` deletes
+properties matching Proxy User-configured JSONPaths; `JsonPatchApplication` applies a configured RFC 6902 patch. They are
 payload-scope plugins — typically nested under `ApplyTo` in a record-scope step, or under `Chain`.
 
 `JsonSchemaCompiler` (`@Plugin`, registered in `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompiler`)
@@ -38,8 +38,8 @@ The `path` subpackage (`plugin.json.jackson2.path`) is the JSON binding of `mani
 walk over Jackson `JsonNode`, the RFC 6901 locator built from object member names and array indices, and `Match`
 delivery. It never parses JSON (callers hand it a parsed tree); `JsonPathBinding` is the consumer-facing surface.
 
-`JsonDomainValidate` (`@Plugin`, payload-scope, registered in the same services file as `ReadJson`/`WriteJson`;
-`plugin.json.jackson2.validate`) runs business-domain checks — CEL predicates over configured paths — on JSON
+`JsonDomainValidation` (`@Plugin`, payload-scope, registered in the same services file as `ReadJson`/`WriteJson`;
+`plugin.json.jackson2.validation`) runs business-domain checks — CEL predicates over configured paths — on JSON
 members in flight: `{path, code?, minMatches, maxMatches?, checks: [{kind, check, message}]}` entries, evaluated
 against the positions the entry's path selects. A resolved member (a `Payload.Tree` carrying the identity a
 `SchemaResolution` + `ReadJson` head attached) is checked through `Payload#tree()` — no re-parse, no registry
@@ -77,16 +77,16 @@ Javadoc is the contract.
 
 | ID | Requirement (as built) | Evidence |
 |---|---|---|
-| FR-PLG-04 | `JsonRemoveProperties` removes properties matching startup-compiled JSONPath; a no-match returns the same payload reference-identical. | `JsonRemoveProperties`; `JsonRemovePropertiesTest` |
+| FR-PLG-04 | `JsonPropertyDeletion` removes properties matching startup-compiled JSONPath; a no-match returns the same payload reference-identical. | `JsonPropertyDeletion`; `JsonPropertyDeletionTest` |
 | FR-SR-07 (collaborates) | Schema types plug in as `SchemaCompiler` plugins discovered by the proxy runtime's plugin registry; the loaded set fails configuration naming both classes and code sources on a duplicate (raw type, tree type) capability. | `JsonSchemaCompiler`; `manipulation-spi`'s `SchemaCompilers`; `ServiceRegistrationTest` |
 | FR-SR-06 | JSON Schemas compile per `$schema` (absent → 2020-12; unrecognised → content failure); remote `$ref`s are never fetched — the loader refuses every external resource, at compile time and at validation time. | `JsonSchemaCompiler`, `JsonSchemaParser`; `JsonSchemaCompilerTest#remoteRefIsNotFetchedAtCompileTime`, `JsonSchemaParserTest#remoteRefAtValidationFailsClosedAsDataAndNeverFetches` |
-| FR-PLG-05 | `JsonApplyPatch` strictly applies a startup-validated RFC 6902 patch; non-JSON input fails JSON steps permanently; a patch applied to nothing changes nothing reference-identically. | `JsonApplyPatch`, `JsonCodec#read`; `JsonApplyPatchTest`, `JsonCodecTest` |
+| FR-PLG-05 | `JsonPatchApplication` strictly applies a startup-validated RFC 6902 patch; non-JSON input fails JSON steps permanently; a patch applied to nothing changes nothing reference-identically. | `JsonPatchApplication`, `JsonCodec#read`; `JsonPatchApplicationTest`, `JsonCodecTest` |
 | FR-SPI-02 / FR-SPI-03 | `PayloadCodec`/`CodecTag` implementation: tree sharing across steps with matching tags (`(JsonCodec.class, null)`) or re-encode on mismatch — never a correctness compromise. | `JsonCodec`; `aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks` |
 | UC-1 | Mask or remove JSON properties on produce or fetch. | `JsonMaskIT` (`manipulation-it`) |
 | UC-7 | Composed JSON steps on one member via `ApplyTo`/`Chain`. | `ChainTest` (`manipulation-steps`), `ApplyToBridgeFilterTest` (`manipulation-filter`) |
 | NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `spi.payload.package-info`; this module's javadoc |
 
-The domain-validation (`JsonDomainValidate`) and path-binding (`path`) parts own **no requirement IDs** — the
+The domain-validation (`JsonDomainValidation`) and path-binding (`path`) parts own **no requirement IDs** — the
 JSON domain-validation plan and the domain-validation umbrella cite this module (with the engine in
 `manipulation-validation-check`) for the plugin, the conversion matrix and the framed/unframed modes; do not
 mint IDs for check, multiplicity or failure semantics here.
@@ -145,7 +145,7 @@ pipeline.
   would be a separate module and never a co-installed one.
 - **Reference implementation of the flavour convention.** `manipulation-format-<format>-<flavour>`, codec +
   co-located manipulations in one module, each transformation in its own package within the module
-  (`removeproperties`, `applypatch`); the codec and the shared mapper machinery (`FeatureConfigurations`) stay
+  (`propertydeletion`, `patchapplication`); the codec and the shared mapper machinery (`FeatureConfigurations`) stay
   in the shared root package. Third-party format plugins may depend on this module for the
   codec — that supported path is unaffected by the layout.
 - **The compiler's artifact is the parser.** `JsonSchemaParser` — compiled once per (id, flavor) at fetch
@@ -171,7 +171,7 @@ pipeline.
   re-encode; the identity triple rides the tree exactly as it rode the input. The validating artifact is never
   read by `ReadJson` — validation belongs to `SchemaValidation` — and a schemaless member is parsed on the same
   strict mapper (`ReadJsonTest#aSchemalessMemberIsParsedExactlyOnceAcrossSteps`).
-- **The edit plugins are re-tags, never retargets either — framing and identity survive an edit.** `JsonRemoveProperties` and `JsonApplyPatch` read the carried tree through `Payload#tree()` (no re-parse when the member is a JSON tree) and, when they change it, re-tag the edited tree with the member's own framing shell (`JsonFramedShells#retagShell`) — the member goes back out framed with the carried id and the identity triple verbatim; an unframed member is re-tagged with the bare codec (tag-equal to the reader's). A member whose carried raw type is not JSON fails permanently naming the raw type.
+- **The edit plugins are re-tags, never retargets either — framing and identity survive an edit.** `JsonPropertyDeletion` and `JsonPatchApplication` read the carried tree through `Payload#tree()` (no re-parse when the member is a JSON tree) and, when they change it, re-tag the edited tree with the member's own framing shell (`JsonFramedShells#retagShell`) — the member goes back out framed with the carried id and the identity triple verbatim; an unframed member is re-tagged with the bare codec (tag-equal to the reader's). A member whose carried raw type is not JSON fails permanently naming the raw type.
 - **The writer is a re-tag, never a retarget — and v1 is the canonical encoder.** `WriteJson` builds the writer
   for the member's framing and re-tags the carried tree with it; the identity triple rides verbatim and no
   registry is named anywhere. JSON has one encoding (`strict`), which every framing descriptor reports — an
@@ -184,7 +184,7 @@ pipeline.
 ## Using it
 
 Read the package documentation — it carries the caller contract (tag identity, no-change signal, strict parse,
-overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonRemoveProperties` / `JsonApplyPatch`, or inside a
+overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonPropertyDeletion` / `JsonPatchApplication`, or inside a
 `Chain` (schemaless, at the head, or behind `SchemaResolution` for a schemaful topic); `WriteJson` slots in
 after the operating steps when a canonical re-encode at a chosen point is wanted (an unconfigured boundary is
 the verbatim path); see [manipulation-docs/proxy-user-reference.adoc#steps](../../manipulation-docs/proxy-user-reference.adoc#steps) and
@@ -200,5 +200,5 @@ run `PayloadCodecConformanceTest` from `manipulation-spi`'s test-jar.
 - `manipulation-spi` — `PayloadCodec`, `CodecTag`, the conformance kit; the schema model this module's compiler implements
 - `manipulation-registry-confluent` — the wire framing and the registry client
 - `manipulation-spi` (`manipulation.spi.path`) — the selector grammar the `.path` binding executes
-- `manipulation-validation-check` — the check engine `JsonDomainValidate` runs
+- `manipulation-validation-check` — the check engine `JsonDomainValidation` runs
 - `manipulation-steps` — `ApplyTo`/`Chain`, under which this module's plugins are typically nested

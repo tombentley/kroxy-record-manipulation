@@ -1,0 +1,104 @@
+#
+# Copyright Record Manipulation Contributors.
+#
+# Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+#
+
+# Kroxylicious demo proxy: fetch-path (OUT_OF_CLUSTER) AvroRedaction for ONE consumer subject.
+#
+# The topic holds pristine payment records; redaction happens on the way OUT, never on the way
+# in. Clients produce to localhost:9199 (the proxy), which forwards to Kafka on localhost:9093 —
+# the broker's SASL_PLAINTEXT listener, SCRAM-SHA-512, with two dummy users (analytics and
+# fraud-investigator, deliberately committed to the rig). SaslInspection runs ahead of
+# RecordManipulation and observes the client↔broker exchange (SASL passthrough inspection — the
+# broker remains the authenticator; the proxy never terminates it) and builds the
+# User(<sasl authorized id>) principal. RecordManipulation matches clientSubject against it:
+# User(analytics) gets the redacted view; any other authenticated subject (e.g.
+# fraud-investigator) gets pristine bytes. The produce path is untouched by this config —
+# direction matches OUT_OF_CLUSTER only. An anonymous client cannot traverse this path at all
+# (the broker demands SCRAM on :9093); consumed directly at :9092 it is pristine too.
+#
+# __REGISTRY_URL__ is substituted by demo/rig/up.sh with the registry base URL (Apicurio's
+# Confluent-compatibility API by default — http://localhost:8080/apis/ccompat/v7 — or the
+# Confluent Schema Registry at http://localhost:8081 with --registry confluent).
+# Do not run this file directly; use up.sh.
+#
+# ReadAvro fails a non-conformant payload at the read step — a payload that does not conform to its
+# schema never reaches the mask. The conformance-then-destroy ordering lesson lives on in
+# demo/avro-domain-validation; this scenario composes the minimal chain, SchemaResolution → ReadAvro → AvroRedaction.
+#
+# The masks, chosen on framed Avro, positions the fixtures exercise:
+#   $.card.number → "0000000000000000"   the PAN stand-in (a string position; coerces directly)
+#   $..cvv        → "000"                every cvv at any depth (here: exactly /card/cvv)
+#   $.card.holder → "***"                the cardholder name
+#   $.card.expiry → 0                    epoch day 0 — the YAML literal is an int (the wire type of
+#                                        logicalType: date), and the position's logical type is what
+#                                        renders it as 1970-01-01; see the README's callout
+# Untouched positions (id, amount, loyaltyTier, notes, meta) are never copied.
+#
+# On failures: this manipulation's onError policy is `respond`. On the fetch path that rewrites
+# each failed partition in place — records=null and INVALID_RECORD — sibling partitions deliver
+# normally. The consumer observes the partition error (see the README's failure parts); no
+# half-masked member crosses.
+---
+clusterDefinitions:
+  - name: demo-cluster
+    bootstrapServers: localhost:9093
+virtualClusters:
+  - name: demo
+    target:
+      cluster: demo-cluster
+    gateways:
+      - name: gw
+        portIdentifiesNode:
+          bootstrapAddress: localhost:9199
+    filters:
+      - sasl-inspection
+      - manipulation
+filterDefinitions:
+  - name: sasl-inspection
+    type: SaslInspection
+    config:
+      enabledMechanisms: [ "SCRAM-SHA-512" ]   # PLAIN stays disabled — no cleartext-password mechanism
+  - name: manipulation
+    type: RecordManipulation
+    config:
+      onError: { policy: respond }
+      services:
+        - name: registry
+          type: SchemaRegistryClientFactory
+          config:
+            url: __REGISTRY_URL__   # base path preserved; Apicurio's ccompat API rides /apis/ccompat/v7
+      manipulations:
+        - when:
+            direction: OUT_OF_CLUSTER
+            clientSubject:
+              containsPrincipal:
+                withType: io.kroxylicious.proxy.authentication.User
+                withName: analytics
+          then:
+            onError: { policy: respond }
+            steps:
+              - plugin: ApplyTo
+                config:
+                  recordMember: recordValue   # one ApplyTo per member — add a second with recordKey to mask keys too
+                  via:
+                    plugin: Chain
+                    config:
+                      steps:
+                        - plugin: SchemaResolution   # 1. schema resolution at the head — framing stripped, no parse
+                          config:
+                            service: registry
+                            framing: confluent
+                        - plugin: ReadAvro   # 2. the member decoded once, at the read step
+                        - plugin: AvroRedaction         # 3. redact on the way out, never before
+                          config:
+                            masks:
+                              - path: $.card.number
+                                with: "0000000000000000"
+                              - path: $..cvv
+                                with: "000"
+                              - path: $.card.holder
+                                with: "***"
+                              - path: $.card.expiry     # epoch day 0 — int into the logicalType: date position
+                                with: 0

@@ -101,7 +101,7 @@ manipulations:
           config:
             recordMember: recordValue
             via:
-              plugin: JsonRemoveProperties
+              plugin: JsonPropertyDeletion
               config: { remove: ["$.card.cvv"] }
 ----
 

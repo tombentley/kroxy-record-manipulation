@@ -1,4 +1,4 @@
 io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ReadAvro
 io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.WriteAvro
-io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.validate.AvroDomainValidate
-io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.mask.AvroMask
+io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.validation.AvroDomainValidation
+io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.redaction.AvroRedaction

@@ -34,7 +34,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
  *       config:
  *         steps:
  *           - plugin: FailOnNull          # fail-closed: tombstones fail loudly here
- *           - plugin: JsonRemoveProperties
+ *           - plugin: JsonPropertyDeletion
  *             config: { remove: ["$.card.cvv"] }
  * }</pre>
  *

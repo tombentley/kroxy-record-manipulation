@@ -35,8 +35,8 @@ package names, this plan wins once executed; historical plans are left as they a
 ## Invariants (from the maintainer's rulings, 2026-12-30)
 
 - **P1 — One prefix per module.** All packages in a module share a single common prefix, unique to
-  that module, derived from the artifactId. Subpackages by role (`.config`, `.path`, `.validate`,
-  `.mask`, `.applypatch`, …). No split packages. No stutters.
+  that module, derived from the artifactId. Subpackages by role (`.config`, `.path`, `.validation`,
+  `.redaction`, `.patchapplication`, …). No split packages. No stutters.
 - **P2 — Plugins live under `manipulation-plugins/`.** A new aggregator module
   `manipulation-plugins` (packaging `pom`, artifactId `manipulation-plugin-parent`, following
   kroxylicious's `kroxylicious-filters/` / `kroxylicious-filter-parent`). Every module whose
@@ -131,8 +131,8 @@ package names, this plan wins once executed; historical plans are left as they a
   | manipulation-filter | `manipulation.filter` (host machinery), `manipulation.filter.engine` (engine, D7), `manipulation.filter.config` (YAML), `manipulation.filter.budget` |
   | manipulation-steps | `manipulation.plugin.steps`, `manipulation.plugin.steps.config` (ApplyToConfig, InjectHeaderConfig, OnErrorConfig, ChainConfig, FailOnNullConfig, RemoveMemberOnNullConfig, SynthesizeIfNullConfig, SchemaValidationConfig) |
   | manipulation-frame | `manipulation.plugin.frame` (SchemaResolution, Reframe, FramingSupport), `manipulation.plugin.frame.config` (SchemaResolutionConfig, ReframeConfig) |
-  | manipulation-format-json-jackson2 | `manipulation.plugin.json.jackson2` (+ `.applypatch`, `.removeproperties`, `.path` (JsonPathBinding), `.validate` (JsonDomainValidate)), `manipulation.plugin.json.jackson2.config` (ReadJsonConfig, WriteJsonConfig, JsonSchemaCompilerConfig, JsonApplyPatchConfig, JsonRemovePropertiesConfig, JsonDomainValidateConfig) |
-  | manipulation-format-avro-generic | `manipulation.plugin.avro.generic` (+ `.path` (AvroPathBinding, AvroSchemaEnumeration), `.validate` (AvroDomainValidate), `.mask` (AvroMask)), `manipulation.plugin.avro.generic.config` (ReadAvroConfig, WriteAvroConfig, AvroSchemaCompilerConfig, AvroDomainValidateConfig, AvroMaskConfig) |
+  | manipulation-format-json-jackson2 | `manipulation.plugin.json.jackson2` (+ `.patchapplication`, `.propertydeletion`, `.path` (JsonPathBinding), `.validation` (JsonDomainValidation)), `manipulation.plugin.json.jackson2.config` (ReadJsonConfig, WriteJsonConfig, JsonSchemaCompilerConfig, JsonPatchApplicationConfig, JsonPropertyDeletionConfig, JsonDomainValidationConfig) |
+  | manipulation-format-avro-generic | `manipulation.plugin.avro.generic` (+ `.path` (AvroPathBinding, AvroSchemaEnumeration), `.validation` (AvroDomainValidation), `.redaction` (AvroRedaction)), `manipulation.plugin.avro.generic.config` (ReadAvroConfig, WriteAvroConfig, AvroSchemaCompilerConfig, AvroDomainValidationConfig, AvroRedactionConfig) |
   | manipulation-validation-check | `manipulation.validation.check.*` (unchanged) |
   | manipulation-registry-confluent | `manipulation.confluent.framing`, `manipulation.confluent.registry`, `manipulation.confluent.config` (SchemaRegistryClientFactoryConfig(+nested `CompilerDefault`)) |
   | manipulation-test-plugins | `manipulation.testplugins.*` (unchanged) |
@@ -142,7 +142,7 @@ package names, this plan wins once executed; historical plans are left as they a
   `<Plugin>Config` in `.config`), `@Plugin(configType = …)` updated accordingly; YAML blocks move
   with them (javadoc is the contract and travels with the class). Nested sub-structures that are
   part of the bound shape stay nested inside the owning `*Config` class (e.g. `ApplyToConfig.Via`,
-  `JsonDomainValidateConfig.Validation/SubCheck`, `AvroMaskConfig.Mask`).
+  `JsonDomainValidationConfig.Validation/SubCheck`, `AvroRedactionConfig.Mask`).
 
 ## Execution order (four phases, one PR each, green build per PR)
 
@@ -158,9 +158,9 @@ package names, this plan wins once executed; historical plans are left as they a
 4. Move `SchemaValidation` (+ its `META-INF/services` entry) from `manipulation-core` → steps.
 5. Move `manipulation-frame` under aggregator; packages → `manipulation.plugin.frame(.config)`.
 6. Merge `manipulation-json-path` + `manipulation-json-validate` → `manipulation-format-json-jackson2`
-   (packages `.path`, `.validate`), which moves under aggregator; packages → `manipulation.plugin.json.jackson2.*`.
+   (packages `.path`, `.validation`), which moves under aggregator; packages → `manipulation.plugin.json.jackson2.*`.
 7. Merge `manipulation-avro-path` + `manipulation-avro-validate` + `manipulation-avro-mask` →
-   `manipulation-format-avro-generic` (packages `.path`, `.validate`, `.mask`), under aggregator;
+   `manipulation-format-avro-generic` (packages `.path`, `.validation`, `.redaction`), under aggregator;
    packages → `manipulation.plugin.avro.generic.*`.
 8. `manipulation-registry-confluent`: flatten packages to `manipulation.confluent.framing` /
    `manipulation.confluent.registry`; `SchemaRegistryClientFactory.Config` (+`CompilerDefault`)
@@ -244,7 +244,7 @@ package names, this plan wins once executed; historical plans are left as they a
 |---|---|
 | `io.kroxylicious.proxy.filter.FilterFactory` | `manipulation.filter.RecordManipulation` (unchanged package) |
 | `…spi.record.RecordTransformService` | `manipulation.filter.ApplyTo` → `manipulation.plugin.steps.ApplyTo` |
-| `…spi.payload.PayloadTransformService` | steps: `manipulation.plugin.steps.{Chain,FailOnNull,RemoveMemberOnNull,SynthesizeIfNull,SchemaValidation}`; formats: `manipulation.plugin.json.jackson2.{ReadJson,WriteJson,applypatch.JsonApplyPatch,removeproperties.JsonRemoveProperties}`, `manipulation.plugin.avro.generic.{ReadAvro,WriteAvro}`; frame: `manipulation.plugin.frame.{SchemaResolution,Reframe}` |
+| `…spi.payload.PayloadTransformService` | steps: `manipulation.plugin.steps.{Chain,FailOnNull,RemoveMemberOnNull,SynthesizeIfNull,SchemaValidation}`; formats: `manipulation.plugin.json.jackson2.{ReadJson,WriteJson,patchapplication.JsonPatchApplication,propertydeletion.JsonPropertyDeletion}`, `manipulation.plugin.avro.generic.{ReadAvro,WriteAvro}`; frame: `manipulation.plugin.frame.{SchemaResolution,Reframe}` |
 | `…schema.SchemaCompiler` | `manipulation.plugin.avro.generic.AvroSchemaCompiler`, `manipulation.plugin.json.jackson2.JsonSchemaCompiler` |
 | `…spi.service.ServiceFactory` | `manipulation.confluent.registry.SchemaRegistryClientFactory` |
 

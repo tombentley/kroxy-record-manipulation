@@ -32,7 +32,7 @@ filterDefinitions:
                 config:
                   recordMember: recordValue
                   via:
-                    plugin: JsonRemoveProperties
+                    plugin: JsonPropertyDeletion
                     config: { remove: ["$.card.cvv"] }
         # Stamp an ingress marker on records entering the cluster
         - when: { direction: INTO_CLUSTER, inTopic: { withNameIn: [orders, payments] } }
@@ -62,7 +62,7 @@ manipulations:
           config:
             recordMember: recordValue
             via:
-              plugin: JsonRemoveProperties
+              plugin: JsonPropertyDeletion
               config: { remove: ["$.secret"] }
         - plugin: OnError                # a later step sees the substituted record, not the failure
           config:

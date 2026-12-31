@@ -110,7 +110,7 @@ if kafka_ready >/dev/null 2>&1; then
     log "Kafka already running; reusing (schemas/topics survive a proxy restart; --fresh for a clean slate)"
     if ! kafka_sasl_listener_configured; then
         fail "the running '$DEMO_KAFKA' container has no SASL_PLAINTEXT listener (it predates it).
-       The avro-mask scenario needs :${KAFKA_SASL_PORT}. Run demo/rig/down.sh (or pass --fresh) and bring the rig up again."
+       The avro-redaction scenario needs :${KAFKA_SASL_PORT}. Run demo/rig/down.sh (or pass --fresh) and bring the rig up again."
     fi
     if ! kafka_network_mode_matches; then
         fail "the running '$DEMO_KAFKA' container was started with network mode '$(podman inspect -f '{{.HostConfig.NetworkMode}}' "$DEMO_KAFKA")',

@@ -25,10 +25,10 @@ import io.kroxylicious.proxy.config.ConfigParser;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonCodec;
-import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.applypatch.JsonApplyPatch;
-import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonApplyPatchConfig;
-import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonRemovePropertiesConfig;
-import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.removeproperties.JsonRemoveProperties;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonPatchApplicationConfig;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonPropertyDeletionConfig;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.patchapplication.JsonPatchApplication;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.propertydeletion.JsonPropertyDeletion;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ChainConfig;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
@@ -365,20 +365,20 @@ class ChainTest {
 
     @Test
     void aTreeCarriedPayloadThreadsAcrossTagCompatibleLinks() {
-        // Link 1 (JsonRemoveProperties) parses the payload into a tree-carried payload; link 2 reads it with
+        // Link 1 (JsonPropertyDeletion) parses the payload into a tree-carried payload; link 2 reads it with
         // a different JsonCodec instance — tag-compatible, so the carried tree is reused untouched.
         Map<String, PayloadTransformService<?>> plugins = new java.util.HashMap<>();
-        plugins.put("JsonRemoveProperties", new JsonRemoveProperties());
+        plugins.put("JsonPropertyDeletion", new JsonPropertyDeletion());
         plugins.put("TreeProbe", new TreeProbe());
         PayloadTransform chain = configure(new ChainConfig(List.of(
-                new ChainConfig.Step("JsonRemoveProperties", new JsonRemovePropertiesConfig(List.of("$.card.cvv"))),
+                new ChainConfig.Step("JsonPropertyDeletion", new JsonPropertyDeletionConfig(List.of("$.card.cvv"))),
                 new ChainConfig.Step("TreeProbe", null))), plugins);
         CountingContext context = new CountingContext();
 
         Payload out = payloadOf(chain.apply(payload("{\"card\":{\"cvv\":\"123\",\"pan\":\"4111\"}}"), context));
 
         // the input is Bytes: link 1 parses once, re-tags directly (no context.write); link 2 tag-reuses it.
-        // A Tree input (the pipeline's real shape) makes link 1 zero-read — see JsonRemovePropertiesTest.
+        // A Tree input (the pipeline's real shape) makes link 1 zero-read — see JsonPropertyDeletionTest.
         assertThat(context.reads.get()).isEqualTo(2);
         assertThat(context.writes.get()).isZero();
         // link 2 observed the carried tree object itself, not a re-parse
@@ -392,8 +392,8 @@ class ChainTest {
     @Test
     void anIncompatibleLinkFallsBackToReEncodeAndParse() {
         Map<String, PayloadTransformService<?>> plugins = new java.util.HashMap<>();
-        plugins.put("JsonRemoveProperties", new JsonRemoveProperties());
-        plugins.put("JsonApplyPatch", new JsonApplyPatch());
+        plugins.put("JsonPropertyDeletion", new JsonPropertyDeletion());
+        plugins.put("JsonPatchApplication", new JsonPatchApplication());
         com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         com.fasterxml.jackson.databind.node.ArrayNode patch = mapper.createArrayNode();
         com.fasterxml.jackson.databind.node.ObjectNode operation = patch.addObject();
@@ -401,8 +401,8 @@ class ChainTest {
         operation.put("path", "/card/pan");
         operation.put("value", "****");
         PayloadTransform chain = configure(new ChainConfig(List.of(
-                new ChainConfig.Step("JsonRemoveProperties", new JsonRemovePropertiesConfig(List.of("$.card.cvv"))),
-                new ChainConfig.Step("JsonApplyPatch", new JsonApplyPatchConfig(patch)))), plugins);
+                new ChainConfig.Step("JsonPropertyDeletion", new JsonPropertyDeletionConfig(List.of("$.card.cvv"))),
+                new ChainConfig.Step("JsonPatchApplication", new JsonPatchApplicationConfig(patch)))), plugins);
 
         Payload out = payloadOf(chain.apply(payload("{\"card\":{\"cvv\":\"123\",\"pan\":\"4111\"}}"), PayloadContext.simple()));
 
@@ -492,26 +492,26 @@ class ChainTest {
     void yamlStepsBindAgainstEachPluginsOwnConfigType() throws IOException {
         ChainConfig config = bind("""
                 steps:
-                  - plugin: JsonRemoveProperties
+                  - plugin: JsonPropertyDeletion
                     config:
                       remove: ["$.card.cvv"]
-                  - plugin: JsonApplyPatch
+                  - plugin: JsonPatchApplication
                     config:
                       patch:
                         - { op: replace, path: /card/token, value: "***" }
                 """);
 
         assertThat(config.steps()).hasSize(2);
-        assertThat(config.steps().get(0).plugin()).isEqualTo("JsonRemoveProperties");
-        assertThat(config.steps().get(0).config()).isInstanceOf(JsonRemovePropertiesConfig.class);
-        assertThat(config.steps().get(1).config()).isInstanceOf(JsonApplyPatchConfig.class);
+        assertThat(config.steps().get(0).plugin()).isEqualTo("JsonPropertyDeletion");
+        assertThat(config.steps().get(0).config()).isInstanceOf(JsonPropertyDeletionConfig.class);
+        assertThat(config.steps().get(1).config()).isInstanceOf(JsonPatchApplicationConfig.class);
     }
 
     @Test
     void yamlStepWithoutConfigBindsNull() throws IOException {
         ChainConfig config = bind("""
                 steps:
-                  - plugin: JsonRemoveProperties
+                  - plugin: JsonPropertyDeletion
                 """);
 
         assertThat(config.steps()).hasSize(1);
@@ -553,7 +553,7 @@ class ChainTest {
         // the nested config must bind against the nested plugin's config type; a scalar cannot bind to a record
         assertThatThrownBy(() -> bind("""
                 steps:
-                  - plugin: JsonRemoveProperties
+                  - plugin: JsonPropertyDeletion
                     config: "bogus"
                 """))
                 .isInstanceOf(Exception.class);

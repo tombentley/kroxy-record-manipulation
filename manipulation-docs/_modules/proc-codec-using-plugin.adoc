@@ -68,7 +68,7 @@ public PayloadTransform configure(Config config, PayloadInitializationContext co
   must carry it across itself: build the output `Payload.Tree.of(shell, tree, null,
   member.schemaId(), member.rawSchemaType(), member.resolvedSchema())` with a shell
   matching the member's framing (the built-ins do — `WriteAvro`, `WriteJson`,
-  `JsonApplyPatch`, `JsonRemoveProperties`, `AvroMask`, `Reframe`). Re-tag with the
+  `JsonPatchApplication`, `JsonPropertyDeletion`, `AvroRedaction`, `Reframe`). Re-tag with the
   member's own framing shell so tag reuse keeps working; an identity-losing edit
   breaks the boundary's framing and fails every later step that requires it.
 * Return the argument payload, reference-identical, when you changed nothing. Identity
@@ -78,8 +78,8 @@ public PayloadTransform configure(Config config, PayloadInitializationContext co
 . Register the plugin exactly as for a byte-oriented plugin, and reference it only as
   the `via:` of an `ApplyTo` step.
 
-Complete, production examples of this shape live in-repo: `JsonRemoveProperties` and
-`JsonApplyPatch` in `manipulation-format-json-jackson2` (both with change detection,
+Complete, production examples of this shape live in-repo: `JsonPropertyDeletion` and
+`JsonPatchApplication` in `manipulation-format-json-jackson2` (both with change detection,
 startup path validation, and no-op-preserves-bytes behaviour).
 
 .Verification
