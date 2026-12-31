@@ -27,7 +27,7 @@ import io.kroxylicious.kafka.common.utils.BufferSupplier;
 import io.kroxylicious.kafka.common.utils.ByteUtils;
 import io.kroxylicious.kafka.common.utils.Utils;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordView;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 

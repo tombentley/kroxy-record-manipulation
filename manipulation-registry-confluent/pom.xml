@@ -20,13 +20,13 @@
     <artifactId>manipulation-registry-confluent</artifactId>
 
     <name>Record Manipulation — Confluent Registry and Framing</name>
-    <description>Confluent framing-family library: magic-byte wire framing, the schema-registry client/cache, and the named-service factory that hands the client to the filter's plugins. The schema model it speaks (schema ids, tree types, compilers, entries, failure types) lives in manipulation-core. Not a plugin and not part of the frozen SPI.</description>
+    <description>Confluent framing-family library: magic-byte wire framing, the schema-registry client/cache, and the named-service factory that hands the client to the filter's plugins. The schema model it speaks (schema ids, tree types, compilers, entries, failure types) lives in manipulation-spi. Not a plugin and not part of the frozen SPI.</description>
 
     <dependencies>
-        <!-- The failure model the failure types layer on, the schema model the client speaks, and the named-service contract — all manipulation-core -->
+        <!-- The failure model the failure types layer on, the schema model the client speaks, and the named-service contract — all manipulation-spi -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-core</artifactId>
+            <artifactId>manipulation-spi</artifactId>
         </dependency>
         <!-- The factory is discovered by the proxy's plugin registry via @Plugin; the annotation lives in the api -->
         <dependency>

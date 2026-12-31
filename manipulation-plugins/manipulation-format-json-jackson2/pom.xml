@@ -26,7 +26,7 @@
     <dependencies>
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-core</artifactId>
+            <artifactId>manipulation-spi</artifactId>
         </dependency>
         <!-- The check engine: CheckValue, CompiledValidation (untyped), ProblemCollector, ValidationEntry -->
         <dependency>
@@ -108,10 +108,10 @@
             <artifactId>log4j-slf4j2-impl</artifactId>
             <scope>test</scope>
         </dependency>
-                <!-- The PayloadCodec conformance kit ships in the manipulation-core test-jar -->
+                <!-- The PayloadCodec conformance kit ships in the manipulation-spi test-jar -->
         <dependency>
             <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
-            <artifactId>manipulation-core</artifactId>
+            <artifactId>manipulation-spi</artifactId>
             <version>${project.version}</version>
             <type>test-jar</type>
             <scope>test</scope>

@@ -36,7 +36,7 @@ mvn verify
 | Jar | Provides
 
 | `manipulation-filter` | The filter plugin itself — the Kroxylicious host, the pipeline, the YAML configuration, the inflight byte-permit budget and the wire engine (`manipulation.filter.engine`).
-| `manipulation-core` | The plugin SPIs (record scope, payload scope and the named-service contract), the views and edit model they are written over, the schema model a registry serves and the path-selection library (`manipulation.core.path`).
+| `manipulation-spi` | The plugin SPIs (record scope, payload scope and the named-service contract), the views and edit model they are written over, the schema model a registry serves and the path-selection library (`manipulation.spi.path`).
 | `manipulation-steps` | `InjectHeader`, `Chain`, `ApplyTo` and `OnError`, `SchemaValidation`, and the presence gates (`FailOnNull`, `RemoveMemberOnNull`, `SynthesizeIfNull`).
 | `manipulation-format-json-jackson2` | `JsonRemoveProperties` and `JsonApplyPatch`, `JsonDomainValidate`, and `ReadJson` and `WriteJson` (only if used); also required by the validation step (its built-in JSON Schema compiler and parser artifact).
 | `manipulation-registry-confluent` | The Confluent wire framing, the shared registry client `SchemaResolution` resolves against and the named-service factory that hands the client to the filter.
@@ -59,7 +59,7 @@ and `org.apache.avro:avro`; the check engine and the AVRO path binding come with
 module itself. The Avro masking step needs
 `manipulation-format-avro-generic` (for the strict Avro artifact and the shells) and
 `org.apache.avro:avro`; the path binding comes with the format module itself, and the grammar is
-part of `manipulation-core` (`manipulation.core.path`).
+part of `manipulation-spi` (`manipulation.spi.path`).
 The JSON domain-validation step needs
 `manipulation-format-json-jackson2` (for the strict JSON artifact; in framed mode also its
 JSON Schema artifact); the check engine comes with `manipulation-validation-check` (transitively,
@@ -104,7 +104,7 @@ virtualClusters:
 . Produce a test record that matches a manipulation (for example, to the `orders`
   topic with the configuration above) and consume it. The injected header (for example
   `x-trace-id: 00-abc-01`) is present on the record as it arrives at the broker.
-. If nothing matches — or the header is missing — check `manipulation.core.record` and
+. If nothing matches — or the header is missing — check `manipulation.spi.record` and
   `manipulation.errors` on the proxy's Prometheus endpoint to see whether the record was
   seen and what happened to it. See <<metrics>>.
 

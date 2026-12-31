@@ -14,17 +14,17 @@ import org.apache.avro.Schema;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.WriteAvroConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 /**
  * The Avro arm of the write stage: re-tags a tree an {@code AVRO} member has been read into, with the writer
@@ -174,7 +174,7 @@ public final class WriteAvro implements PayloadTransformService<WriteAvroConfig>
             }
             // the writer needs the schema, not the datum; a missing or failed avro-generic flavor is permanent
             Schema schema = entry.compiledAs(AvroSchemaParser.class, TreeType.AvroGeneric.INSTANCE).schema();
-            io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing = member.framing();
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
             if (framing != null && encoding.equalsIgnoreCase(framing.encoding())) {
                 // the carried encoding is observable and already the configured one — a no-op; the member
                 // transits reference-identical and a retained original (if any) re-emits verbatim

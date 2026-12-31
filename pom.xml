@@ -44,7 +44,7 @@
     </scm>
 
     <modules>
-        <module>manipulation-core</module>
+        <module>manipulation-spi</module>
         <module>manipulation-filter</module>
         <module>manipulation-plugins</module>
         <module>manipulation-validation-check</module>
@@ -61,17 +61,17 @@
         (designating it is the project owner's decision). Once a freezing release is
         designated and cut, the following is covered by the SPI evolution freeze:
 
-          - manipulation-core     — all of io.github.tombentley.kroxylicious.manipulation.core.**
-                                   (the topic packages: core.record, core.payload, core.schema,
-                                   core.error, core.service, core.path — the views and edit model
+          - manipulation-spi     — all of io.github.tombentley.kroxylicious.manipulation.spi.**
+                                   (the topic packages: spi.record, spi.payload, spi.schema,
+                                   spi.error, spi.service, spi.path — the views and edit model
                                    and the plugin contracts among them), EXCEPT
-                                   io.github.tombentley.kroxylicious.manipulation.core.internal.**,
+                                   io.github.tombentley.kroxylicious.manipulation.spi.internal.**,
                                    which is internal module-boundary machinery and is never covered.
 
         The contract under the freeze is source and binary compatibility, together with
         maintained existing configuration semantics: additions are permitted, but no
         deletions and no change to the interpretation of any existing configuration.
-        Everything outside manipulation.core.** — the filter, the plugins, the registry
+        Everything outside manipulation.spi.** — the filter, the plugins, the registry
         client — is internal and may change in any release.
 
         Those rules do NOT apply yet. While the SPIs are in flux, the covered surface may
@@ -145,7 +145,7 @@
         <test.groups></test.groups>
         <test.excludedGroups></test.excludedGroups>
         <!-- api-compat profile: set to false only in the modules that publish a public API
-             (manipulation-core). The reference
+             (manipulation-spi). The reference
              version is resolved in CI (see .github/workflows/ci.yml and
              manipulation-docs/spi-compatibility.adoc); it is deliberately not a property pinned in this pom. -->
         <api.compat.skip>true</api.compat.skip>
@@ -266,7 +266,7 @@
             <!-- Our own modules -->
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>manipulation-core</artifactId>
+                <artifactId>manipulation-spi</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -416,14 +416,14 @@
                                     <exclude>etc/license-kroxylicious.txt</exclude>
                                     <!-- Vendored/forked sources retain their original headers; see etc/license-vendored note in CONTRIBUTING.md -->
                                     <exclude>**/etc/eclipse-formatter-config.xml</exclude>
-                                    <!-- Ported from Kroxylicious (manipulation-core and manipulation-filter); these keep the Kroxylicious Authors header and are checked against etc/license-kroxylicious.txt instead -->
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/BatchView.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/RecordView.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/HeaderEdits.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/RecordEdit.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/BatchEdit.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/internal/MemberEdits.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/internal/TimestampMode.java</exclude>
+                                    <!-- Ported from Kroxylicious (manipulation-spi and manipulation-filter); these keep the Kroxylicious Authors header and are checked against etc/license-kroxylicious.txt instead -->
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/BatchView.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/RecordView.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/HeaderEdits.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/RecordEdit.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/BatchEdit.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/internal/MemberEdits.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/internal/TimestampMode.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchViewImpl.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordViewImpl.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchTransform.java</exclude>
@@ -447,7 +447,7 @@
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/Manipulation.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/RecordManipulationConfig.java</exclude>
                                     <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/NamedService.java</exclude>
-                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/service/ServiceFactory.java</exclude>
+                                    <exclude>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/service/ServiceFactory.java</exclude>
                                     <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFramesTest.java</exclude>
                                     <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFramesAsyncTest.java</exclude>
                                     <exclude>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchEncoderTest.java</exclude>
@@ -457,13 +457,13 @@
                                 <!--suppress MavenModelInspection -->
                                 <header>${maven.multiModuleProjectDirectory}/etc/license-kroxylicious.txt</header>
                                 <includes>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/BatchView.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/RecordView.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/HeaderEdits.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/RecordEdit.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/record/BatchEdit.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/internal/MemberEdits.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/internal/TimestampMode.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/BatchView.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/RecordView.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/HeaderEdits.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/RecordEdit.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/record/BatchEdit.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/internal/MemberEdits.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/internal/TimestampMode.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchViewImpl.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordViewImpl.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchTransform.java</include>
@@ -487,7 +487,7 @@
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/Manipulation.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/RecordManipulationConfig.java</include>
                                     <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/filter/config/NamedService.java</include>
-                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/core/service/ServiceFactory.java</include>
+                                    <include>src/main/java/io/github/tombentley/kroxylicious/manipulation/spi/service/ServiceFactory.java</include>
                                     <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFramesTest.java</include>
                                     <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/RecordFramesAsyncTest.java</include>
                                     <include>src/test/java/io/github/tombentley/kroxylicious/manipulation/filter/engine/BatchEncoderTest.java</include>
@@ -730,7 +730,7 @@
 
     <profiles>
         <!--
-            API-compatibility check for the published API module (manipulation-core), against the last
+            API-compatibility check for the published API module (manipulation-spi), against the last
             released artifact. Activates only when -Dapi.compat.reference.version=<released-version> is passed.
             CI does not pass it yet: the api-compat-reference job in .github/workflows/ci.yml is disabled until
             the freezing release is designated, tagged and published (see manipulation-docs/spi-compatibility.adoc and

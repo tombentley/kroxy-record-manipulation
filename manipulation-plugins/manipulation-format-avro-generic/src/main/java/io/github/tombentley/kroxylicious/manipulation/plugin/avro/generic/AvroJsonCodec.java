@@ -18,8 +18,8 @@ import org.apache.avro.io.DecoderFactory;
 import org.apache.avro.io.EncoderFactory;
 import org.apache.avro.io.JsonEncoder;
 
-import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 
 /**
  * The framing-free Avro JSON codec: datum ↔ Avro's JSON encoding, no envelope of any kind, tagged

@@ -26,7 +26,7 @@
     <dependencies>
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-core</artifactId>
+            <artifactId>manipulation-spi</artifactId>
         </dependency>
         <!-- Plugins are discovered by the proxy's ServiceLoader registry via @Plugin; the annotation lives in the api -->
         <dependency>

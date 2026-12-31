@@ -11,9 +11,9 @@ import java.util.List;
 
 import io.kroxylicious.kafka.common.record.internal.Record;
 
-import io.github.tombentley.kroxylicious.manipulation.core.internal.BufferViews;
-import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.spi.internal.BufferViews;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordView;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

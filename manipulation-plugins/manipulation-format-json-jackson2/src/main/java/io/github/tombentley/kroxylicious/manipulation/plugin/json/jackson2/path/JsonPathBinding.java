@@ -16,16 +16,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.github.tombentley.kroxylicious.manipulation.core.path.DepthGuard;
-import io.github.tombentley.kroxylicious.manipulation.core.path.Locator;
-import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
-import io.github.tombentley.kroxylicious.manipulation.core.path.Segment;
-import io.github.tombentley.kroxylicious.manipulation.core.path.Selector;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.DepthGuard;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Locator;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Segment;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Selector;
 
 /**
- * The path-core binding over Jackson {@link JsonNode}: walks a JSON tree and delivers one
+ * The path-selection binding over Jackson {@link JsonNode}: walks a JSON tree and delivers one
  * {@link Match} per position the program selects.
  *
  * <p>The compiled program is produced once, at configuration time, by
@@ -53,7 +53,7 @@ import io.github.tombentley.kroxylicious.manipulation.core.path.Selector;
  *
  * <p>The walk allocates nothing for positions it does not select beyond the frontier of selected
  * positions itself — deep scan is O(nodes) with allocation proportional to the selected
- * positions. The core's depth cap applies at every container descent: a tree deeper than
+ * positions. The SPI's depth cap applies at every container descent: a tree deeper than
  * {@link DepthGuard#MAX_DEPTH} levels fails with {@link PathTooDeepException}.</p>
  *
  * <p>{@link Match} instances are delivered during the walk and remain valid after it returns —

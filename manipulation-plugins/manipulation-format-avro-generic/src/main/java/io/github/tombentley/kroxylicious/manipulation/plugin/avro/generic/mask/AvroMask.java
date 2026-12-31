@@ -21,27 +21,27 @@ import org.slf4j.LoggerFactory;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathCompileException;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.CarriedAvro;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroMaskConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroMaskConfig.Mask;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.path.AvroPathBinding;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.path.AvroSchemaEnumeration;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathCompileException;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -49,7 +49,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * Masks selected positions of resolved Avro record members in flight, as a payload-scope step. Nest it in
  * an {@code ApplyTo} step targeting {@code recordKey} and/or {@code recordValue}, behind a {@code SchemaResolution}
  * (+ {@code ReadAvro}) step in the same pipeline. A mask is a binding {@code {path, with | withBase64}}: the path selects
- * positions in the Avro generic tree (the path-core Tier-0 grammar — {@code $}, {@code .name},
+ * positions in the Avro generic tree (the path-selection Tier-0 grammar — {@code $}, {@code .name},
  * {@code ['name']}, {@code [n]}, {@code *}, {@code ..}), and the replacement is coerced to each selected
  * position's schema, so the member stays schema-valid by construction.
  *
@@ -374,7 +374,7 @@ public final class AvroMask implements PayloadTransformService<AvroMaskConfig> {
          * absent, the masking fails permanently naming the key rather than corrupt the re-encoded bytes.
          */
         private PayloadCodec<Object> outputShell(Payload member, Schema schema) {
-            io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing = member.framing();
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
             if (framing != null) {
                 return CarriedAvro.shellFor(framing, member.schemaId(), schema, framing.encoding());
             }

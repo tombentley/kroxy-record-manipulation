@@ -103,7 +103,7 @@ class CelCheckTest {
         // not one-failure-per-restart.
         try {
             CompiledValidation.typed(
-                    new ValidationEntry(io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram.compile("$.x"),
+                    new ValidationEntry(io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram.compile("$.x"),
                             List.of(new ValidationSubCheck(java.util.Set.of(CheckKind.INT, CheckKind.BOOL),
                                     "value.matches('^x$')", "m")),
                             null, 1, null),
@@ -121,7 +121,7 @@ class CelCheckTest {
     @Test
     void zeroCandidatesPoisonsTheArtifact() {
         ValidationEntry entry = new ValidationEntry(
-                io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram.compile("$.nope"),
+                io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram.compile("$.nope"),
                 List.of(new ValidationSubCheck(java.util.Set.of(CheckKind.INT), "value > 0", "m")),
                 "my-code", 1, null);
         assertThatThrownBy(() -> CompiledValidation.typed(entry, java.util.EnumSet.noneOf(PositionSignature.class),
@@ -307,7 +307,7 @@ class CelCheckTest {
         // is a boolean predicate and contributes nothing. Assemble a failing entry and assert byte-equality.
         String configured = "card number must be 12-19 digits";
         ValidationEntry entry = new ValidationEntry(
-                io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram.compile("$.card.number"),
+                io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram.compile("$.card.number"),
                 List.of(new ValidationSubCheck(java.util.Set.of(CheckKind.STRING),
                         "value.matches('^[0-9]{12,19}$')", configured)),
                 "card-number-format", 1, null);

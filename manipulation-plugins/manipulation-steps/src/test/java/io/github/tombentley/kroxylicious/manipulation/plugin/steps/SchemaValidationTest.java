@@ -13,19 +13,19 @@ import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.TestSupport.FixtureValidatingParser;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.TestSupport.NamedTreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.SchemaValidationConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 class SchemaValidationTest {
 

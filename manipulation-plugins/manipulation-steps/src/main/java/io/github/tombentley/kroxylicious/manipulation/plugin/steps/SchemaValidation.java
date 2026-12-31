@@ -17,21 +17,21 @@ import java.util.stream.Collectors;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ParseOptions;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadValidatingParser;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.SchemaValidationConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadValidatingParser;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

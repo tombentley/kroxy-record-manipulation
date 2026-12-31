@@ -45,7 +45,7 @@ public record JsonDomainValidateConfig(@JsonProperty @edu.umd.cs.findbugs.annota
     /**
      * One configured validation entry: a path, optional machine code, an explicit match cardinality and the
      * sub-checks. {@code minMatches} is required — an entry without it fails configuration.
-     * @param path the selector (the path-core Tier-0 grammar; compiled at startup)
+     * @param path the selector (the path-selection Tier-0 grammar; compiled at startup)
      * @param code optional machine token for logs/recordErrors (never a metrics label); defaults to
      *             {@code domain-validation}
      * @param minMatches the required minimum match count ({@code >= 0}; {@code 0} = when-present,

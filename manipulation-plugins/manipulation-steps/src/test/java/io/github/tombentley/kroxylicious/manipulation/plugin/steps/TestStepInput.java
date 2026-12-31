@@ -10,11 +10,11 @@ import java.util.Objects;
 
 import io.kroxylicious.identity.Subject;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

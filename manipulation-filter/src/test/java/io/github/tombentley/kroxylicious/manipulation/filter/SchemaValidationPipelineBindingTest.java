@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Binds the plugin's configuration YAML the way the proxy does — through its own config parser — and
  * asserts the accepted shapes and the failure modes of Proxy User mistakes. The plugin is resolved from the
- * {@code manipulation-core} jar's {@code META-INF/services} registration, exactly as the deployed proxy
+ * {@code manipulation-spi} jar's {@code META-INF/services} registration, exactly as the deployed proxy
  * resolves it: stale keys from the retired record-scope plugin fail binding as unknown keys — the loud
  * backstop for configurations written against the old plugin — and so do keys from the pre-pipeline
  * {@code SchemaValidation} configuration ({@code service:}, {@code avroMaxDecodedItems:},

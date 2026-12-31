@@ -41,7 +41,7 @@
  * <p>Batches are emitted in strict wire order, each atomically; at most {@code windowSize} transforms per batch
  * pass are in flight; unedited records in an edited batch are spliced in byte-identically; a manipulation that
  * makes no edits emits the batches byte-for-byte. The views and the edit model it operates on live in
- * {@code manipulation-core} ({@code io.github.tombentley.kroxylicious.manipulation.core.record}); the buffer-view
+ * {@code manipulation-spi} ({@code io.github.tombentley.kroxylicious.manipulation.spi.record}); the buffer-view
  * contract is documented there. The implementation builds on
  * {@code io.kroxylicious.kafka.common.record.internal.*} types, which Kroxylicious does not promise stability
  * for; pin the Kroxylicious version you are compiled against.</p>

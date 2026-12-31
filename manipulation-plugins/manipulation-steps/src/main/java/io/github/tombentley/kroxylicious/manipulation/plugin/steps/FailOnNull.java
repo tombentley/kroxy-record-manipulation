@@ -11,14 +11,14 @@ import java.util.concurrent.CompletableFuture;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.FailOnNullConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 /**
  * A presence gate: fails the members whose presence case matches its {@code match} set, and passes every other

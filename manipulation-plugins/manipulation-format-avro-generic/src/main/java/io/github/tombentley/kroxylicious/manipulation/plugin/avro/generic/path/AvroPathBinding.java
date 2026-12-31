@@ -15,18 +15,18 @@ import org.apache.avro.Schema;
 import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericRecord;
 
-import io.github.tombentley.kroxylicious.manipulation.core.path.DepthGuard;
-import io.github.tombentley.kroxylicious.manipulation.core.path.Locator;
-import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
-import io.github.tombentley.kroxylicious.manipulation.core.path.Segment;
-import io.github.tombentley.kroxylicious.manipulation.core.path.Selector;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.DepthGuard;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Locator;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Segment;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Selector;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
- * The path-core binding over Avro generic data: walks a generic datum tree against its {@link Schema} and
+ * The path-selection binding over Avro generic data: walks a generic datum tree against its {@link Schema} and
  * delivers one {@link Match} per position the program selects.
  *
  * <p>The walk is schema-context driven — Avro's generic trees carry no per-node type information (a map's

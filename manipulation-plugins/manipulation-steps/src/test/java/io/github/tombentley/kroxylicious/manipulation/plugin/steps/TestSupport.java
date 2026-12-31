@@ -12,19 +12,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ParseOptions;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadParser;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadValidatingParser;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadParser;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadValidatingParser;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

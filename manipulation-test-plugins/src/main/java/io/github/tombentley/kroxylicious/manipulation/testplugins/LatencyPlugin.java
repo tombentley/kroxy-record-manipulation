@@ -14,12 +14,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 /**
  * A step whose returned stage is held open until {@link #release(String)} is called with the same configured id.

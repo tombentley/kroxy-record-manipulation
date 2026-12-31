@@ -24,21 +24,21 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.kroxylicious.proxy.config.ConfigParser;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.applypatch.JsonApplyPatch;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonApplyPatchConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonRemovePropertiesConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.removeproperties.JsonRemoveProperties;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ChainConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -721,7 +721,7 @@ class ChainTest {
         @Override
         public PayloadTransform configure(Object config, PayloadInitializationContext context) {
             return (member, context1) -> CompletableFuture.completedFuture(
-                    Result.problems(List.of(new io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem("parse", "/", message))));
+                    Result.problems(List.of(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem("parse", "/", message))));
         }
     }
 

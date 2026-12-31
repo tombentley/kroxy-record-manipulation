@@ -26,9 +26,6 @@ import io.kroxylicious.proxy.filter.FilterFactoryContext;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceFactory;
 import io.github.tombentley.kroxylicious.manipulation.filter.budget.InflightBudget;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
@@ -40,6 +37,9 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.StepConfig;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.SubjectMatch;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Then;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.TopicName;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.Nullable;

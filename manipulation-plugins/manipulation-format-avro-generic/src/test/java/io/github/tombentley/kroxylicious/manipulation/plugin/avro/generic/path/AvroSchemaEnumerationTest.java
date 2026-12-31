@@ -10,7 +10,7 @@ import java.util.Set;
 import org.apache.avro.Schema;
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

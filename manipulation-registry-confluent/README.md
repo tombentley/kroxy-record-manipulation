@@ -16,7 +16,7 @@ the schema compilers and validating the loaded set. It performs no discovery of 
 supplied to the client as a resolved `SchemaCompilers` by the caller (the factory).
 
 Deliberately **not** in it: the registry *model* — typed schema ids, tree types, the compiler SPI, the
-per-flavor container, the shared failure types — lives in `manipulation-core`; the built-in
+per-flavor container, the shared failure types — lives in `manipulation-spi`; the built-in
 compilers (Avro, JSON Schema) live in the format modules (`manipulation-format-avro-generic`,
 `manipulation-format-json-jackson2`); the validation plugin lives in `manipulation-steps`. No codecs (they
 belong to format modules, `format → framing` never the reverse), no Confluent-specific registry API
@@ -32,7 +32,7 @@ failure typing) and this module tracks it — do not link against it from outsid
 It carries no Kroxylicious dependency at all, so the proxy is not required to run it.
 
 Javadoc is the contract — the two packages document it: `framing` (the envelope) and `registry`
-(the client and the factory). The failure types are `manipulation-core`'s `core.error`.
+(the client and the factory). The failure types are `manipulation-spi`'s `spi.error`.
 
 ## Requirements
 
@@ -40,8 +40,8 @@ Javadoc is the contract — the two packages document it: `framing` (the envelop
 |---|---|---|
 | FR-SR-04 | `SchemaRegistryClientFactory` supplies the client as a named service (`url` base path preserved, `basicAuthUserInfo` HTTP Basic only, `requestTimeout` 2s, `maxCacheEntries` 1024, `negativeCacheTtl` 30s; optional filter-wide `compilerDefaults`). | `SchemaRegistryClientFactory`; `SchemaRegistryClientFactoryTest`, `SchemaRegistryClientBindingTest` |
 | FR-SR-05 | Client caches fetched entries per id without TTL (LRU-bounded, positive entries); 404s and whole-fetch content failures are cached for `negativeCacheTtl` (poison entries — a flavor that fails to compile is recorded on the positively cached entry and served from it, per (id, flavor), no TTL); negative *and poison* entries count toward `maxCacheEntries`, and a cached in-flight `CompletableFuture` *is* the entry, so a hot broken id costs one fetch per `negativeCacheTtl`; transport failures are never cached; concurrent fetches per id coalesce onto one HTTP request. | `SchemaRegistryClient`; `SchemaRegistryClientTest#concurrentCallersForOneUncachedIdCoalesceIntoOneFetch` |
-| FR-SR-07 (collaborates) | Compilers are discovered by the proxy runtime's plugin registry and supplied to the client resolved (`SchemaCompilers`) — no `ServiceLoader` anywhere in this module; the loaded set is validated as a configuration (duplicate (raw type, tree type) capability fails naming both classes and code sources; tokens unique across loaded compilers). Filter-wide `compilerDefaults` bound at the factory's configuration are initialised exactly once per wiring before the client is returned (`initialize` → opaque, value-equal token → `create`); the resolved set carries the created (wired) instances, never the enumerated singletons; the wirings are held read-only by the client — keyed by every implementation name reported for a bound compiler — and exposed to steps (`SchemaRegistryClient.compilerWiring(String)`); unbound compilers run on built-in defaults and are never initialised. | `SchemaCompilers` (`manipulation-core`); `SchemaRegistryClient`, `SchemaRegistryClientFactory`; `SchemaRegistryClientFactoryTest` |
-| FR-SR-03 | Content failures are permanent (`RegistryContentException`), transport failures temporary (`RegistryUnavailableException`), 404 permanent-but-own-type (`SchemaNotFoundException`); categorisation never diverges between client, validation and consumers. | `core.error` (`manipulation-core`); `registryOutageYieldsUnknownServerError` (`manipulation-it`) |
+| FR-SR-07 (collaborates) | Compilers are discovered by the proxy runtime's plugin registry and supplied to the client resolved (`SchemaCompilers`) — no `ServiceLoader` anywhere in this module; the loaded set is validated as a configuration (duplicate (raw type, tree type) capability fails naming both classes and code sources; tokens unique across loaded compilers). Filter-wide `compilerDefaults` bound at the factory's configuration are initialised exactly once per wiring before the client is returned (`initialize` → opaque, value-equal token → `create`); the resolved set carries the created (wired) instances, never the enumerated singletons; the wirings are held read-only by the client — keyed by every implementation name reported for a bound compiler — and exposed to steps (`SchemaRegistryClient.compilerWiring(String)`); unbound compilers run on built-in defaults and are never initialised. | `SchemaCompilers` (`manipulation-spi`); `SchemaRegistryClient`, `SchemaRegistryClientFactory`; `SchemaRegistryClientFactoryTest` |
+| FR-SR-03 | Content failures are permanent (`RegistryContentException`), transport failures temporary (`RegistryUnavailableException`), 404 permanent-but-own-type (`SchemaNotFoundException`); categorisation never diverges between client, validation and consumers. | `spi.error` (`manipulation-spi`); `registryOutageYieldsUnknownServerError` (`manipulation-it`) |
 | NFR-PERF-02 | Registry fetch and compile run on an internal executor, never the calling thread; the calling thread is never blocked. | `SchemaRegistryClient`; `schemaForIdAsync` |
 | NFR-SEC-01 (collaborates) | Registry-served schemas never trigger outbound requests from this module; auth is HTTP Basic; TLS trust from JVM properties. The compilers (the network-activity-capable party) enforce their own no-remote-`$ref` rule — see the format modules' READMEs. | `SchemaRegistryClient`; `JsonSchemaCompiler` (`manipulation-format-json-jackson2`) |
 | UC-3 | Registry-framed, schema-conformant validation (the validation plugin lives in `manipulation-steps`). | `SchemaValidationIT` |
@@ -85,8 +85,8 @@ behaviour for its flavor).
   legacy v2 8-byte envelope is deliberately unsupported (fail closed, documented migration path); AWS Glue would
   be a separate module if ever committed (different envelope, SigV4, schema model).
 - **The registry model lives downstream.** `SchemaEntry`, `SchemaCompilers`, `SchemaId`/`TreeType`, the compiler
-  SPI and the failure types are `manipulation-core`'s — this module *speaks* them. Dependency direction:
-  core ← framing ← plugin; format modules depend on core, never on framing.
+  SPI and the failure types are `manipulation-spi`'s — this module *speaks* them. Dependency direction:
+  spi ← framing ← plugin; format modules depend on spi, never on framing.
 - **Framing is wire-only.** `ConfluentFraming` never touches network, registry or cache; a short buffer or wrong
   magic is "not framed" — `null` from `read`, not an error. *Corrupt* framing is indistinguishable from content
   and is judged downstream. `HeaderFraming` is equally wire-only: it reads one header occurrence's bytes
@@ -115,5 +115,5 @@ for the co-install list). `jackson-databind` is `provided`; the proxy supplies i
 ## See also
 
 - [manipulation-docs/proxy-user-reference.adoc](../manipulation-docs/proxy-user-reference.adoc) — the SchemaValidation section (what Proxy Users see)
-- `manipulation-core` — the registry model (ids, tree types, compilers, entries, failure types) and the validation plugin
+- `manipulation-spi` — the registry model (ids, tree types, compilers, entries, failure types) and the validation plugin
 - [manipulation-docs/spi-compatibility.adoc](../manipulation-docs/spi-compatibility.adoc) — the freeze policy

@@ -30,7 +30,7 @@ reference them by implementation name in the proxy configuration, and nothing ou
 Java types. Not covered by the SPI-compatibility policy; may change in any release. Class javadocs carry the full
 behavioural contract including configuration blocks (see `SchemaResolution` and `Reframe`); this README
 points at them. The `Framing`/`FramedCodec` SPI types this module's shells implement are covered by the SPI surface
-— see `manipulation-core` and `manipulation-docs/spi-compatibility.adoc`.
+— see `manipulation-spi` and `manipulation-docs/spi-compatibility.adoc`.
 
 ## Requirements
 
@@ -146,6 +146,6 @@ plugins to link against.
 
 - [manipulation-docs/proxy-user-reference.adoc](../../manipulation-docs/proxy-user-reference.adoc) — configuration reference
 - [manipulation-docs/spi-compatibility.adoc](../../manipulation-docs/spi-compatibility.adoc) — the `Payload.schemaId()` / `framing()` surface
-- `manipulation-core` — the payload seam the shells plug into
+- `manipulation-spi` — the payload seam the shells plug into
 - `manipulation-registry-confluent` — the wire primitives (`ConfluentFraming`, `HeaderFraming`) and the registry client
 - `manipulation-steps` — `SchemaValidation`, the validation plugin that consumes resolved members

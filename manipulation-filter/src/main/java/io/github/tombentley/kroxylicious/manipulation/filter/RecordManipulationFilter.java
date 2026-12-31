@@ -42,9 +42,6 @@ import io.kroxylicious.proxy.filter.ResponseFilterResult;
 import io.kroxylicious.proxy.filter.ShareFetchResponseFilter;
 import io.kroxylicious.proxy.filter.metadata.TopicNameMapping;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.record.BatchEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepFailure;
 import io.github.tombentley.kroxylicious.manipulation.filter.budget.InflightBudget;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
@@ -52,6 +49,9 @@ import io.github.tombentley.kroxylicious.manipulation.filter.engine.BatchTransfo
 import io.github.tombentley.kroxylicious.manipulation.filter.engine.RecordEditor;
 import io.github.tombentley.kroxylicious.manipulation.filter.engine.RecordFrames;
 import io.github.tombentley.kroxylicious.manipulation.filter.engine.TransformOptions;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.BatchEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

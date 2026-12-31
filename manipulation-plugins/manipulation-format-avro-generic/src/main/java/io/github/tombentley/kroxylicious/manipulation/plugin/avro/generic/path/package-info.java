@@ -8,10 +8,10 @@
  * The Avro (generic data) binding for path selection.
  *
  * <h2>What this is for</h2>
- * <p>This package is the per-format binding of {@code manipulation.core.path} to Avro generic data: it owns
+ * <p>This package is the per-format binding of {@code manipulation.spi.path} to Avro generic data: it owns
  * the schema-context walk over a generic datum tree, consumes the compiled program produced by
- * {@code PathProgram.compile(String)} and delivers the core's {@code Match} contract for every position the
- * program selects. The grammar, the compiler, the locator builder and the depth cap live in the core;
+ * {@code PathProgram.compile(String)} and delivers the SPI's {@code Match} contract for every position the
+ * program selects. The grammar, the compiler, the locator builder and the depth cap live in the SPI;
  * nothing about selection is re-implemented here — this package only knows how to walk a
  * record/array/map tree against its {@link org.apache.avro.Schema} and how a position is named and
  * replaced. It also owns the schema-enumeration mode ({@code AvroSchemaEnumeration}), which walks the type
@@ -31,7 +31,7 @@
  *       schema. For a union-typed slot it is the union schema itself, never the branch the current value
  *       belongs to; logical types (e.g. decimal) are visible on it.</li>
  *   <li>{@code Match#locator()} is the RFC 6901 locator of the position: record field names and map keys
- *       (raw, escaped by the core per RFC 6901) and array indices in decimal. {@code ""} is the root.
+ *       (raw, escaped by the SPI per RFC 6901) and array indices in decimal. {@code ""} is the root.
  *       Unions contribute no segment — Avro's tree carries no union wrapper. Avro permits duplicate map
  *       keys on the wire (the reader keeps the last), so a locator through such keys is ambiguous —
  *       documented, not detected.</li>
@@ -51,7 +51,7 @@
  * throw). Callers that parse first (the registry-artifact flow) walk only trees their parser already
  * validated.</p>
  *
- * <p>The core's depth cap ({@code DepthGuard.MAX_DEPTH}, 1024) is enforced at every child expansion; a
+ * <p>The SPI's depth cap ({@code DepthGuard.MAX_DEPTH}, 1024) is enforced at every child expansion; a
  * datum nested deeper than that fails the walk with {@code PathTooDeepException}, identically to every
  * other binding. The schema enumeration needs no depth cap — its visited set terminates it on recursive
  * schemas.</p>

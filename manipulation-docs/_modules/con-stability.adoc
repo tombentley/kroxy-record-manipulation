@@ -13,9 +13,9 @@
 What your plugin may rely on: from the freezing release, the covered SPI packages evolve
 additively within an SPI major version, and nothing else in the project is covered at all.
 
-The covered packages — all of `manipulation.core.**` in `manipulation-core` (`core.record`,
-`core.payload`, `core.error`, `core.schema`, `core.service` and `core.path`), minus the
-`core.internal` carve-out — are the public surface of this project. Nothing is frozen yet. The
+The covered packages — all of `manipulation.spi.**` in `manipulation-spi` (`spi.record`,
+`spi.payload`, `spi.error`, `spi.schema`, `spi.service` and `spi.path`), minus the
+`spi.internal` carve-out — are the public surface of this project. Nothing is frozen yet. The
 covered API is in flux until the *freezing release*, which the project owner designates
 separately; it is not tied to any version number. Until then, any release may change the
 covered API, and its release notes list what broke. From the freezing release onward,

@@ -15,7 +15,7 @@ the member with a `PayloadCodec`, editing the tree, and writing it back.
 
 .Prerequisites
 
-* The `manipulation-core` artifact on your compile classpath.
+* The `manipulation-spi` artifact on your compile classpath.
 * A `PayloadCodec<T>` for the member's format (in-repo examples: the JSON codec in
   `manipulation-format-json-jackson2`).
 

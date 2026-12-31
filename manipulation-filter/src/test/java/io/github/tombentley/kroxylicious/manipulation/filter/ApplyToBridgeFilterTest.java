@@ -26,11 +26,6 @@ import io.kroxylicious.kafka.common.record.internal.MutableRecordBatch;
 import io.kroxylicious.testing.filter.assertj.MockFilterContextAssert;
 import io.kroxylicious.testing.filter.context.MockFilterContext;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.CompressionTarget;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
@@ -42,6 +37,11 @@ import io.github.tombentley.kroxylicious.manipulation.filter.config.When;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.ApplyTo;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.RecordMemberTarget;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.ApplyToConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.FailingPayload;
 import io.github.tombentley.kroxylicious.manipulation.testplugins.UpperCasePayload;
 

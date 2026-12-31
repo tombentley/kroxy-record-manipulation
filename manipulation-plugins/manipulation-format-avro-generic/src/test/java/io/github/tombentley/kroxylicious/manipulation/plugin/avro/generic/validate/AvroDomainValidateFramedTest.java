@@ -30,18 +30,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.ValidationException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroDomainValidateConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.ValidationException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompilers;
 
 /**
  * Framed-mode behaviour, end to end against an in-process registry: records are produced with the Confluent
@@ -224,7 +224,7 @@ class AvroDomainValidateFramedTest {
     }
 
     /** The entry the resolving step would have fetched and compiled, fetched from the in-process registry. */
-    private io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry carriedEntry(int schemaId) {
+    private io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry carriedEntry(int schemaId) {
         try {
             return client.schemaForIdAsync(schemaId).toCompletableFuture().join();
         }
@@ -243,7 +243,7 @@ class AvroDomainValidateFramedTest {
                     new io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ConfluentAvroGenericCodec(
                             schemaId, parsed),
                     datum, ByteBuffer.wrap(frame(schemaId, payload)),
-                    new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(schemaId), "AVRO",
+                    new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO",
                     carriedEntry(schemaId));
         }
         catch (java.io.IOException | RuntimeException e) {
@@ -266,7 +266,7 @@ class AvroDomainValidateFramedTest {
                 new io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ConfluentAvroGenericCodec(
                         schemaId, parsed),
                 record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))),
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(schemaId), "AVRO",
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO",
                 carriedEntry(schemaId));
     }
 
@@ -673,7 +673,7 @@ class AvroDomainValidateFramedTest {
 
         Payload member = Payload.Tree.of(new GarbageAvroCodec(), new Object(),
                 ByteBuffer.wrap(new byte[]{ 0x06, 0x7F }),
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(1), "AVRO", carriedEntry(1));
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", carriedEntry(1));
 
         Throwable t = failure(transform, member);
 
@@ -682,13 +682,13 @@ class AvroDomainValidateFramedTest {
 
     /** A tree-backed codec that is not ours: forged tag, garbage bytes, and not a {@code FramedCodec}. */
     private static final class GarbageAvroCodec
-            implements io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec<Object> {
+            implements io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<Object> {
 
-        private final io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag tag = new io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag(
+        private final io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag = new io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag(
                 GarbageAvroCodec.class, 1L);
 
         @Override
-        public io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag tag() {
+        public io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag() {
             return tag;
         }
 

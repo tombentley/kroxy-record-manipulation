@@ -15,7 +15,7 @@ member's bytes, transforming them, and returning a new payload.
 
 .Prerequisites
 
-* The `manipulation-core` artifact on your compile classpath.
+* The `manipulation-spi` artifact on your compile classpath.
 * A transformation that is naturally expressed on bytes, not on a parsed tree.
 
 .Procedure
@@ -59,7 +59,7 @@ public final class Shout implements PayloadTransformService<ShoutConfig> {
 }
 ----
 . Register the plugin by putting its fully-qualified class name in your jar's
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService`,
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService`,
   exactly as for record-scope plugins.
 . Reference the plugin from configuration only as the `via:` of an `ApplyTo` step —
   never directly in `steps:`:

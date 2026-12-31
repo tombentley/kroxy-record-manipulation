@@ -21,7 +21,7 @@
     <packaging>pom</packaging>
 
     <name>Record Manipulation — Plugins (aggregator)</name>
-    <description>Aggregator for the plugin modules: every module here packages plugin implementations discovered by the proxy. Enforces the plugin boundary — plugins do not compile against manipulation-core internals and do not depend on the filter (the host).</description>
+    <description>Aggregator for the plugin modules: every module here packages plugin implementations discovered by the proxy. Enforces the plugin boundary — plugins do not compile against manipulation-spi internals and do not depend on the filter (the host).</description>
 
     <modules>
         <module>manipulation-steps</module>
@@ -36,7 +36,7 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-checkstyle-plugin</artifactId>
                 <executions>
-                    <!-- W1: plugins must not compile against the manipulation-core internals package.
+                    <!-- W1: plugins must not compile against the manipulation-spi internals package.
                          Test sources are deliberately not banned (white-box tests exercise internals). -->
                     <execution>
                         <id>plugin-import-control</id>

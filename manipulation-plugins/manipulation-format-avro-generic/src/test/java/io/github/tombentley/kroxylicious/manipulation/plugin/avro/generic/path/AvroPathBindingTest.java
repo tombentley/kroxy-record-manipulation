@@ -20,9 +20,9 @@ import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.util.Utf8;
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathTooDeepException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -392,7 +392,7 @@ class AvroPathBindingTest {
                 TestSchemas.PAYMENT.getField("amount").schema(),
                 TestSchemas.OPTIONAL,
                 TestSchemas.PAYMENT.getField("cards").schema());
-        // Match.value()/replace() round-trip through the core interface
+        // Match.value()/replace() round-trip through the SPI interface
         List<Match> raw = new ArrayList<>();
         AvroPathBinding.forEachMatch(payment, TestSchemas.PAYMENT, PathProgram.compile("$.card.cvv"), raw::add);
         Match match = raw.get(0);

@@ -29,13 +29,13 @@ import io.kroxylicious.kafka.common.record.internal.Record;
 import io.kroxylicious.kafka.common.record.internal.SimpleRecord;
 import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.BatchEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderEdits.WhenAbsent;
-import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.BatchEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.HeaderEdits.WhenAbsent;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.ResolvedRecord;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;

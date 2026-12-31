@@ -8,13 +8,13 @@ package io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Framing;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

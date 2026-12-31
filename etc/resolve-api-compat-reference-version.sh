@@ -20,20 +20,20 @@ set -euo pipefail
 #      (non-draft) release exists, there is nothing to compare against: stdout is empty, the
 #      gate stays inactive, and Maven Central is never consulted
 #   3. only if a published GitHub release exists: the published Maven metadata on Maven Central
-#      for manipulation-core, to resolve the released version. A release is known to exist at
+#      for manipulation-spi, to resolve the released version. A release is known to exist at
 #      this point, so any failure to resolve it (network failure, unparsable metadata, a
 #      missing or unstable advertisement) is fatal rather than a silent skip.
 #
 # The arguments exist for local testing; CI calls the script with no arguments.
 #   $1  repository to read tags from (default: .)
-#   $2  metadata URL to query (default: Maven Central for manipulation-core)
+#   $2  metadata URL to query (default: Maven Central for manipulation-spi)
 #   $3  releases URL to query (default: the GitHub Releases API for this repository)
 #
 # GITHUB_TOKEN (or GH_TOKEN) is used for the GitHub Releases API when set; without it the
 # API is queried anonymously.
 
 repo_dir="${1:-.}"
-metadata_url="${2:-https://repo1.maven.org/maven2/io/github/tombentley/kroxylicious/manipulation/manipulation-core/maven-metadata.xml}"
+metadata_url="${2:-https://repo1.maven.org/maven2/io/github/tombentley/kroxylicious/manipulation/manipulation-spi/maven-metadata.xml}"
 releases_url="${3:-https://api.github.com/repos/tombentley/kroxy-record-manipulation/releases}"
 
 log() { printf '%s\n' "$*" >&2; }

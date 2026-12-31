@@ -23,13 +23,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.FixtureCompiler.Outcome;
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryUnavailableException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaNotFoundException;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.RegistryUnavailableException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaNotFoundException;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompilers;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 class SchemaRegistryClientTest {
 
@@ -298,8 +298,8 @@ class SchemaRegistryClientTest {
         registry.register(42, AVRO_SCHEMA, "AVRO");
         int callers = 16;
         try (SchemaRegistryClient client = client()) {
-            List<CompletableFuture<io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry>> inFlight = burst(callers, client, 42);
-            List<io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry> entries = inFlight.stream().map(CompletableFuture::join).toList();
+            List<CompletableFuture<io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry>> inFlight = burst(callers, client, 42);
+            List<io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry> entries = inFlight.stream().map(CompletableFuture::join).toList();
             Assertions.assertThat(entries).allSatisfy(entry -> Assertions.assertThat(entry).isSameAs(entries.get(0)));
             Assertions.assertThat(registry.requestCount()).isEqualTo(1);
         }
@@ -309,8 +309,8 @@ class SchemaRegistryClientTest {
     void concurrentCallersForOneUncachedUnknownIdCoalesceIntoOneNotFound() throws Exception {
         int callers = 16;
         try (SchemaRegistryClient client = client()) {
-            List<CompletableFuture<io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry>> inFlight = burst(callers, client, 4242);
-            for (CompletableFuture<io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry> future : inFlight) {
+            List<CompletableFuture<io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry>> inFlight = burst(callers, client, 4242);
+            for (CompletableFuture<io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry> future : inFlight) {
                 Assertions.assertThatThrownBy(future::join)
                         .isInstanceOf(CompletionException.class)
                         .hasCauseInstanceOf(SchemaNotFoundException.class);
@@ -322,13 +322,13 @@ class SchemaRegistryClientTest {
         }
     }
 
-    private static List<CompletableFuture<io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry>> burst(
-                                                                                                                         int callers, SchemaRegistryClient client,
-                                                                                                                         int schemaId)
+    private static List<CompletableFuture<io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry>> burst(
+                                                                                                                        int callers, SchemaRegistryClient client,
+                                                                                                                        int schemaId)
             throws InterruptedException {
         CountDownLatch ready = new CountDownLatch(callers);
         CountDownLatch go = new CountDownLatch(1);
-        List<CompletableFuture<io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry>> futures = new ArrayList<>(callers);
+        List<CompletableFuture<io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry>> futures = new ArrayList<>(callers);
         ExecutorService spawning = Executors.newFixedThreadPool(callers);
         try {
             for (int i = 0; i < callers; i++) {
@@ -354,8 +354,8 @@ class SchemaRegistryClientTest {
         }
     }
 
-    private static io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry fetch(
-                                                                                                SchemaRegistryClient client, int schemaId) {
+    private static io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry fetch(
+                                                                                               SchemaRegistryClient client, int schemaId) {
         try {
             return client.schemaForIdAsync(schemaId).join();
         }

@@ -64,7 +64,7 @@ public record AvroMaskConfig(@JsonProperty @Nullable String treeType,
     /**
      * One configured mask entry: a path and the replacement. Exactly one of {@code with} / {@code withBase64}
      * must be present — both or neither fails configuration.
-     * @param path the selector (the path-core Tier-0 grammar; compiled at startup)
+     * @param path the selector (the path-selection Tier-0 grammar; compiled at startup)
      * @param with the replacement as a YAML literal, bound as a Jackson {@code JsonNode} and coerced per
      *        position schema (see the class Javadoc); an explicit YAML {@code null} is the literal for
      *        replacing with Avro null, which coerces only into nullable positions

@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Copyright Record Manipulation Contributors.
+
+    Licensed under the Apache Software License version 2.0, available at http://www.apache.org/licenses/LICENSE-2.0
+
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.tombentley.kroxylicious.manipulation</groupId>
+        <artifactId>manipulation-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>manipulation-spi</artifactId>
+
+    <name>Record Manipulation — SPI</name>
+    <description>The covered contract surface: the record views and edit model (the read/edit layer the engine operates on), the record-scope and payload-scope plugin SPIs, the failure model, the schema model (typed ids, tree types, compiler SPI, compiled-schema container) and the path-selection library (selector grammar, RFC 6901 locators). The wire engine lives in manipulation-filter; shared internals live in this module's spi.internal package. Depends on nothing in-repo.</description>
+
+    <properties>
+        <api.compat.skip>false</api.compat.skip>
+    </properties>
+
+    <dependencies>
+        <!-- The vendored record model in kroxylicious-api is self-contained; this module normalises the
+             buffers behind it. A normal dependency (not provided) by design: the SPI signatures expose
+             records types, so that coupling is inherent — and plugin developers resolve kroxylicious-api
+             (including PluginConfigurationException, thrown by configure() to fail startup fast)
+             transitively regardless. -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-api</artifactId>
+        </dependency>
+        <!-- For the Subject type exposed by StepInput#subject() and PayloadContext#subject().
+             Provided scope: supplied by the proxy at runtime, deliberately NOT the deprecated
+             io.kroxylicious.identity.Identity bridge — Subject is the stable kroxylicious identity
+             model. As with kroxylicious-api, this module re-exposes kroxylicious-api at normal scope,
+             so plugin developers resolve these transitively regardless; provided here keeps the payload
+             seam's own compile classpath honest. -->
+        <dependency>
+            <groupId>io.kroxylicious</groupId>
+            <artifactId>kroxylicious-identity-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-annotations</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The test suite ships a PayloadCodec conformance kit in a test-jar, consumed by the
+                 format modules' tests via <type>test-jar</type> <scope>test</scope>. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>test-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                        <configuration>
+                            <!-- Only the conformance kit is consumer API; the module's own tests are not -->
+                            <includes>
+                                <include>**/PayloadCodecConformanceTest.class</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>

@@ -6,7 +6,7 @@
 
 package io.github.tombentley.kroxylicious.manipulation.confluent.registry;
 
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 /**
  * The instance {@link RecordingFixtureCompiler#create} produces — a distinct class so a test can tell the

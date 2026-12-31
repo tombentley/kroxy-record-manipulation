@@ -14,10 +14,10 @@ import org.junit.jupiter.api.Test;
 
 import io.kroxylicious.identity.Subject;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordView;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

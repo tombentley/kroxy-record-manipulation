@@ -20,21 +20,21 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.framing.ConfluentFraming;
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.ReadJsonConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
 
 /**
  * The JSON arm of the read stage: parses one JSON member from bytes to a Jackson {@code JsonNode} tree, exactly
@@ -266,7 +266,7 @@ public final class ReadJson implements PayloadTransformService<ReadJsonConfig> {
         }
 
         private PayloadCodec<JsonNode> shellFor(Payload.SchemaTagged member, SchemaEntry entry) {
-            io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing = member.framing();
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
             if (framing != null) {
                 // the identity travels out-of-band — the header shell re-encodes the member; the header is
                 // left to the bridge's write-back

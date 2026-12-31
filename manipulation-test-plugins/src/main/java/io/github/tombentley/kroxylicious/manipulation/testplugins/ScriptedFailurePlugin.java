@@ -16,14 +16,14 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.TransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 /**
  * A step that always fails, for exercises the failure paths. The step throws (or, with

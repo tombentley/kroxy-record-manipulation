@@ -30,7 +30,7 @@
         <!-- The schema model: SchemaCompiler, SchemaEntry, SchemaId, TreeType and the failure types -->
         <dependency>
             <groupId>${project.groupId}</groupId>
-            <artifactId>manipulation-core</artifactId>
+            <artifactId>manipulation-spi</artifactId>
         </dependency>
         <!-- The framing family module: the wire primitives the framed shells compose (dependency direction is format → framing, never the reverse) -->
         <dependency>

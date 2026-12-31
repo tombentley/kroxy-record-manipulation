@@ -65,14 +65,14 @@ include::_modules/con-stability.adoc[leveloffset=+1]
 == Additional resources
 
 * The normative contracts: package-info javadoc of
-  `io.github.tombentley.kroxylicious.manipulation.core.record` and
-  `io.github.tombentley.kroxylicious.manipulation.core.payload` (and the shared failure
-  model in `io.github.tombentley.kroxylicious.manipulation.core.error`)
+  `io.github.tombentley.kroxylicious.manipulation.spi.record` and
+  `io.github.tombentley.kroxylicious.manipulation.spi.payload` (and the shared failure
+  model in `io.github.tombentley.kroxylicious.manipulation.spi.error`)
 * link:proxy-user-reference.adoc[Proxy User reference] — configuration schema,
   error-handling matrix, memory budget, deployment: everything on the operating side
   of the line
 * link:spi-compatibility.adoc[SPI compatibility policy] — the freeze policy for
-  `manipulation-core` and the SPI packages
+  `manipulation-spi` and the SPI packages
 * Complete in-repo plugins to copy from: `InjectHeader` and `OnError`
   (`manipulation-steps`, record scope), `JsonRemoveProperties` and `JsonApplyPatch`
   (`manipulation-format-json-jackson2`, payload scope), `FailOnNull`, `RemoveMemberOnNull`

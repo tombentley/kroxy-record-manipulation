@@ -11,7 +11,7 @@ import java.util.Set;
 
 import io.kroxylicious.proxy.filter.FilterFactoryContext;
 
-import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
 
 /**
  * The {@link ServiceInitializationContext} a named service receives while it is being created. Delegates

@@ -6,9 +6,9 @@
 
 package io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2;
 
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
 
 /**
  * A payload context that counts how often {@code read} re-used the carried tree versus re-parsed it. Used to

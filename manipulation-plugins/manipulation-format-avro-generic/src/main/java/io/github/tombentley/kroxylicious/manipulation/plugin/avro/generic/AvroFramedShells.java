@@ -8,8 +8,8 @@ package io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic;
 
 import org.apache.avro.Schema;
 
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Framing;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

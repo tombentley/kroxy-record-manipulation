@@ -49,7 +49,7 @@ implementation name in the proxy configuration, and nothing outside this reposit
 Not covered by the SPI-compatibility policy; may change in any release. Class javadocs carry the full behavioural
 contract including configuration blocks (see each class); this README points at them. The
 `manipulation-plugin-parent` aggregator enforces the plugin boundary for this module and its siblings: plugins
-do not compile against `manipulation.core.internal` and do not depend on `manipulation-filter`.
+do not compile against `manipulation.spi.internal` and do not depend on `manipulation-filter`.
 
 ## Requirements
 
@@ -118,7 +118,7 @@ input-handling attack surface beyond the pipeline's own.
   ever. `ApplyToConfig` binds it; third-party plugins can bind it too.
 - **The classpath is the accepted top-level risk.** Plugins — first- and third-party — are trusted; vetting,
   signing and distribution are deployment concerns, this module has no opinion. Untrusted inputs (records,
-  registry responses) keep their existing bounds. The same statement lives in `manipulation-core`'s and
+  registry responses) keep their existing bounds. The same statement lives in `manipulation-spi`'s and
   `manipulation-filter`'s architecture notes.
 - **Bugs are not adversaries.** A chain member that fails mid-chain aborts the member (attributed
   `chain step <k> ('<plugin>')`) — a throwing step maps to a permanent, step-attributed failure; partial tree
@@ -142,7 +142,7 @@ presence gate prepended when the pipeline must not see an absent member.
 
 - [manipulation-docs/proxy-user-reference.adoc](../../manipulation-docs/proxy-user-reference.adoc) — configuration reference
 - [manipulation-docs/plugin-developer-guide.adoc](../../manipulation-docs/plugin-developer-guide.adoc) — writing your own single-purpose steps
-- `manipulation-core` — the contracts these plugins implement
+- `manipulation-spi` — the contracts these plugins implement
 - `manipulation-plugin-parent` — the plugin boundary (import control, no host dependency) this module builds under
 
 [^sr01]: Corrected wording: the pre-split requirement (recorded in the retired `manipulation-schema-registry`

@@ -14,12 +14,12 @@ import org.apache.avro.Schema;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.RegistryContentException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.CompilerInitialization;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroSchemaCompilerConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.RegistryContentException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.CompilerInitialization;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 /**
  * The built-in compiler for {@code AVRO}: parses the schema document with Avro's {@code Schema.Parser}

@@ -15,8 +15,8 @@ import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -29,8 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ServiceRegistrationTest {
 
-    private static final String RECORD_SCOPE = "META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService";
-    private static final String PAYLOAD_SCOPE = "META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService";
+    private static final String RECORD_SCOPE = "META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService";
+    private static final String PAYLOAD_SCOPE = "META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService";
 
     private static List<String> servicesFileLines(String resource) throws IOException {
         try (InputStream in = ServiceRegistrationTest.class.getClassLoader().getResourceAsStream(resource)) {

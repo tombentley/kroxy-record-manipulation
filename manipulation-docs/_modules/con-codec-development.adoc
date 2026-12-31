@@ -48,7 +48,7 @@ identity, encoded-at-most-once, reuse vs honest re-encode.
 == The conformance kit
 
 Every codec must pass the conformance kit: `PayloadCodecConformanceTest<T>`, shipped in
-the `manipulation-core` test-jar and consumed as a `test`-scoped
+the `manipulation-spi` test-jar and consumed as a `test`-scoped
 `<type>test-jar</type>` dependency. It checks tag stability and well-formedness,
 read/write round trip under the tree's equality, tree-carry identity through
 `PayloadContext`, and (optionally, with golden wire bytes) exact encoding. Extend it

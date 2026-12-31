@@ -26,42 +26,42 @@ freezing release onward. Designating that release is the project owner's decisio
 
 This page defines the compatibility policy for the published API of one module:
 
-* `manipulation-core` — all of `io.github.tombentley.kroxylicious.manipulation.core.**`: the
-  `manipulation.core.record` package (the types that appear in the plugin contracts: batch and
+* `manipulation-spi` — all of `io.github.tombentley.kroxylicious.manipulation.spi.**`: the
+  `manipulation.spi.record` package (the types that appear in the plugin contracts: batch and
   record views, the edit model, `ResolvedRecord`, `HeaderView`, the batch ordinal, and the
-  record-scope contract folded in), `manipulation.core.payload` (the payload-scope contract),
-  `manipulation.core.error` (the failure model both scopes share, the payload-fault outcomes and
+  record-scope contract folded in), `manipulation.spi.payload` (the payload-scope contract),
+  `manipulation.spi.error` (the failure model both scopes share, the payload-fault outcomes and
   the registry-client failure types),
-  `manipulation.core.schema` (the shared model a registry serves: the tree types, the compiler
+  `manipulation.spi.schema` (the shared model a registry serves: the tree types, the compiler
   extension point and the entry an artifact travels as),
-  `manipulation.core.service` (the named-service contract, `ServiceFactory`) and
-  `manipulation.core.path` (the path-selection library: the compiled selector grammar, RFC 6901
+  `manipulation.spi.service` (the named-service contract, `ServiceFactory`) and
+  `manipulation.spi.path` (the path-selection library: the compiled selector grammar, RFC 6901
   locators and the `Match` API every path-based feature consumes).
 
 The covered contract is the *packages*, not the module layout. The payload-scope contract
-was developed as the `manipulation-payload-spi` module and merged into `manipulation-core`
+was developed as the `manipulation-payload-spi` module and merged into `manipulation-spi`
 before the first release; the freeze attaches to the packages wherever they live, so a
 future re-packaging that moves no classes is not a breaking change. (The modules around the
-covered packages were later consolidated into `manipulation-core`; the engine has since moved
+covered packages were later consolidated into `manipulation-spi`; the engine has since moved
 into `manipulation-filter`; the path-selection library has likewise moved into
-`manipulation-core` as `manipulation.core.path`; the covered set is now simply
-`manipulation.core.**`, minus the carve-out below.)
+`manipulation-spi` as `manipulation.spi.path`; the covered set is now simply
+`manipulation.spi.**`, minus the carve-out below.)
 
 The view and edit-model types are included because they appear in the signatures of the
 payload- and record-scope contracts; freezing those without freezing the view and edit types
 would freeze nothing. The wire engine (the bounded-window driver and the byte-splicing
 encoder) lives in `manipulation-filter` and is *not* covered.
 
-Within `manipulation-core`, the `io.github.tombentley.kroxylicious.manipulation.core.internal`
+Within `manipulation-spi`, the `io.github.tombentley.kroxylicious.manipulation.spi.internal`
 package is public only to cross the module boundary between the edit model and the engine;
 it is never covered by this policy and never for plugin use — plugins must not import it
 (the plugin build enforces this, and the same rule applies to plugins built outside this
-repository). Members of covered types whose signatures expose `core.internal` types are
+repository). Members of covered types whose signatures expose `spi.internal` types are
 internal machinery: they may change in any release, and the freeze attaches to the rest of
 the type's API only.
 
-No other module in this repository is covered by this policy — within `manipulation-core`,
-only `manipulation.core.**` is covered, minus the `core.internal` carve-out above. The filter itself,
+No other module in this repository is covered by this policy — within `manipulation-spi`,
+only `manipulation.spi.**` is covered, minus the `spi.internal` carve-out above. The filter itself,
 the plugin aggregator and all the plugin modules under it (the steps, the format modules),
 `manipulation-registry-confluent`, `manipulation-validation-check`, `manipulation-test-plugins`
 and the integration-test machinery are internal to the project: they may change in any release,
@@ -116,7 +116,7 @@ in a release.
    nothing and stays fail-closed for free.
  * `ServiceFactory` is frozen from the freezing release: the named-service contract a plugin implements to back the
    filter's `services` configuration. It moved from the internal `manipulation-filter` module to
-   `core.service` before the first release and never shipped from `manipulation-filter`: the move is
+   `spi.service` before the first release and never shipped from `manipulation-filter`: the move is
    not a break of this policy. Likewise, its `create` signature changed from `create(C)` to
    `create(C, ServiceInitializationContext)` before the first release and never shipped with the old
    signature: the change is not a break of this policy.
@@ -235,7 +235,7 @@ before the build job runs, using `etc/resolve-api-compat-reference-version.sh`:
   (non-draft) release exists, there is nothing to compare against: the gate stays inactive
   and Maven Central is never consulted, or
 . only if a published GitHub release exists, the published Maven metadata for
-  `manipulation-core` on Maven Central, to resolve the released version.
+  `manipulation-spi` on Maven Central, to resolve the released version.
 
 The resolved version is passed to `mvn verify` as `-Dapi.compat.reference.version=…` on the
 covered modules; every other module resolves the profile away. If a release exists
@@ -261,8 +261,8 @@ The gate is a floor, not a ceiling. It cannot see:
 * *Non-covered modules.* Changes in `manipulation-filter`, the plugin modules under
   `manipulation-plugins` (the steps module, the format modules),
   `manipulation-registry-confluent`, `manipulation-validation-check`
-  and the rest are unrestricted by the gate — and within `manipulation-core`, the
-  `core.internal` package is likewise unrestricted.
+  and the rest are unrestricted by the gate — and within `manipulation-spi`, the
+  `spi.internal` package is likewise unrestricted.
 
 [#running-the-gate-locally]
 == Running the gate locally
@@ -336,13 +336,13 @@ wins.
 
 The *payload member presence* change (sealed cases, unified `Result`, gate plugins):
 
-* `core.payload.Payload` is sealed over `Null`, `Empty` and `Present`. Presence is
+* `spi.payload.Payload` is sealed over `Null`, `Empty` and `Present`. Presence is
   payload structure; validity stays in `Result`. `Null` is the absent case (a tombstone,
   a keyless record, a null-valued header occurrence); `Empty` is the zero-byte case;
   `Present` carries a non-empty remaining buffer by construction. `Null` and `Empty` are
   singletons; `Payload.ofBytes(ByteBuffer)` normalises (zero-remaining ⇒ `Empty`), so
   call sites that do not care about presence keep their meaning.
-* `core.payload.Result<T>` is sealed over `Value`, `Problems` and `Clear`. `Clear`
+* `spi.payload.Result<T>` is sealed over `Value`, `Problems` and `Clear`. `Clear`
   ("ensure the member is absent") is the non-failure, non-success outcome; `Chain`
   short-circuits remaining children on it without attribution. Parsers never produce it.
 * `PayloadTransform.apply` now returns `CompletionStage<Result<Payload>>`. The "absent
@@ -357,18 +357,18 @@ The *payload member presence* change (sealed cases, unified `Result`, gate plugi
 
 The *format extraction* change (payload-scope validation vocabulary):
 
-* New types in `core.payload`: `PayloadParser<T>` — the one head operation, parse and
+* New types in `spi.payload`: `PayloadParser<T>` — the one head operation, parse and
   check in a single artifact; never throws for non-conformance; problems are data; never
   returns `Result.Clear` — `ValidationProblem` (bounded, control-character-escaped
   problem data) and `ParseOptions` (`maxProblems` clamped to `1..ParseOptions.MAX_PROBLEMS`;
   namespaced `formatLimits`, `0` disables; nothing else may reach an artifact's `parse`).
-* New type in `core.error`: `SchemaConformanceException` — the permanent failure for
+* New type in `spi.error`: `SchemaConformanceException` — the permanent failure for
   non-conformance, carrying the capped, defensive-copied problem list. A payload fault is
   not a registry fault: it never poisons a registry cache entry.
 
 The *domain validation* change (business-rule violation vocabulary):
 
-* New type in `core.error`: `ValidationException` — the permanent failure for a payload that
+* New type in `spi.error`: `ValidationException` — the permanent failure for a payload that
   conforms to its schema but violates a configured business-domain rule, carrying the capped,
   defensive-copied problem list (`ValidationProblem` reused unchanged; no new problem type).
   Sibling of `SchemaConformanceException`, distinguished by type so logs and `recordErrors` can
@@ -378,7 +378,7 @@ The *domain validation* change (business-rule violation vocabulary):
 
 The *framing pipeline* change (deframing at the head; the payload carries the schema identity):
 
-* New types in `core.payload`: `Framing` (the out-of-band framing descriptor — family token, prefix length,
+* New types in `spi.payload`: `Framing` (the out-of-band framing descriptor — family token, prefix length,
   header name, identity width, encoding token, and `encode(Object)` for re-emission at the boundary) and
   `FramedCodec` (marks a codec that re-emits framing; `framing()` returns the descriptor, fixed for the
   codec's lifetime). Both are additive interfaces; nothing implements them that did not ask to.
@@ -404,7 +404,7 @@ The *framing pipeline* change (deframing at the head; the payload carries the sc
 
 The *payload pipeline split* change (the case split finalised; the pre-split case removed):
 
-* `core.payload.Payload` is sealed over `Null`, `Empty`, `Bytes`, `SchemaTagged` and `Tree`. The transitional
+* `spi.payload.Payload` is sealed over `Null`, `Empty`, `Bytes`, `SchemaTagged` and `Tree`. The transitional
   `Present` case — bytes XOR a codec-tagged tree in one case — is removed; its bytes-backed shape lives on as
   `Bytes`, its tree-backed shape as `Tree`, its identity surface as `schemaId()` / `rawSchemaType()` /
   `resolvedSchema()`. Exhaustive `switch` expressions over `Payload` must name the five cases.
@@ -428,7 +428,7 @@ The *payload pipeline split* change (the case split finalised; the pre-split cas
 
 The *payload pipeline split, tree-access change* (the carried tree is reachable without a codec):
 
-* `core.payload.PayloadValidatingParser<T>` is added — a `PayloadParser<T>` that can also check an
+* `spi.payload.PayloadValidatingParser<T>` is added — a `PayloadParser<T>` that can also check an
   already-materialised tree (`validate(T tree, ParseOptions options)`), the same rules on a tree instead
   of bytes: non-conformance is data (`Result.Problems`, at most `options.maxProblems()` problems sorted by
   (locator, code)), never `Result.Clear`, never null, never throws for a bad payload, thread-safe. The
@@ -462,7 +462,7 @@ What you may rely on:
   the same way: `Null`, `Empty`, `Bytes`, `SchemaTagged`, `Tree`; and `Value`, `Problems`, `Clear`.
 * `CodecTag` keeping its shape: a `Class` attribute for codec identity (compared by `==`)
   and an unspecified value-semantic `schemaKey` attribute compared with `Objects.equals`.
-* The named-service contract — `io.github.tombentley.kroxylicious.manipulation.core.service.ServiceFactory`:
+* The named-service contract — `io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
   the interface a service jar implements to back the filter's `services` configuration; frozen as to
   type and meaning from the freezing release. (Its `create` takes
   `create(C, ServiceInitializationContext)`; the single-argument form never shipped.)

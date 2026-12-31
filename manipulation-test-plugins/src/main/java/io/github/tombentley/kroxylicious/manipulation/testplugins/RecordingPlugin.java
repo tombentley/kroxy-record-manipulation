@@ -18,14 +18,14 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.record.ResolvedRecord;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepOutcome;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.ResolvedRecord;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 /**
  * A step that records what it saw and changes nothing. {@code transform} is invoked only while no failure is

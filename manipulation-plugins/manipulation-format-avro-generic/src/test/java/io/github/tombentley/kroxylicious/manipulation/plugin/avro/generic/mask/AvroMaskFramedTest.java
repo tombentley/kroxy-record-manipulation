@@ -31,17 +31,17 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.framing.ConfluentFraming;
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.AvroMaskConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompilers;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 /**
  * Framed-mode behaviour, end to end against an in-process registry: records are produced with the Confluent
@@ -176,7 +176,7 @@ class AvroMaskFramedTest {
     }
 
     /** The entry the resolving step would have fetched and compiled, fetched from the in-process registry. */
-    private io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry carriedEntry(int schemaId) {
+    private io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry carriedEntry(int schemaId) {
         try {
             return client.schemaForIdAsync(schemaId).toCompletableFuture().join();
         }
@@ -186,17 +186,17 @@ class AvroMaskFramedTest {
     }
 
     /** A file-configured (unframed) AVRO entry, compiled at startup by the resolving step's shape. */
-    private static io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry fileEntry(String schema) {
-        io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId id = new io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId("AVRO",
+    private static io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry fileEntry(String schema) {
+        io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId id = new io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId("AVRO",
                 "ab".repeat(32));
         Object artifact = new AvroSchemaCompiler().compile(id, schema);
-        return io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry.of(
-                id, "AVRO", Map.of(io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType.AvroGeneric.INSTANCE, artifact),
+        return io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry.of(
+                id, "AVRO", Map.of(io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType.AvroGeneric.INSTANCE, artifact),
                 Map.of());
     }
 
     /** A registry-referenced (unframed) AVRO entry, as a configured {@code schema: {service, contentId}} would ride. */
-    private io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry registryRefEntry(int schemaId) {
+    private io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry registryRefEntry(int schemaId) {
         return carriedEntry(schemaId);
     }
 
@@ -207,14 +207,14 @@ class AvroMaskFramedTest {
                 new io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ConfluentAvroGenericCodec(
                         schemaId, parsed),
                 record, ByteBuffer.wrap(frame(schemaId, encode(schema, record))),
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(schemaId), "AVRO",
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(schemaId), "AVRO",
                 carriedEntry(schemaId));
     }
 
     /** An unframed member built the shape a configured-schema pipeline produces: bare codec, file-mode entry. */
     private static Payload unframedRecord(String schema, GenericRecord record) {
         Schema parsed = parse(schema);
-        io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry entry = fileEntry(schema);
+        io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry entry = fileEntry(schema);
         return Payload.Tree.of(
                 new io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroGenericCodec(parsed),
                 record, ByteBuffer.wrap(encode(schema, record)), entry.schemaId(), "AVRO", entry);
@@ -350,7 +350,7 @@ class AvroMaskFramedTest {
                 .read(null, org.apache.avro.io.DecoderFactory.get()
                         .binaryDecoder(toByteArray(out.bytes()), null));
         Assertions.assertThat(readBack.get("s")).hasToString("masked");
-        Assertions.assertThat(out.schemaId()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId.class);
+        Assertions.assertThat(out.schemaId()).isInstanceOf(io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId.class);
     }
 
     @Test
@@ -370,7 +370,7 @@ class AvroMaskFramedTest {
         PayloadTransform transform = masked(null, "json", mask("$.s", "\"masked\""));
         Schema parsed = parse(PRIM_SCHEMA);
         GenericRecord record = prim(1, "original", new byte[]{ 1 }, true);
-        io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry entry = fileEntry(PRIM_SCHEMA);
+        io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry entry = fileEntry(PRIM_SCHEMA);
         // materialise the Avro-JSON document by encoding the fixture through the JSON encoder
         java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
         org.apache.avro.io.Encoder encoder = org.apache.avro.io.EncoderFactory.get().jsonEncoder(parsed, buffer);
@@ -400,7 +400,7 @@ class AvroMaskFramedTest {
                 new io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.HeaderAvroGenericCodec(
                         3, parsed, "__value_schema_id", 4),
                 record, ByteBuffer.wrap(encode(PRIM_SCHEMA, record)),
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(3), "AVRO", carriedEntry(3));
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(3), "AVRO", carriedEntry(3));
 
         Result<Payload> result = outcome(transform, member);
 
@@ -420,7 +420,7 @@ class AvroMaskFramedTest {
         // the resolving step ran but nothing read the member — a pipeline wiring mistake; fail loudly
         registry.register(1, PRIM_SCHEMA, "AVRO");
         Payload member = Payload.SchemaTagged.of(
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(1), "AVRO", carriedEntry(1),
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", carriedEntry(1),
                 ByteBuffer.wrap(encode(PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true))).asReadOnlyBuffer(),
                 ByteBuffer.wrap(frame(1, encode(PRIM_SCHEMA, prim(1, "s", new byte[]{ 1 }, true)))), null);
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
@@ -447,12 +447,12 @@ class AvroMaskFramedTest {
     }
 
     /** A tree-backed codec tagged with a Long registry key whose bytes the strict artifact rejects. */
-    private static final class GarbageBytesCodec implements io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec<Object> {
-        private final io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag tag = new io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag(
+    private static final class GarbageBytesCodec implements io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<Object> {
+        private final io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag = new io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag(
                 GarbageBytesCodec.class, 1L);
 
         @Override
-        public io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag tag() {
+        public io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag tag() {
             return tag;
         }
 
@@ -555,7 +555,7 @@ class AvroMaskFramedTest {
         TreeType flavor = client.compilers().forRawType("AVRO").get(0).treeType();
         var artifact = entry.compiledAs(io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaParser.class, flavor);
         var parsed = artifact.parse(ByteBuffer.wrap(bytes),
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ParseOptions(1, Map.of()));
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ParseOptions(1, Map.of()));
         Assertions.assertThat(parsed).isInstanceOf(Result.Value.class);
     }
 
@@ -833,7 +833,7 @@ class AvroMaskFramedTest {
         PayloadTransform transform = masked(mask("$.s", "\"masked\""));
         // a tree-backed payload carrying a foreign tree — the admissibility gate rejects it before any walk
         Payload member = Payload.Tree.of(new GarbageBytesCodec(), new Object(), ByteBuffer.wrap(new byte[]{ 0x7F }),
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(1), "AVRO", carriedEntry(1));
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", carriedEntry(1));
 
         Throwable t = failure(transform, member);
 
@@ -848,7 +848,7 @@ class AvroMaskFramedTest {
         Payload member = Payload.Tree.of(new GarbageBytesCodec(),
                 com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode(),
                 ByteBuffer.wrap(new byte[]{ 0x7F }),
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(1), "AVRO", carriedEntry(1));
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(1), "AVRO", carriedEntry(1));
 
         Throwable t = failure(transform, member);
 

@@ -6,8 +6,8 @@
 
 package io.github.tombentley.kroxylicious.manipulation.filter.engine;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.BatchEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.BatchView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.BatchEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.BatchView;
 
 /**
  * Computes a {@link BatchEdit} for each batch. Batch-level edits (compression, batch-wide timestamp transforms)

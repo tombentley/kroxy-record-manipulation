@@ -20,20 +20,20 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.registry.SchemaRegistryClient;
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.AvroSchemaCompiler;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.ReadAvro;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.ReadAvroConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.frame.config.ReframeConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.frame.config.SchemaResolutionConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompilers;
 
 import static io.github.tombentley.kroxylicious.manipulation.plugin.frame.FrameTestSupport.JSON_SCHEMA;
 import static io.github.tombentley.kroxylicious.manipulation.plugin.frame.FrameTestSupport.STRING_SCHEMA;
@@ -150,7 +150,7 @@ class ReframeTest {
         PayloadTransform reframe = reframe(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
-        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(43));
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(43));
         assertThat(reTagged.framing().family()).isEqualTo("confluent");
         assertThat(copy(reTagged.bytes()))
                 .containsExactly(FrameTestSupport.frame(43L, FrameTestSupport.avroBinary(STRING_SCHEMA, "s", "tofu")));
@@ -164,7 +164,7 @@ class ReframeTest {
         PayloadTransform reframe = reframe(43L, null);
         Result<Payload> result = reframe.apply(member, PayloadContext.simple()).toCompletableFuture().join();
         Payload reTagged = ((Result.Value<Payload>) result).root();
-        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(43));
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(43));
         // the carried entry rides on — the identity triple is replaced as one unit
         assertThat(reTagged.resolvedSchema()).isSameAs(member.resolvedSchema());
     }
@@ -175,7 +175,7 @@ class ReframeTest {
         PayloadTransform reframe = reframeAdopting(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
-        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(43));
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(43));
         // the fetched target entry rides the payload — not the carried one
         assertThat(reTagged.resolvedSchema()).isNotSameAs(member.resolvedSchema());
         assertThat(copy(reTagged.bytes()))
@@ -189,7 +189,7 @@ class ReframeTest {
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, PayloadContext.simple())
                 .toCompletableFuture().join()).root();
         assertThat(reTagged.framing().encoding()).isEqualTo("json");
-        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(42));
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42));
         String payload = new String(copy(reTagged.bytes()), 5, reTagged.bytes().remaining() - 5,
                 StandardCharsets.UTF_8);
         assertThat(payload).isEqualTo("{\"s\":\"tofu\"}");
@@ -210,7 +210,7 @@ class ReframeTest {
         PayloadTransform reframe = reframe(404L, null);
         Result<Payload> result = reframe.apply(member, PayloadContext.simple()).toCompletableFuture().join();
         assertThat(((Result.Value<Payload>) result).root().schemaId())
-                .isEqualTo(new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(404));
+                .isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(404));
     }
 
     @Test
@@ -236,8 +236,8 @@ class ReframeTest {
     @Test
     void aPreParseMemberFailsPermanentlyNamingTheMissingReadStep() {
         // a SchemaResolution member ahead of the read step — this step never parses
-        io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry entry = io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry.of(
-                new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(42),
+        io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry entry = io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry.of(
+                new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(42),
                 "AVRO", java.util.Map.of(), java.util.Map.of());
         byte[] payload = FrameTestSupport.avroBinary(STRING_SCHEMA, "s", "tofu");
         Payload tagged = Payload.SchemaTagged.of(entry.schemaId(), "AVRO", entry,
@@ -321,18 +321,18 @@ class ReframeTest {
             private final PayloadContext simple = PayloadContext.simple();
 
             @Override
-            public <T> T read(Payload p, io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec<T> codec) {
+            public <T> T read(Payload p, io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<T> codec) {
                 return simple.read(p, codec);
             }
 
             @Override
-            public <T> Payload write(io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec<T> codec, T tree) {
+            public <T> Payload write(io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec<T> codec, T tree) {
                 return simple.write(codec, tree);
             }
 
             @Override
-            public List<io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView> headers() {
-                return List.of(new io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView(
+            public List<io.github.tombentley.kroxylicious.manipulation.spi.record.HeaderView> headers() {
+                return List.of(new io.github.tombentley.kroxylicious.manipulation.spi.record.HeaderView(
                         "__value_schema_id", ByteBuffer.wrap(new byte[]{ 0, 0, 0, 42 })));
             }
         };
@@ -340,7 +340,7 @@ class ReframeTest {
         PayloadTransform reframe = reframe(43L, null);
         Payload reTagged = ((Result.Value<Payload>) reframe.apply(member, context)
                 .toCompletableFuture().join()).root();
-        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId(43));
+        assertThat(reTagged.schemaId()).isEqualTo(new io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId(43));
         assertThat(reTagged.framing().header()).isEqualTo("__value_schema_id");
         assertThat(reTagged.framing().encode(reTagged.schemaId())).containsExactly(0, 0, 0, 43);
     }

@@ -32,20 +32,20 @@ import io.kroxylicious.kafka.common.record.internal.Records;
 import io.kroxylicious.kafka.common.record.internal.SimpleRecord;
 import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.TemporaryTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepFailure;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepInput;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepOutcome;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.filter.engine.BatchTransform;
 import io.github.tombentley.kroxylicious.manipulation.filter.engine.RecordFrames;
 import io.github.tombentley.kroxylicious.manipulation.filter.engine.TransformOptions;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.TemporaryTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepFailure;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepInput;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepOutcome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -124,11 +124,11 @@ class RecordFoldTest {
         return java.util.Arrays.stream(blocks).map(RecordFold.Block::new).toList();
     }
 
-    private static ConfiguredStep step(String plugin, io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform transform) {
+    private static ConfiguredStep step(String plugin, io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform transform) {
         return new ConfiguredStep(plugin, transform, FAIL);
     }
 
-    private static ConfiguredStep step(String plugin, io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform transform, ErrorPolicy policy) {
+    private static ConfiguredStep step(String plugin, io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform transform, ErrorPolicy policy) {
         return new ConfiguredStep(plugin, transform, policy);
     }
 

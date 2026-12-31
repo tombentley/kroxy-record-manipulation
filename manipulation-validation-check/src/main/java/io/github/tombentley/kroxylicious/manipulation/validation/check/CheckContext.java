@@ -22,7 +22,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * {@code this}.</p>
  *
  * <p>The locator is raw and unbounded here; bounding (256, escaped) happens at the sink that renders it
- * — {@link io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem}. Control characters
+ * — {@link io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem}. Control characters
  * in it are escaped there, never here. {@code ""} is the root.</p>
  */
 public record CheckContext(String locator,

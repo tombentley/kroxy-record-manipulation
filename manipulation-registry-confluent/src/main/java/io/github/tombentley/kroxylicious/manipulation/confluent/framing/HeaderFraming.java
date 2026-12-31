@@ -9,7 +9,7 @@ package io.github.tombentley.kroxylicious.manipulation.confluent.framing;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

@@ -41,7 +41,7 @@ both are mitigated by the enforcement below, which fails the build instead of re
 
 | Threat | Mitigation |
 |---|---|
-| A plugin compiles against `manipulation.core.internal` (never public contract, may change in any release) | W1 — ImportControl (below): the build fails on the import in `src/main/java` |
+| A plugin compiles against `manipulation.spi.internal` (never public contract, may change in any release) | W1 — ImportControl (below): the build fails on the import in `src/main/java` |
 | A plugin depends on `manipulation-filter` and reaches the host's internals | W2 — `bannedDependencies` (below): `manipulation-filter` is banned at compile/runtime scope |
 | A new plugin module is added and silently escapes the boundary | The boundary is inherited by every child of this parent; a new plugin module parents here or it does not ship |
 
@@ -51,22 +51,22 @@ both are mitigated by the enforcement below, which fails the build instead of re
 ## Architecture and decisions
 
 - **The aggregator owns the boundary, not the root.** Enforcement lives here rather than in the root POM so it
-  applies to exactly the plugin modules and nothing else — the host, the core and test scaffolding sit outside
+  applies to exactly the plugin modules and nothing else — the host, the SPI module and test scaffolding sit outside
   its scope. New plugin modules parent here to inherit it.
 - **W1 — ImportControl** (`etc/checkstyle-importcontrol-plugins.xml`, `<disallow pkg=
-  "io.github.tombentley.kroxylicious.manipulation.core.internal">`) applied to each child's `src/main/java`
+  "io.github.tombentley.kroxylicious.manipulation.spi.internal">`) applied to each child's `src/main/java`
   only (via the `plugin-import-control` execution and `etc/checkstyle-plugins.xml`). Test sources are
   deliberately *not* banned: white-box tests legitimately exercise internals. The check is a build failure,
   not a warning.
 - **W2 — `bannedDependencies`**: `io.github.tombentley.kroxylicious.manipulation:manipulation-filter` is
   banned at compile and runtime scope in every child. Plugins must not depend on the host; the host may
   test-depend on plugins (unchanged).
-- **W3 — the test-jar conformance kit stays out of `manipulation.core.internal`** (the kit lives in
-  `manipulation-core`'s test-jar under `manipulation.core.testing`), so format-module tests may use it under W1.
+- **W3 — the test-jar conformance kit stays out of `manipulation.spi.internal`** (the kit lives in
+  `manipulation-spi`'s test-jar under `manipulation.spi.testing`), so format-module tests may use it under W1.
 - **Children are free to depend on each other** — the format modules are depended on by the frame module and
-  by the format-agnostic steps tests, same direction as before; the boundary constrains *core internals* and
+  by the format-agnostic steps tests, same direction as before; the boundary constrains *SPI internals* and
   *the host*, nothing else.
-- **Dependency direction (whole repo).** Format modules → framing-family module; everything → `manipulation-core`;
+- **Dependency direction (whole repo).** Format modules → framing-family module; everything → `manipulation-spi`;
   plugins never → `manipulation-filter`. The aggregator enforces the last of these for its children.
 
 ## Using it

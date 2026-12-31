@@ -8,7 +8,7 @@ per-module README requirement, in detail. Everything else defers to `CONTRIBUTIN
 **Every module in this repository carries a `README.md`, and every future module must carry one from its first
 commit.** For this rule, "module" means any of:
 
-- each entry in `<modules>` of the parent `pom.xml` (today: `manipulation-core`,
+- each entry in `<modules>` of the parent `pom.xml` (today: `manipulation-spi`,
   `manipulation-filter`, `manipulation-plugins` (the aggregator, with the children `manipulation-steps`,
   `manipulation-frame`, `manipulation-format-json-jackson2`, `manipulation-format-avro-generic` — one
   `manipulation-plugins` subtree, one README per module),

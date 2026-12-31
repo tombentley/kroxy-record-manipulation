@@ -13,20 +13,20 @@ import java.util.concurrent.CompletionStage;
 
 import io.kroxylicious.proxy.plugin.Plugin;
 
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.error.SchemaConformanceException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.GlobalId32;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransformService;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ValidationProblem;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.WriteJsonConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.GlobalId32;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -142,7 +142,7 @@ public final class WriteJson implements PayloadTransformService<WriteJsonConfig>
                 throw new PermanentTransformException(
                         "raw schema type '" + bounded(rawType) + "' is not JSON; WriteJson writes JSON members only");
             }
-            io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing = member.framing();
+            io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing = member.framing();
             if (framing != null && "strict".equalsIgnoreCase(framing.encoding())) {
                 // the carried encoding is observable and already canonical — a no-op; the member transits
                 // reference-identical and a retained original (if any) re-emits verbatim
@@ -163,7 +163,7 @@ public final class WriteJson implements PayloadTransformService<WriteJsonConfig>
         }
 
         private PayloadCodec<com.fasterxml.jackson.databind.JsonNode> shellFor(
-                                                                               @Nullable io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing,
+                                                                               @Nullable io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing,
                                                                                @Nullable SchemaId schemaId) {
             if (framing == null) {
                 // unframed member — the shared bare codec needs no registry id

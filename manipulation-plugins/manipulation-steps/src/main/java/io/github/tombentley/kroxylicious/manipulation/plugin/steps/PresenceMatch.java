@@ -12,7 +12,7 @@ import java.util.Locale;
 
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 
 /**
  * The shared {@code match} axis of the presence gates ({@code FailOnNull}, {@code RemoveMemberOnNull}): which

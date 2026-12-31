@@ -6,7 +6,7 @@
 
 package io.github.tombentley.kroxylicious.manipulation.confluent.registry;
 
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 /**
  * Test fixture compiler, deliberately a different class from {@link FixtureCompiler} so two flavors of one raw

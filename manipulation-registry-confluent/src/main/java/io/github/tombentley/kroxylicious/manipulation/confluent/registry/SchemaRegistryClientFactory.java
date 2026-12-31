@@ -19,10 +19,10 @@ import io.kroxylicious.proxy.plugin.Plugin;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.config.SchemaRegistryClientFactoryConfig;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
-import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceFactory;
-import io.github.tombentley.kroxylicious.manipulation.core.service.ServiceInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompilers;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory;
+import io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceInitializationContext;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

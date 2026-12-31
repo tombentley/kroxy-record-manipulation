@@ -23,12 +23,12 @@ import io.kroxylicious.kafka.common.record.internal.RecordBatch;
 import io.kroxylicious.kafka.common.utils.BufferSupplier;
 import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 
-import io.github.tombentley.kroxylicious.manipulation.core.internal.MemberEdits;
-import io.github.tombentley.kroxylicious.manipulation.core.internal.TimestampMode;
-import io.github.tombentley.kroxylicious.manipulation.core.record.BatchEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.HeaderView;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordView;
+import io.github.tombentley.kroxylicious.manipulation.spi.internal.MemberEdits;
+import io.github.tombentley.kroxylicious.manipulation.spi.internal.TimestampMode;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.BatchEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.HeaderView;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordView;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 

@@ -15,9 +15,9 @@ and signing — as an ordered pipeline of single-purpose plugins.
 
 | Module | Description |
 |---|---|
-| `manipulation-core` | The covered contract surface: the plugin SPIs (record scope and payload scope; the failure model; the named-service contract `ServiceFactory`), the views/edit model they are written over, the schema model a registry serves and the format-agnostic path-selection library (`manipulation.core.path`) — depends on nothing in-repo |
+| `manipulation-spi` | The covered contract surface: the plugin SPIs (record scope and payload scope; the failure model; the named-service contract `ServiceFactory`), the views/edit model they are written over, the schema model a registry serves and the format-agnostic path-selection library (`manipulation.spi.path`) — depends on nothing in-repo |
 | `manipulation-filter` | The Kroxylicious filter plugin and host: pipeline, YAML configuration, inflight byte-permit budget, and the wire engine (`manipulation.filter.engine`) |
-| `manipulation-plugins` | Aggregator (packaging `pom`) for the plugin modules; plugins may not depend on `manipulation-filter` or on `manipulation.core.internal.**` (enforced) |
+| `manipulation-plugins` | Aggregator (packaging `pom`) for the plugin modules; plugins may not depend on `manipulation-filter` or on `manipulation.spi.internal.**` (enforced) |
 | `manipulation-steps` | The general-purpose plugins: composition and flow (`Chain`, `ApplyTo`, `OnError`, the presence gates `FailOnNull`/`RemoveMemberOnNull`/`SynthesizeIfNull`) and utilitarian (`InjectHeader`, `SchemaValidation`) |
 | `manipulation-frame` | `SchemaResolution` and `Reframe` — the payload-scope framing pipeline: resolves the schema identity at the head, strips framing once, re-frames at the boundary |
 | `manipulation-format-json-jackson2` | JSON (Jackson 2) payload codec and property operations; the built-in `JSON` schema compiler and its parser artifact; the JsonNode path binding; `JsonDomainValidate` |
@@ -45,7 +45,7 @@ version must match (or be compatible with) the Kroxylicious deployment you run.
 
 ## SPI stability
 
-A future release will freeze the SPIs — the public API of `manipulation-core`, covered by
+A future release will freeze the SPIs — the public API of `manipulation-spi`, covered by
 the SPI-compatibility policy. They are currently in flux;
 nothing is frozen and APIs will change. The release that freezes them will be designated
 by the project owner when it is ready — it is not tied to any version number in this

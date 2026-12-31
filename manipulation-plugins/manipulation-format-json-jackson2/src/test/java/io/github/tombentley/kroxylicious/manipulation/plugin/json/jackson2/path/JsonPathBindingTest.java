@@ -17,9 +17,9 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 
-import io.github.tombentley.kroxylicious.manipulation.core.path.Match;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathProgram;
-import io.github.tombentley.kroxylicious.manipulation.core.path.PathTooDeepException;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.Match;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathProgram;
+import io.github.tombentley.kroxylicious.manipulation.spi.path.PathTooDeepException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -151,7 +151,7 @@ class JsonPathBindingTest {
         assertThat(locators(root, "$[2]")).isEmpty();
         assertThat(locators(root, "$[2147483647]")).isEmpty();
         assertThat(locators(parse("[]"), "$[0]")).isEmpty();
-        // a canonical decimal token is an index; [01] is a compile-time rejection in the core
+        // a canonical decimal token is an index; [01] is a compile-time rejection in the SPI
         assertThat(locators(root, "$.1")).isEmpty(); // on an array, .name matches nothing
     }
 

@@ -9,9 +9,9 @@ package io.github.tombentley.kroxylicious.manipulation.confluent.registry;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.config.SchemaRegistryClientFactoryConfig;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.CompilerInitialization;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompiler;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaCompilers;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.CompilerInitialization;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompiler;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaCompilers;
 
 /**
  * Shared wiring of a bound {@code compilerDefaults} entry to the loaded compiler it names — the two-phase

@@ -12,7 +12,7 @@
 [role="_abstract"]
 Path-based plugins (payload masking, field-level encryption, domain validation) need to say *where* in a
 payload tree a step applies. The selector is this project's answer: a small, static grammar compiled once at
-startup by `manipulation-core` (`core.path`), interpreted by a per-format binding that walks the format's own tree.
+startup by `manipulation-spi` (`spi.path`), interpreted by a per-format binding that walks the format's own tree.
 The selector names addresses — it never computes values.
 
 The one rule to internalise: **path = address, expression = logic.** A selector locates positions; deciding

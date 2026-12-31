@@ -26,9 +26,6 @@ import io.kroxylicious.kafka.common.record.internal.Records;
 import io.kroxylicious.kafka.common.record.internal.SimpleRecord;
 import io.kroxylicious.kafka.common.utils.ByteBufferOutputStream;
 
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordEdit;
-import io.github.tombentley.kroxylicious.manipulation.core.record.RecordTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.record.StepEdit;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.Direction;
 import io.github.tombentley.kroxylicious.manipulation.filter.config.ErrorPolicy;
 import io.github.tombentley.kroxylicious.manipulation.filter.engine.BatchTransform;
@@ -36,6 +33,9 @@ import io.github.tombentley.kroxylicious.manipulation.filter.engine.RecordFrames
 import io.github.tombentley.kroxylicious.manipulation.filter.engine.TransformOptions;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.InjectHeader;
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.config.InjectHeaderConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordEdit;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.RecordTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.record.StepEdit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

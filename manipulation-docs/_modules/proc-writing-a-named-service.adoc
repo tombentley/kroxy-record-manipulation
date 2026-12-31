@@ -16,7 +16,7 @@ resolved by plugins by name. This module shows how to write one.
 
 .Prerequisites
 
-* The `manipulation-core` artifact on your compile classpath (the `core.service` package).
+* The `manipulation-spi` artifact on your compile classpath (the `spi.service` package).
 * The service's implementation dependencies on your jar's classpath as usual; the SPI
   modules themselves are provided by the proxy.
 
@@ -56,7 +56,7 @@ public final class RegistryFactory implements ServiceFactory<RegistryFactoryConf
 }
 ----
 . Register the factory by putting its fully-qualified class name in your jar's
-  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.core.service.ServiceFactory`:
+  `META-INF/services/io.github.tombentley.kroxylicious.manipulation.spi.service.ServiceFactory`:
 +
 [source]
 ----

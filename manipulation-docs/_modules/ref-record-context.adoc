@@ -40,7 +40,7 @@ the step is nested in a managed pipeline and absent out-of-band.
   from steps after it are not. You never see the raw wire headers unless no earlier
   step touched them.
 * *`HeaderView`.* `headers()` yields `HeaderView(String name, ByteBuffer value)` — a
-  small record from the `manipulation-core` module (the engine both contracts build
+  small record from the `manipulation-spi` module (the engine both contracts build
   on), not a kroxylicious type; it is the one header type the engine and both scopes
   use. `name` is the header's name (Kafka's "key"), never null; a null `value` is a
   null-valued header, mirroring record scope. The value is a read-only view sharing

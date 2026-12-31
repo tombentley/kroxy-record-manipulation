@@ -8,10 +8,10 @@
  * The JSON (Jackson {@code JsonNode}) binding for path selection.
  *
  * <h2>What this is for</h2>
- * <p>This package is the per-format binding of {@code manipulation.core.path} to Jackson trees: it owns the
+ * <p>This package is the per-format binding of {@code manipulation.spi.path} to Jackson trees: it owns the
  * walk over a {@link com.fasterxml.jackson.databind.JsonNode}, consumes the compiled program produced by
- * {@code PathProgram.compile(String)} and delivers the core's {@code Match} contract for every position the
- * program selects. The grammar, the compiler, the locator builder and the depth cap live in the core; nothing
+ * {@code PathProgram.compile(String)} and delivers the SPI's {@code Match} contract for every position the
+ * program selects. The grammar, the compiler, the locator builder and the depth cap live in the SPI; nothing
  * about selection is re-implemented here — this package only knows how to walk an object/array tree and how a
  * position is named and replaced.</p>
  *
@@ -39,7 +39,7 @@
  * programmatically built {@link com.fasterxml.jackson.databind.node.ObjectNode} cannot hold two members with the
  * same name.</p>
  *
- * <p>The core's depth cap ({@code DepthGuard.MAX_DEPTH}, 1024) is enforced at every container descent; a tree
+ * <p>The SPI's depth cap ({@code DepthGuard.MAX_DEPTH}, 1024) is enforced at every container descent; a tree
  * nested deeper than that fails the walk with {@code PathTooDeepException}, identically to every other binding.</p>
  *
  * <p>Unspecified on purpose: everything about delivery order beyond document order, the match object's identity,

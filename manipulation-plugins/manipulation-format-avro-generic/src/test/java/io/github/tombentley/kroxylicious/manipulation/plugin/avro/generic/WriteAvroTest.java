@@ -25,20 +25,20 @@ import org.junit.jupiter.api.Test;
 import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 
 import io.github.tombentley.kroxylicious.manipulation.confluent.framing.ConfluentFraming;
-import io.github.tombentley.kroxylicious.manipulation.core.error.PermanentTransformException;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.CodecTag;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.ContentId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.FileSchemaId;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Payload;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadCodec;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadInitializationContext;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.PayloadTransform;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.Result;
-import io.github.tombentley.kroxylicious.manipulation.core.payload.SchemaId;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.core.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.plugin.avro.generic.config.WriteAvroConfig;
+import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.CodecTag;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.ContentId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.FileSchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadCodec;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadInitializationContext;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransform;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
+import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -417,7 +417,7 @@ class WriteAvroTest {
     }
 
     private record ForeignFramingCodec(Schema schema)
-            implements PayloadCodec<Object>, io.github.tombentley.kroxylicious.manipulation.core.payload.FramedCodec {
+            implements PayloadCodec<Object>, io.github.tombentley.kroxylicious.manipulation.spi.payload.FramedCodec {
         @Override
         public CodecTag tag() {
             return new CodecTag(ForeignFramingCodec.class, 42L);
@@ -439,8 +439,8 @@ class WriteAvroTest {
         }
 
         @Override
-        public io.github.tombentley.kroxylicious.manipulation.core.payload.Framing framing() {
-            return new io.github.tombentley.kroxylicious.manipulation.core.payload.Framing() {
+        public io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing framing() {
+            return new io.github.tombentley.kroxylicious.manipulation.spi.payload.Framing() {
                 @Override
                 public String family() {
                     return "glue";
