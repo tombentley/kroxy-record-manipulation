@@ -3,3 +3,4 @@ io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.WriteJson
 io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.patchapplication.JsonPatchApplication
 io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.propertydeletion.JsonPropertyDeletion
 io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.validation.JsonDomainValidation
+io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.redaction.JsonRedaction

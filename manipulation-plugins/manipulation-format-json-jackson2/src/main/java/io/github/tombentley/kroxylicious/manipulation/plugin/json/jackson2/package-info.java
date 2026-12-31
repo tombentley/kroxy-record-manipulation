@@ -27,10 +27,12 @@
  * payload-scope plugins — typically nested under an {@code ApplyTo}/{@code Chain}. The transformations ship in
  * their own packages alongside this one —
  * {@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.propertydeletion.JsonPropertyDeletion}
- * removes the properties named by configured JSONPaths, and
+ * removes the properties named by configured JSONPaths,
  * {@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.patchapplication.JsonPatchApplication}
- * applies a configured <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch document — typically
- * nested under an {@code ApplyTo} record-scope step.</p>
+ * applies a configured <a href="https://www.rfc-editor.org/rfc/rfc6902">RFC 6902</a> JSON Patch document, and
+ * {@link io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.redaction.JsonRedaction}
+ * masks the positions selected by configured Tier-0 path programs with a configured JSON replacement, spliced
+ * verbatim — typically nested under an {@code ApplyTo} record-scope step.</p>
  *
  * <p>The same package also holds the built-in {@code JSON} schema compiler —
 import io.github.tombentley.kroxylicious.manipulation.plugin.steps.ApplyTo;

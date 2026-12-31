@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.patchapplication.JsonPatchApplication;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.propertydeletion.JsonPropertyDeletion;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.redaction.JsonRedaction;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.validation.JsonDomainValidation;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 
@@ -40,7 +41,8 @@ class ServiceRegistrationTest {
                         JsonPropertyDeletion.class.getName(),
                         ReadJson.class.getName(),
                         WriteJson.class.getName(),
-                        JsonDomainValidation.class.getName());
+                        JsonDomainValidation.class.getName(),
+                        JsonRedaction.class.getName());
     }
 
     @Test

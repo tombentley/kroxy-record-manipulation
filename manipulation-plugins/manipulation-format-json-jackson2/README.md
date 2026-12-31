@@ -2,7 +2,7 @@
 
 JSON (RFC 8259) payload codec and JSON manipulations for the payload-scope SPI: a Jackson 2 `JsonCodec`,
 `ReadJson` (the JSON arm of the payload pipeline's read stage), `WriteJson` (the JSON arm of the write stage),
-`JsonPropertyDeletion` and `JsonPatchApplication` — the reference format module. Also home of the built-in `JSON`
+`JsonPropertyDeletion`, `JsonPatchApplication` and `JsonRedaction` — the reference format module. Also home of the built-in `JSON`
 schema compiler and its `PayloadParser<JsonNode>` artifact (`JsonSchemaParser`), the JsonNode path binding
 (`plugin.json.jackson2.path`) and the `JsonDomainValidation` domain-validation plugin
 (`plugin.json.jackson2.validation`).
@@ -47,6 +47,18 @@ call; an unframed member (`Payload.Bytes`) is parsed once with the strict codec;
 naming the case. It never edits a member; on failure the member never forwards. Splitting `kind:` by runtime
 node class, zero/one/several match accounting, static messages only.
 
+`JsonRedaction` (`@Plugin`, payload-scope, same registration point; `plugin.json.jackson2.redaction`; plugin type
+`JsonRedaction`) masks selected positions of JSON members in flight: `{path, with}` entries, the Tier-0 selector
+grammar, and the configured replacement JSON value spliced **verbatim** into every matched position — any JSON
+value, including `null`; there is no coercion (JSON has no position typing). The tree is the one `ReadJson`
+produced, reached through `Payload#tree()` — a member that skipped the read step (`Bytes`/`SchemaTagged`) or
+carries a non-JSON identity fails permanently naming the case, and a schemaless member (no identity) is masked
+the same way. Matched slots are mutated **in place** on the member-owned tree (the read step produced it fresh;
+downstream steps are supposed to observe the mask); a member whose paths select nothing is returned
+reference-identical at zero cost. The configured literal is deep-copied per matched position, so the member
+never aliases the configuration. The typical use is redaction before a record leaves a trust boundary:
+`$.card.number` → `"0000-0000-0000-0000"`, `$..cvv` → `"000"`.
+
 `WriteJson` (`@Plugin`, same registration point; the plugin type name is `WriteJson`) is the write stage for
 JSON members. JSON has one encoding, so v1 carries no knobs — it is the canonical re-encoder: an unframed
 member is re-tagged with the shared bare codec and the boundary re-encodes it (whitespace and layout are
@@ -63,10 +75,11 @@ naming what is missing.
 **Internal to this project.** Not covered by the SPI-compatibility policy; may change in any release. Proxy Users
 configure this module's plugins by implementation name; nothing outside this repository consumes its Java types.
 A third-party format plugin may depend on this module for its codec — that is the supported path (public codec
-surface, conformance kit from `manipulation-spi`'s test-jar) and must stay easy. Three plugin registrations:
-`ReadJson` and `WriteJson` are **configured** payload-scope plugins — the Proxy User names them by plugin type
-`ReadJson` / `WriteJson` inside an `ApplyTo`/`Chain` (e.g. ReadJson with `readFeatures`/`deserializationFeatures`;
-WriteJson with no keys), and their configuration surfaces are part of the Proxy User's reference documentation.
+surface, conformance kit from `manipulation-spi`'s test-jar) and must stay easy. Configured payload-scope plugins:
+`ReadJson` and `WriteJson` (named by plugin type `ReadJson` / `WriteJson` inside an `ApplyTo`/`Chain`, e.g.
+ReadJson with `readFeatures`/`deserializationFeatures`; WriteJson with no keys), `JsonDomainValidation`
+(`validations`) and `JsonRedaction` (`masks`) — their configuration surfaces are part of the Proxy User's
+reference documentation.
 
 One flavour of a format per deployment: `jackson2` is *the* Jackson 2 JSON flavour; flavours of one encoding must
 never coexist on one classpath, and trees are not portable across flavours.
@@ -86,10 +99,12 @@ Javadoc is the contract.
 | UC-7 | Composed JSON steps on one member via `ApplyTo`/`Chain`. | `ChainTest` (`manipulation-steps`), `ApplyToBridgeFilterTest` (`manipulation-filter`) |
 | NFR-DEP-03 | Codecs and SPI-visible modules are never shaded/relocated/repackaged. | `spi.payload.package-info`; this module's javadoc |
 
-The domain-validation (`JsonDomainValidation`) and path-binding (`path`) parts own **no requirement IDs** — the
+The domain-validation (`JsonDomainValidation`), redaction (`JsonRedaction`) and path-binding (`path`) parts own **no requirement IDs** — the
 domain-validation umbrella (`dev/plans/2026-12-domain-validation.md`, ADR 0026/0028) cites this module (with the engine in
-`manipulation-validation-check`) for the plugin, the conversion matrix and the framed/unframed modes; do not
-mint IDs for check, multiplicity or failure semantics here.
+`manipulation-validation-check`) for the plugin, the conversion matrix and the framed/unframed modes; the
+redaction umbrella (`dev/plans/2026-12-json-redaction.md`, ADR 0024/0026) cites this module for `JsonRedaction`;
+do not mint IDs for check, multiplicity, masking or failure semantics here. Evidence for the as-built masking behaviour:
+`JsonRedactionTest`, `JsonRedactionFramedTest`.
 
 Collaborates on: FR-SPI-03 (the reuse rule is exercised here), NFR-DEP-01. The framed shells and
 `JsonFramedShells` are exercised by `FramedShellsTest` (and by the edit plugins' framed-member tests); they land with the framing-pipeline work
@@ -128,10 +143,13 @@ and the schema documents the registry serves.
 | Expression-engine abuse (ReDoS, runaway evaluation) | RE2-backed regex in `matches`; no recursion; comprehensions bounded by real collection sizes; 1024 walk depth; 4 KiB source cap per sub-check |
 | Payload content leaks into logs/`recordErrors` | Static messages only — the sub-check's configured `message`, verbatim; locator bounded (256, escaped); never payload bytes in any message |
 | Uncovered checks under a pinning schema slip through silently | **Best-effort warning, never an error** (JSON has no exhaustiveness): the artifact logs a warning naming the entry; `minMatches: 1` is the only hard presence guard |
+| A redaction mask edits the member-owned tree in place while a sibling step still references it | The tree is produced fresh by `ReadJson` for this member and owned by it — nothing else references it; a failure mid-walk aborts the member, which is never forwarded, so a half-mutated tree is never observable; matched-vs-untouched slots are spliced in place deliberately (downstream steps are supposed to observe the mask); sibling positions of one mask never alias (the configured literal is deep-copied per matched position) |
+| Masking failure leaks payload content into logs or `recordErrors` | Failure messages are static plus the configured path; no values, no replacement fragments, ever — and masking cannot fail on content (there is no value to reject) |
 
 **Not a boundary:** this module trusts its configuration completely — a malicious Proxy User can exfiltrate values
 into headers (there is no exfiltration channel here without one); the Proxy User is trusted to configure the
-pipeline.
+pipeline. A mask list that matches nothing is a silent no-op by design of the current build — no dead-mask
+warning is implemented yet.
 
 ## Architecture and decisions
 
@@ -172,6 +190,7 @@ pipeline.
   read by `ReadJson` — validation belongs to `SchemaValidation` — and a schemaless member is parsed on the same
   strict mapper (`ReadJsonTest#aSchemalessMemberIsParsedExactlyOnceAcrossSteps`).
 - **The edit plugins are re-tags, never retargets either — framing and identity survive an edit.** `JsonPropertyDeletion` and `JsonPatchApplication` read the carried tree through `Payload#tree()` (no re-parse when the member is a JSON tree) and, when they change it, re-tag the edited tree with the member's own framing shell (`JsonFramedShells#retagShell`) — the member goes back out framed with the carried id and the identity triple verbatim; an unframed member is re-tagged with the bare codec (tag-equal to the reader's). A member whose carried raw type is not JSON fails permanently naming the raw type.
+- **`JsonRedaction` is the removal sibling's replace-with-stand-in counterpart — without a copy.** Matched slots are mutated in place on the read step's fresh, member-owned tree; the configured `{path, with}` replacement is spliced verbatim (no coercion — JSON has no position typing; a JSON `null` literal is a present replacement splicing JSON null anywhere). There is no admissibility gate and no `treeType`/`encoding` key — JSON has one encoding and one flavour, and conformance is the previous step's job. The carried entry is optional but coherence-checked when present (identity vs entry vs raw type; the `JsonDomainValidation` rules). A member that skipped the read step (`Bytes`, `SchemaTagged`) fails permanently naming `ReadJson`; a schemaless `Tree` is masked the same way. In-place mutation is a deliberate departure from the edit plugins' `deepCopy` rule — a mask, not a patch: the tree is member-owned, and downstream steps in the pipeline are supposed to observe the mask; the replacement literal is deep-copied per matched position so nothing aliases the configuration. The departure is documented here and in the class Javadoc.
 - **The writer is a re-tag, never a retarget — and v1 is the canonical encoder.** `WriteJson` builds the writer
   for the member's framing and re-tags the carried tree with it; the identity triple rides verbatim and no
   registry is named anywhere. JSON has one encoding (`strict`), which every framing descriptor reports — an
@@ -184,7 +203,7 @@ pipeline.
 ## Using it
 
 Read the package documentation — it carries the caller contract (tag identity, no-change signal, strict parse,
-overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonPropertyDeletion` / `JsonPatchApplication`, or inside a
+overrides). Typical wiring: `ApplyTo` → `ReadJson` → `JsonPropertyDeletion` / `JsonPatchApplication` / `JsonRedaction`, or inside a
 `Chain` (schemaless, at the head, or behind `SchemaResolution` for a schemaful topic); `WriteJson` slots in
 after the operating steps when a canonical re-encode at a chosen point is wanted (an unconfigured boundary is
 the verbatim path); see [manipulation-docs/proxy-user-reference.adoc#steps](../../manipulation-docs/proxy-user-reference.adoc#steps) and
