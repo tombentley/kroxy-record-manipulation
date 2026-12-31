@@ -377,7 +377,7 @@ class RecordManipulationConfigBindingTest {
                         - plugin: ApplyTo
                           config:
                             recordMember: recordValue
-                            via: { plugin: NoSuchPayloadPlugin, config: {} }
+                            via: { plugin: NoSuchPayloadPlugin }
                 """, "NoSuchPayloadPlugin");
     }
 

@@ -43,9 +43,7 @@ manipulations:
                   - plugin: SchemaResolution   # 1. schema resolved once, at the head — no parse (see <<schema-resolution>>)
                     config: { service: registry, framing: confluent }
                   - plugin: ReadAvro           # 2. the member decoded once, at the read step
-                    config: {}
                   - plugin: SchemaValidation   # 3. the payload conforms to its schema
-                    config: {}
                   - plugin: AvroMask
                     config:
                       treeType: avro-generic         # optional; pin the flavor the member's entry carries (see below)
@@ -223,9 +221,7 @@ must run first. Example configuration showing the full order:
           - plugin: SchemaResolution           # 1. schema resolved once, at the head
             config: { service: registry, framing: confluent }
           - plugin: ReadAvro                   # 2. the member decoded once, at the read step
-            config: {}
           - plugin: SchemaValidation        # 3. the payload conforms to its schema
-            config: {}
           - plugin: AvroDomainValidate            # 4. the values satisfy the business rules
             config: { validations: [ … ] }
           - plugin: AvroMask                      # 5. then destroy the values, never before

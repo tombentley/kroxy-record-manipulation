@@ -207,6 +207,17 @@ class ReadAvroTest {
     }
 
     @Test
+    void anAbsentConfigurationIsAllDefaults() {
+        SchemaEntry entry = avroEntry(new ContentId(42));
+        byte[] payload = avroBinary(STRING_SCHEMA, "s", "tofu");
+        Payload tree = (Payload) payloadOf(new ReadAvro().configure(null, NO_SERVICES)
+                .apply(framedTagged(42L, payload, entry), PayloadContext.simple()));
+
+        assertThat(tree).isInstanceOf(Payload.Tree.class);
+        assertThat(tree.schemaId()).isEqualTo(new ContentId(42));
+    }
+
+    @Test
     void binaryHeaderMemberIsDecodedAndCarriesTheHeaderDescriptor() {
         SchemaEntry entry = avroEntry(new ContentId(7));
         byte[] payload = avroBinary(STRING_SCHEMA, "s", "tofu");

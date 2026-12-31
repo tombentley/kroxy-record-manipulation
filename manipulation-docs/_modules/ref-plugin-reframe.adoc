@@ -36,14 +36,12 @@ manipulations:
                   - plugin: SchemaResolution    # 1. schema resolved once, at the head
                     config: { service: registry, framing: confluent }
                   - plugin: ReadAvro            # 2. the member decoded once, at the read step
-                    config: {}
                   - plugin: Reframe             # 3. re-target the member
                     config:
                       targetId: 1234           # optional; absent = keep the carried id
                       encoding: binary         # optional; Avro: binary | json; JSON Schema: strict; absent = keep carried
                       targetService: registry  # optional; absent = no registry I/O — the carried entry rides under the new id
                   - plugin: SchemaValidation   # 4. conformance against the target
-                    config: {}
 ----
 
 == Two modes, selected by `targetService`

@@ -135,6 +135,13 @@ class WriteJsonTest {
     }
 
     @Test
+    void anAbsentConfigurationIsAllDefaults() {
+        Payload member = readFramed(42L, "{ \"s\" : \"tofu\" }");
+        Payload result = resultValue(new WriteJson().configure(null, NO_SERVICES).apply(member, PayloadContext.simple()));
+        assertThat(result).isSameAs(member);
+    }
+
+    @Test
     void anUnframedSchemalessMemberIsRetaggedAndReEncodesCanonically() {
         Payload member = readSchemaless("{ \"s\" : \"tofu\" }");
         Payload result = resultValue(writer().apply(member, PayloadContext.simple()));

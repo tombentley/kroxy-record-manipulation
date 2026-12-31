@@ -67,9 +67,7 @@ filterDefinitions:
                             service: registry
                             framing: confluent
                         - plugin: ReadAvro   # 2. the member decoded once, at the read step
-                          config: {}
                         - plugin: SchemaValidation   # 3. the payload conforms to its schema
-                          config: {}
                         - plugin: AvroDomainValidate       # 4. the values satisfy the business rules
                           config:
                             validations:

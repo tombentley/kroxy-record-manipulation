@@ -523,7 +523,6 @@ class ChainTest {
         assertThatThrownBy(() -> bind("""
                 steps:
                   - plugin: NoSuchPayloadPlugin
-                    config: {}
                 """))
                 .satisfies(e -> assertThat(messagesOf(e)).anyMatch(m -> m.contains("NoSuchPayloadPlugin")));
     }

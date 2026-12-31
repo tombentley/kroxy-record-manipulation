@@ -205,6 +205,15 @@ class WriteAvroTest {
     }
 
     @Test
+    void anAbsentConfigurationIsAllDefaults() {
+        SchemaEntry entry = avroEntry(new ContentId(42));
+        byte[] payload = avroBinary("tofu");
+        Payload member = framedTree(42L, "binary", entry, payload);
+        Payload result = resultValue(new WriteAvro().configure(null, NO_SERVICES).apply(member, PayloadContext.simple()));
+        assertThat(result).isSameAs(member);
+    }
+
+    @Test
     void anEncodingMigrationReTagsTheMemberAndReEncodesAtTheBoundary() {
         SchemaEntry entry = avroEntry(new ContentId(42));
         byte[] payload = avroBinary("tofu");

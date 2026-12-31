@@ -53,7 +53,8 @@ payload-scope steps on the member, nest a `Chain` (see <<chain>>).
   permanently.
 * `via`: the nested plugin must be a payload-scope step; anything else is rejected at
   startup. `via.config` is bound against the nested plugin's config type at startup;
-  absent means the plugin is configured with a null configuration.
+  absent means the configuration block is omitted — the nested plugin runs on its default
+  configuration (or fails at startup if it has required keys).
 * Nesting is one level deep: a `via:` plugin cannot itself carry a `via:` (and a chain
   cannot nest a chain either).
 * A nested step that returns its argument unchanged leaves the record untouched.

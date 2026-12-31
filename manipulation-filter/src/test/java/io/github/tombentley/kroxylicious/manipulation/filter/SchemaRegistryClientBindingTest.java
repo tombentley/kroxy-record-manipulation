@@ -99,7 +99,6 @@ class SchemaRegistryClientBindingTest {
                       url: https://registry.example.internal
                       compilerDefaults:
                         - plugin: NoSuchCompiler
-                          config: {}
                 manipulations: []
                 """, "NoSuchCompiler");
     }

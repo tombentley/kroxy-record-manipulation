@@ -120,7 +120,10 @@ public final class ReadJson implements PayloadTransformService<ReadJsonConfig> {
 
     @Override
     public PayloadTransform configure(ReadJsonConfig config, PayloadInitializationContext context) {
-        Objects.requireNonNull(config, "config must not be null");
+        if (config == null) {
+            // a null configuration is all defaults; the plugin takes only optional keys
+            config = new ReadJsonConfig(null, null);
+        }
         Objects.requireNonNull(context, "context must not be null");
         final ObjectMapper mapper;
         try {

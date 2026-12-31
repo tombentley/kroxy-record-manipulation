@@ -124,7 +124,10 @@ public final class SchemaValidation implements PayloadTransformService<SchemaVal
 
     @Override
     public PayloadTransform configure(SchemaValidationConfig config, PayloadInitializationContext context) {
-        Objects.requireNonNull(config, "config must not be null");
+        if (config == null) {
+            // a null configuration is all defaults; the plugin takes only optional keys
+            config = new SchemaValidationConfig(null);
+        }
         Objects.requireNonNull(context, "context must not be null");
         // nothing to resolve at configure time: the registry is only ever named on the resolving step,
         // and the carried entry is the whole input at record time

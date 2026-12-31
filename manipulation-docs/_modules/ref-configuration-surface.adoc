@@ -22,11 +22,14 @@ as does a chain nested (transitively) in a chain.
 
 Configuration records are bound by the proxy's strict Jackson-YAML binder: unknown
 keys, unknown enum values and malformed durations fail startup. `@JsonProperty("name")`
-names the keys. An absent `config:` block binds a null configuration — a plugin that
-takes no configuration (`public record Config() {}`) accepts null, as the in-repo test
-plugins do. Anything you want to reject cheaply, reject in `configure` with a message
-that names the key and the expected shape; the Proxy User reference lists what the
-built-in plugins reject at startup, and yours should be at least as legible.
+names the keys. An absent `config:` block binds a null configuration — a plugin whose keys
+are all optional, or who takes none (`public record Config() {}`), treats the absent block
+as its default configuration, as the built-in read/write steps do. A plugin with required
+keys should reject the absent block with a legible message naming what is missing rather
+than with a bare null dereference; anything you want to reject cheaply, reject in
+`configure` with a message that names the key and the expected shape; the Proxy User
+reference lists what the built-in plugins reject at startup, and yours should be at least
+as legible.
 
 Two configuration behaviours are worth designing for deliberately: unknown keys are
 rejected everywhere (do not rely on optional defaults to hide typos), and lists like

@@ -50,9 +50,7 @@ manipulations:
                       # idHeader: __value_schema_id   # required for framing: header; rejected for framing: confluent
                       # idBytes: 4                     # optional; 4 (default) | 8 (Apicurio-native-style); header only
                   - plugin: ReadAvro            # 2. the member decoded once, at the read step (see <<read-avro>>)
-                    config: {}
                   - plugin: SchemaValidation   # 3. the payload conforms to its schema
-                    config: {}
 ----
 
 == The two configuration shapes

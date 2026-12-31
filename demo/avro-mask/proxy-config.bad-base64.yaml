@@ -67,7 +67,6 @@ filterDefinitions:
                             service: registry
                             framing: confluent
                         - plugin: ReadAvro   # 2. the member decoded once, at the read step
-                          config: {}
                         - plugin: AvroMask         # 3. dies at startup — the base64 never decodes
                           config:
                             masks:

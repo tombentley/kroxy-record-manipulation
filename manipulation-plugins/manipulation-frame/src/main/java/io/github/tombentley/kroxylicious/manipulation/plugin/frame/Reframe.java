@@ -110,7 +110,10 @@ public final class Reframe implements PayloadTransformService<ReframeConfig> {
 
     @Override
     public PayloadTransform configure(ReframeConfig config, PayloadInitializationContext context) {
-        Objects.requireNonNull(config, "config must not be null");
+        if (config == null) {
+            // a null configuration is all defaults; the plugin takes only optional keys
+            config = new ReframeConfig(null, null, null);
+        }
         Objects.requireNonNull(context, "context must not be null");
         final SchemaRegistryClient client;
         if (config.targetService() != null) {

@@ -96,7 +96,10 @@ public final class WriteAvro implements PayloadTransformService<WriteAvroConfig>
 
     @Override
     public PayloadTransform configure(WriteAvroConfig config, PayloadInitializationContext context) {
-        Objects.requireNonNull(config, "config must not be null");
+        if (config == null) {
+            // a null configuration is all defaults; the plugin takes only optional keys
+            config = new WriteAvroConfig(null);
+        }
         Objects.requireNonNull(context, "context must not be null");
         return new WriteTransform(config.encoding() != null ? config.encoding() : "binary");
     }

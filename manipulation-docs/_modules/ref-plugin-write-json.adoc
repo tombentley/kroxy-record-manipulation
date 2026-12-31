@@ -29,7 +29,6 @@ arrived with; this step never touches the registry.
           - plugin: ReadJson
             config: { readFeatures: { ALLOW_JAVA_COMMENTS: true } }
           - plugin: WriteJson
-            config: {}
 ----
 
 == What it does

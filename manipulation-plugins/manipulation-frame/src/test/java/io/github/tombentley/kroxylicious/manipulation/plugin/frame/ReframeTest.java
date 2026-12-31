@@ -145,6 +145,14 @@ class ReframeTest {
     }
 
     @Test
+    void anAbsentConfigurationIsAllDefaults() {
+        Payload member = readAvroMember("confluent", null, 42L, "tofu");
+        PayloadTransform reframe = new Reframe().configure(null, NO_SERVICES);
+        Result<Payload> result = reframe.apply(member, PayloadContext.simple()).toCompletableFuture().join();
+        assertThat(((Result.Value<Payload>) result).root()).isSameAs(member);
+    }
+
+    @Test
     void aTargetIdReTagsTheMemberAndTheBoundaryReEncodesForIt() {
         Payload member = readAvroMember("confluent", null, 42L, "tofu");
         PayloadTransform reframe = reframe(43L, null);

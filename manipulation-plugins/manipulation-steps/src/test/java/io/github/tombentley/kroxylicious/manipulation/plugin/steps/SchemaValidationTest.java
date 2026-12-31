@@ -85,6 +85,16 @@ class SchemaValidationTest {
     }
 
     @Test
+    void anAbsentConfigurationIsAllDefaults() throws Exception {
+        FixtureValidatingParser artifact = new FixtureValidatingParser();
+        Payload member = TestSupport.treeMember("a-tree", TestSupport.avroEntry(TestSupport.id(1), artifact));
+
+        Result<Payload> result = outcome(configure((SchemaValidationConfig) null), member);
+
+        Assertions.assertThat(((Result.Value<Payload>) result).root()).isSameAs(member);
+    }
+
+    @Test
     void aNonConformingTreeFailsWithSchemaConformanceException() {
         FixtureValidatingParser artifact = new FixtureValidatingParser();
         Payload member = TestSupport.treeMember(TestSupport.FAILING_TREE,

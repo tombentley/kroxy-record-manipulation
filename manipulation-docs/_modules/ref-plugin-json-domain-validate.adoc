@@ -43,7 +43,6 @@ manipulations:
                   - plugin: SchemaResolution   # 1. schema resolved once, at the head — no parse (see <<schema-resolution>>)
                     config: { service: registry, framing: confluent }
                   - plugin: ReadJson           # 2. the member decoded once, at the read step
-                    config: {}
                   - plugin: JsonDomainValidate
                     config:
                       validations:
@@ -234,9 +233,7 @@ destroys the values being checked. The JSON steps compose identically:
           - plugin: SchemaResolution               # 1. schema resolved once, at the head
             config: { service: registry, framing: confluent }
           - plugin: ReadJson                     # 2. the member decoded once, at the read step
-            config: {}
           - plugin: SchemaValidation        # 3. the payload conforms to its schema
-            config: {}
           - plugin: JsonDomainValidate            # 4. the values satisfy the business rules
             config: { validations: [ … ] }
           # 5. then any masking/encryption step   # the values may be destroyed only after the checks ran

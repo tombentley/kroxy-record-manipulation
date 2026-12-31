@@ -131,7 +131,10 @@ public final class ReadAvro implements PayloadTransformService<ReadAvroConfig> {
 
     @Override
     public PayloadTransform configure(ReadAvroConfig config, PayloadInitializationContext context) {
-        Objects.requireNonNull(config, "config must not be null");
+        if (config == null) {
+            // a null configuration is all defaults; the plugin takes only optional keys
+            config = new ReadAvroConfig(null, null);
+        }
         Objects.requireNonNull(context, "context must not be null");
         String encoding = config.encoding() != null ? config.encoding() : "binary";
         long maxItems = config.avroMaxDecodedItems() != null

@@ -83,7 +83,7 @@ public final class WriteJson implements PayloadTransformService<WriteJsonConfig>
 
     @Override
     public PayloadTransform configure(WriteJsonConfig config, PayloadInitializationContext context) {
-        Objects.requireNonNull(config, "config must not be null");
+        // no configuration keys — an absent (null) configuration is accepted as-is, a present one as-is too
         Objects.requireNonNull(context, "context must not be null");
         // one member-independent writer, shared by every member of this configuration — never built per member
         return new WriteTransform(new JsonCodec());

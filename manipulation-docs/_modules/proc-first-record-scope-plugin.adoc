@@ -111,7 +111,9 @@ steps:
 +
 The configuration binder is strict: unknown keys fail startup, as do malformed values.
 An absent `config:` block binds null — decide whether that is meaningful for your
-plugin and make the failure message legible if it is not.
+plugin: if your keys are all optional, treat null as the default configuration (as the
+built-in steps do); if not, reject it at startup with a legible message naming what is
+missing.
 
 .Verification
 

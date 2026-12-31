@@ -22,7 +22,9 @@ public interface PayloadTransformService<C> {
      * Configures this step from its configuration. Throws any unchecked exception to fail startup (bad
      * configuration, a service that cannot be resolved, a missing dependency); whether and how it is wrapped on
      * the way out is unspecified. Checked exceptions cannot be thrown, by design.
-     * @param config the step's configuration (never null)
+     * @param config the step's configuration, or null when its configuration block is absent — a step whose keys
+     *               are all optional treats null as its default configuration; a step with required keys rejects
+     *               null at startup
      * @param context supplies the services and plugins declared alongside the steps (never null)
      * @return the transform to apply to each targeted record member (never null)
      */

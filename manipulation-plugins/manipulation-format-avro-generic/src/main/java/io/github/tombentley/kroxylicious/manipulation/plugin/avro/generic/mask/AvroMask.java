@@ -112,9 +112,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  *           - plugin: SchemaResolution   # 1. framing stripped once, at the head
  *             config: { service: registry, framing: confluent }
  *           - plugin: ReadAvro           # 2. the member decoded once, at the read step
- *             config: {}
  *           - plugin: SchemaValidation   # 3. the carried tree conforms to its schema
- *             config: {}
  *           - plugin: AvroMask
  *             config:
  *               treeType: avro-generic         # optional; the flavor to walk against (default: the flavor the member's entry carries; see below)

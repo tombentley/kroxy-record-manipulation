@@ -55,7 +55,6 @@ Two shapes are accepted — the schemaless shape is the new capability the fused
           - plugin: SchemaResolution
             config: { framing: confluent, service: registry }
           - plugin: ReadJson
-            config: {}
 ----
 
 == What it accepts, and what it produces

@@ -22,7 +22,9 @@ public interface RecordTransformService<C> {
 
     /**
      * Configures this step from its configuration.
-     * @param config the step's configuration (never null)
+     * @param config the step's configuration, or null when its configuration block is absent — a step whose keys
+     *               are all optional treats null as its default configuration; a step with required keys rejects
+     *               null at startup
      * @param context supplies the services and plugins declared alongside the steps (never null)
      * @return the transform to apply to each record (never null)
      * @throws PluginConfigurationException if the configuration is invalid or a required service or plugin

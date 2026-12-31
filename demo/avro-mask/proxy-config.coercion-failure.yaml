@@ -70,7 +70,6 @@ filterDefinitions:
                             service: registry
                             framing: confluent
                         - plugin: ReadAvro   # 2. the member decoded once, at the read step
-                          config: {}
                         - plugin: AvroMask         # 3. masks[3] can never coerce to the long position
                           config:
                             masks:

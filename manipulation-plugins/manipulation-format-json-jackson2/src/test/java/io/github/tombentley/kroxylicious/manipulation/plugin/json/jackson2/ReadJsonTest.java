@@ -159,6 +159,17 @@ class ReadJsonTest {
     }
 
     @Test
+    void anAbsentConfigurationIsAllDefaults() {
+        SchemaEntry entry = jsonEntry(new ContentId(42));
+        byte[] payload = json("{\"s\":\"tofu\"}");
+        Payload tree = (Payload) payloadOf(new ReadJson().configure(null, NO_SERVICES)
+                .apply(framedTagged(42L, payload, entry), PayloadContext.simple()));
+
+        assertThat(tree).isInstanceOf(Payload.Tree.class);
+        assertThat(tree.schemaId()).isEqualTo(new ContentId(42));
+    }
+
+    @Test
     void aHeaderMemberIsDecodedAndCarriesTheHeaderDescriptor() {
         SchemaEntry entry = jsonEntry(new ContentId(7));
         byte[] payload = json("{\"s\":\"tofu\"}");

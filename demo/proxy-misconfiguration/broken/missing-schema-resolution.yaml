@@ -48,4 +48,4 @@ filterDefinitions:
                   recordMember: recordValue
                   via:
                     plugin: SchemaValidation
-                    config: {}    # <-- no resolver ahead of this step: fails every record at record time
+                    # <-- no resolver ahead of this step: fails every record at record time

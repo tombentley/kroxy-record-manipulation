@@ -51,7 +51,6 @@ manipulations:
                       service: registry         # required; name of the named service above
                       framing: confluent       # required; confluent | header
                   - plugin: ReadAvro            # 2. the member decoded once, at the read step (see <<read-avro>>)
-                    config: {}
                   - plugin: SchemaValidation   # 3. the carried tree conforms to its schema
                     config:
                       treeType: avro-generic    # optional; pin the flavor (see below)

@@ -19,7 +19,7 @@ configuration. Steps run in configured order on every matched record.
 | Key | Meaning
 
 | `plugin` | _Required._ The name of the record-scope plugin (its implementation name, by default the class's simple name). Resolved when the filter starts; an unknown name fails startup.
-| `config` | _Optional._ The plugin's own configuration, bound at startup against the plugin's config type. Understood only by that plugin. Absent means the plugin is configured with a null configuration, which a plugin that takes no configuration accepts.
+| `config` | _Optional._ The plugin's own configuration, bound at startup against the plugin's config type. Understood only by that plugin. Absent means the configuration block is omitted: a plugin whose keys are all optional (or who takes none) runs on its default configuration; a plugin with required keys fails at startup.
 |===
 
 * Steps run in configured order on every matched record.

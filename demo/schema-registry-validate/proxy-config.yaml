@@ -62,9 +62,7 @@ filterDefinitions:
                             service: registry
                             framing: confluent
                         - plugin: ReadAvro           # 2. the member decoded once, at the read step
-                          config: {}
                         - plugin: SchemaValidation   # 3. the payload conforms to its schema
-                          config: {}
         - when: { direction: INTO_CLUSTER, inTopic: { withName: orders-json } }
           then:
             onError: { policy: respond }
@@ -81,6 +79,4 @@ filterDefinitions:
                             service: registry
                             framing: confluent
                         - plugin: ReadJson           # 2. the member decoded once, at the read step
-                          config: {}
                         - plugin: SchemaValidation   # 3. the payload conforms to its schema
-                          config: {}
