@@ -11,11 +11,11 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.path.SchemaDocuments;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.path.SchemaDocuments.PinClass;
 import io.github.tombentley.kroxylicious.manipulation.spi.path.Segment;
 import io.github.tombentley.kroxylicious.manipulation.spi.path.Selector;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CheckKind;
@@ -44,25 +44,11 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  */
 final class PinnedTypes {
 
-    /** The CEL-mappable type branches a JSON Schema can pin a position to. */
-    enum PinClass {
-        NULL,
-        BOOLEAN,
-        INTEGER,
-        DECIMAL,
-        STRING,
-        ARRAY,
-        OBJECT
-    }
-
     /** Hard caps on the analysis's work — a hostile schema document must not burn the record path's CPU. */
     private static final int MAX_EXPANSIONS = 4096;
 
     /** Schema-tree descent depth cap (independent of the record-tree depth guard). */
     private static final int MAX_DEPTH = 40;
-
-    /** Local-$ref resolution depth cap. */
-    private static final int MAX_REF_DEPTH = 32;
 
     private PinnedTypes() {
     }
@@ -181,7 +167,7 @@ final class PinnedTypes {
         }
         budget[0]--;
         if (segments.isEmpty()) {
-            Set<PinClass> pin = pinOf(root, schemaNode, refDepth);
+            Set<PinClass> pin = SchemaDocuments.pinnedTypes(root, schemaNode);
             if (pin != null && !pin.isEmpty()) {
                 pins.add(pin);
             }
@@ -218,13 +204,13 @@ final class PinnedTypes {
      */
     private static @Nullable List<JsonNode> childCandidates(JsonNode root, JsonNode schemaNode, Selector selector, int depth,
                                                             int refDepth) {
-        if (refDepth > MAX_REF_DEPTH) {
+        if (refDepth > SchemaDocuments.MAX_REF_DEPTH) {
             return null;
         }
         if (schemaNode.isBoolean()) {
             return schemaNode.booleanValue() ? null : List.of();
         }
-        JsonNode ref = resolveRef(root, schemaNode, refDepth);
+        JsonNode ref = SchemaDocuments.resolveRef(root, schemaNode, refDepth);
         if (ref != null) {
             if (ref == schemaNode) {
                 return null; // unresolvable $ref — open
@@ -277,19 +263,19 @@ final class PinnedTypes {
         List<JsonNode> covered = new ArrayList<>();
         boolean sawProperties = false;
         boolean sawPatternMatch = false;
-        JsonNode properties = object(schemaNode.get("properties"));
-        JsonNode patternProperties = object(schemaNode.get("patternProperties"));
+        JsonNode properties = SchemaDocuments.object(schemaNode.get("properties"));
+        JsonNode patternProperties = SchemaDocuments.object(schemaNode.get("patternProperties"));
         if (properties != null && properties.has(name)) {
             sawProperties = true;
             covered.add(properties.get(name));
         }
         if (patternProperties != null) {
-            if (!compilesAll(patternProperties)) {
+            if (!SchemaDocuments.compilesAll(patternProperties)) {
                 return null; // an uncompilable pattern — unknown
             }
             for (var it = patternProperties.properties().iterator(); it.hasNext();) {
                 var field = it.next();
-                if (matches(field.getKey(), name)) {
+                if (SchemaDocuments.matches(field.getKey(), name)) {
                     sawPatternMatch = true;
                     covered.add(field.getValue());
                 }
@@ -387,13 +373,13 @@ final class PinnedTypes {
             return List.of();
         }
         List<JsonNode> covered = new ArrayList<>();
-        JsonNode properties = object(schemaNode.get("properties"));
-        JsonNode patternProperties = object(schemaNode.get("patternProperties"));
+        JsonNode properties = SchemaDocuments.object(schemaNode.get("properties"));
+        JsonNode patternProperties = SchemaDocuments.object(schemaNode.get("patternProperties"));
         if (properties != null) {
             properties.properties().forEach(field -> covered.add(field.getValue()));
         }
         if (patternProperties != null) {
-            if (!compilesAll(patternProperties)) {
+            if (!SchemaDocuments.compilesAll(patternProperties)) {
                 return null; // an uncompilable pattern — unknown
             }
             patternProperties.properties().forEach(field -> covered.add(field.getValue()));
@@ -462,13 +448,13 @@ final class PinnedTypes {
      * true (an unconstrained keyword has nothing to descend into) or unresolvable references.
      */
     private static List<JsonNode> allChildSubschemas(JsonNode root, JsonNode schemaNode, int depth, int refDepth) {
-        if (refDepth > MAX_REF_DEPTH || depth > MAX_DEPTH) {
+        if (refDepth > SchemaDocuments.MAX_REF_DEPTH || depth > MAX_DEPTH) {
             return List.of();
         }
         if (schemaNode.isBoolean()) {
             return List.of();
         }
-        JsonNode ref = resolveRef(root, schemaNode, refDepth);
+        JsonNode ref = SchemaDocuments.resolveRef(root, schemaNode, refDepth);
         if (ref != null) {
             if (ref == schemaNode) {
                 return List.of();
@@ -476,11 +462,11 @@ final class PinnedTypes {
             return allChildSubschemas(root, ref, depth, refDepth + 1);
         }
         List<JsonNode> out = new ArrayList<>();
-        JsonNode properties = object(schemaNode.get("properties"));
+        JsonNode properties = SchemaDocuments.object(schemaNode.get("properties"));
         if (properties != null) {
             properties.properties().forEach(field -> out.add(field.getValue()));
         }
-        JsonNode patternProperties = object(schemaNode.get("patternProperties"));
+        JsonNode patternProperties = SchemaDocuments.object(schemaNode.get("patternProperties"));
         if (patternProperties != null) {
             patternProperties.properties().forEach(field -> out.add(field.getValue()));
         }
@@ -522,145 +508,6 @@ final class PinnedTypes {
         return out;
     }
 
-    // ---------------------------------------------------------------------------------------------------
-    // Pinning
-    // ---------------------------------------------------------------------------------------------------
-
-    /** The pinned type set of a position, or null when unpinnable (open). */
-    private static @Nullable Set<PinClass> pinOf(JsonNode root, JsonNode schemaNode, int refDepth) {
-        if (refDepth > MAX_REF_DEPTH) {
-            return null;
-        }
-        if (schemaNode.isBoolean()) {
-            return null;
-        }
-        JsonNode ref = resolveRef(root, schemaNode, refDepth);
-        if (ref != null) {
-            if (ref == schemaNode) {
-                return null;
-            }
-            return pinOf(root, ref, refDepth + 1);
-        }
-        if (schemaNode.has("anyOf") || schemaNode.has("oneOf")) {
-            String keyword = schemaNode.has("anyOf") ? "anyOf" : "oneOf";
-            Set<PinClass> out = new LinkedHashSet<>();
-            JsonNode combinator = schemaNode.get(keyword);
-            if (!combinator.isArray()) {
-                return null;
-            }
-            for (JsonNode branch : combinator) {
-                Set<PinClass> branchPin = pinOf(root, branch, refDepth + 1);
-                if (branchPin == null) {
-                    return null;
-                }
-                out.addAll(branchPin);
-            }
-            return out.isEmpty() ? null : out;
-        }
-        if (schemaNode.has("allOf")) {
-            JsonNode combinator = schemaNode.get("allOf");
-            if (!combinator.isArray() || combinator.isEmpty()) {
-                return null;
-            }
-            Set<PinClass> out = null;
-            for (JsonNode branch : combinator) {
-                Set<PinClass> branchPin = pinOf(root, branch, refDepth + 1);
-                if (branchPin == null) {
-                    return null;
-                }
-                if (out == null) {
-                    out = new LinkedHashSet<>(branchPin);
-                }
-                else {
-                    out.retainAll(branchPin);
-                }
-                if (out.isEmpty()) {
-                    return null;
-                }
-            }
-            return out;
-        }
-        if (schemaNode.has("type")) {
-            return typePin(schemaNode.get("type"));
-        }
-        if (schemaNode.has("enum")) {
-            Set<PinClass> out = new LinkedHashSet<>();
-            JsonNode claim = schemaNode.get("enum");
-            if (!claim.isArray() || claim.isEmpty()) {
-                return null;
-            }
-            for (JsonNode literal : claim) {
-                out.add(literalPin(literal));
-            }
-            return out;
-        }
-        if (schemaNode.has("const")) {
-            JsonNode literal = schemaNode.get("const");
-            LinkedHashSet<PinClass> out = new LinkedHashSet<>();
-            out.add(literalPin(literal));
-            return out;
-        }
-        return null; // not: and every other keyword — open
-    }
-
-    private static @Nullable Set<PinClass> typePin(JsonNode type) {
-        Set<PinClass> out = new LinkedHashSet<>();
-        if (type.isTextual()) {
-            return typeTokenPin(type.textValue(), out) ? out : null;
-        }
-        if (type.isArray()) {
-            for (JsonNode member : type) {
-                if (!member.isTextual() || !typeTokenPin(member.textValue(), out)) {
-                    return null; // unknown token — open
-                }
-            }
-            return out;
-        }
-        return null;
-    }
-
-    private static boolean typeTokenPin(String token, Set<PinClass> out) {
-        switch (token) {
-            case "null" -> out.add(PinClass.NULL);
-            case "boolean" -> out.add(PinClass.BOOLEAN);
-            case "integer" -> out.add(PinClass.INTEGER);
-            // an untyped number position can hold integer or fractional literals — both branches are pinned
-            case "number" -> {
-                out.add(PinClass.INTEGER);
-                out.add(PinClass.DECIMAL);
-            }
-            case "string" -> out.add(PinClass.STRING);
-            case "array" -> out.add(PinClass.ARRAY);
-            case "object" -> out.add(PinClass.OBJECT);
-            default -> {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static PinClass literalPin(JsonNode literal) {
-        if (literal == null || literal.isNull() || literal.isMissingNode()) {
-            return PinClass.NULL;
-        }
-        if (literal.isBoolean()) {
-            return PinClass.BOOLEAN;
-        }
-        if (literal.isFloatingPointNumber()) {
-            return PinClass.DECIMAL;
-        }
-        if (literal.isIntegralNumber()) {
-            return PinClass.INTEGER;
-        }
-        if (literal.isTextual()) {
-            return PinClass.STRING;
-        }
-        if (literal.isArray()) {
-            return PinClass.ARRAY;
-        }
-        return PinClass.OBJECT;
-    }
-
     /** The single pinned type token when the subschema pins exactly one, else null. */
     private static @Nullable String singleType(JsonNode schemaNode) {
         JsonNode type = schemaNode.get("type");
@@ -671,79 +518,6 @@ final class PinnedTypes {
             return type.get(0).textValue();
         }
         return null;
-    }
-
-    private static @Nullable JsonNode object(JsonNode node) {
-        return node != null && node.isObject() ? node : null;
-    }
-
-    private static boolean matches(String pattern, String name) {
-        try {
-            return Pattern.compile(pattern).matcher(name).find();
-        }
-        catch (PatternSyntaxException e) {
-            return false; // caller treats an uncompilable pattern as unknown via compiles()
-        }
-    }
-
-    private static boolean compiles(String pattern) {
-        try {
-            Pattern.compile(pattern);
-            return true;
-        }
-        catch (PatternSyntaxException e) {
-            return false;
-        }
-    }
-
-    private static boolean compilesAll(JsonNode patternProperties) {
-        for (var it = patternProperties.properties().iterator(); it.hasNext();) {
-            if (!compiles(it.next().getKey())) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Resolves a local JSON-Pointer $ref; returns the target node, or the ref node itself when unresolvable. */
-    private static @Nullable JsonNode resolveRef(JsonNode root, JsonNode schemaNode, int refDepth) {
-        JsonNode ref = schemaNode.get("$ref");
-        if (ref == null) {
-            return null;
-        }
-        if (!ref.isTextual()) {
-            return schemaNode;
-        }
-        String pointer = ref.textValue();
-        if (!pointer.startsWith("#")) {
-            return schemaNode; // remote refs are never fetched — open
-        }
-        if (pointer.length() == 1) {
-            return root;
-        }
-        String[] parts = pointer.substring(1).split("/", -1);
-        JsonNode current = root;
-        for (int i = 1; i < parts.length; i++) {
-            String token = parts[i].replace("~1", "/").replace("~0", "~");
-            if (current.isObject()) {
-                current = current.get(token);
-            }
-            else if (current.isArray()) {
-                try {
-                    current = current.get(Integer.parseInt(token));
-                }
-                catch (NumberFormatException e) {
-                    return schemaNode;
-                }
-            }
-            else {
-                return schemaNode;
-            }
-            if (current == null) {
-                return schemaNode;
-            }
-        }
-        return current;
     }
 
 }

@@ -35,8 +35,11 @@
  * <p>Trusted: the Proxy User's configuration and the proxy classpath. Untrusted: Kafka clients, the schema
  * registry and record bytes. Failure output is static messages plus the configured path and an RFC 6901 locator
  * (bounded) — never payload values, never a replacement fragment. Masking cannot fail on content: there is no
- * value to reject. A hostile producer can at worst fail the record permanently (fail closed) or burn CPU
- * proportional to the tree. See the module README for the full threat model.</p>
+ * value to reject. A configured path no position in the carried framed schema can ever match is surfaced as a
+ * best-effort WARN (once per schema id; never an error), so a dead mask is not silently inert — schemaless
+ * members carry no schema document and are never analysed. A hostile producer can at worst fail the record
+ * permanently (fail closed) or burn CPU proportional to the tree. See the module README for the full threat
+ * model.</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)

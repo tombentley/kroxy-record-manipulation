@@ -10,6 +10,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Payload;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.SchemaId;
 import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 
 import edu.umd.cs.findbugs.annotations.Nullable;
 
@@ -19,12 +20,10 @@ import edu.umd.cs.findbugs.annotations.Nullable;
  * on is the one the read step decoded, reached through {@code Payload#tree()}, so there is nothing to re-parse
  * and nothing to re-fetch.
  *
- * <p>One service, kept in one place so the domain-validation and redaction plugins cannot drift apart:
+ * <p>One service, kept in one place so the plugins cannot drift apart:
  * {@link #carriedEntry(Payload, String)} — the case-split on the member's carried identity and the coherence
- * checks on it. A resolved representation that is not a manipulation {@code SchemaEntry} fails permanently
- * (a foreign resolved object is not something the built-in JSON compiler produced); the carried identity must
- * agree with the entry's; the raw types must agree (case-insensitively); and the entry must be of raw type
- * {@code JSON}. Anything else fails permanently with a message naming the case — never a value.</p>
+ * checks on it; and {@link #singleJsonArtifact(SchemaEntry)} — the one JSON artifact an entry carries, for the
+ * best-effort framed-schema warnings.</p>
  *
  * <p>A member carrying no identity at all is not a defect: a schemaless pipeline ({@code ReadJson} at the head,
  * no resolving step anywhere) produces a {@code Tree} with {@code resolvedSchema() == null}, and the member is
@@ -90,6 +89,32 @@ public final class CarriedJson {
                             + "' — " + what);
         }
         return entry;
+    }
+
+    /**
+     * The JSON artifact the entry carries when exactly one flavor yields one; null otherwise (the caller's
+     * best-effort analysis is skipped — a poisoned or ambiguous artifact never fails the member). Any flavor
+     * whose compilation throws is skipped; if more than one JSON flavor compiles, the artifact is ambiguous and
+     * null is returned.
+     * @param entry the carried entry (never null)
+     * @return the single JSON artifact, or null when none or more than one
+     */
+    public static @Nullable JsonSchemaParser singleJsonArtifact(SchemaEntry entry) {
+        JsonSchemaParser found = null;
+        for (TreeType flavor : entry.flavors()) {
+            final JsonSchemaParser artifact;
+            try {
+                artifact = entry.compiledAs(JsonSchemaParser.class, flavor);
+            }
+            catch (RuntimeException | StackOverflowError e) {
+                continue;
+            }
+            if (found != null) {
+                return null; // more than one JSON artifact — ambiguous, no analysis
+            }
+            found = artifact;
+        }
+        return found;
     }
 
     private static String bounded(String value) {

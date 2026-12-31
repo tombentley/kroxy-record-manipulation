@@ -8,6 +8,7 @@ package io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.reda
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -23,9 +24,11 @@ import io.kroxylicious.proxy.plugin.PluginConfigurationException;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.CarriedJson;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonCodec;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonFramedShells;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.JsonSchemaParser;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonRedactionConfig;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.config.JsonRedactionConfig.Mask;
 import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.path.JsonPathBinding;
+import io.github.tombentley.kroxylicious.manipulation.plugin.json.jackson2.path.JsonSchemaEnumeration;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.PermanentTransformException;
 import io.github.tombentley.kroxylicious.manipulation.spi.error.SchemaConformanceException;
 import io.github.tombentley.kroxylicious.manipulation.spi.path.PathCompileException;
@@ -39,6 +42,7 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransformService;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
+import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
 
 /**
  * Masks selected positions of resolved JSON record members in flight, as a payload-scope step. Nest it in an
@@ -98,6 +102,16 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProb
  * locator — never payload values, never a replacement fragment. Masking cannot fail on content: there is no
  * value to reject.</p>
  *
+ * <p><strong>A dead mask logs a warning, never an error.</strong> At the first tree member under a framed or
+ * schemaful artifact, every configured entry is checked against the schema document the artifact compiled
+ * ({@code JsonSchemaParser#schemaDocument()}): a selector that can enumerate zero candidate positions in any
+ * conforming datum (a typo'd path, a field the producer renamed) can never match a record under that schema —
+ * the mask exists to destroy a value it will never see. One WARN is logged per schema id per plugin instance,
+ * naming the entry and the schema id. Never an error, never poisoning, never per-record: JSON Schema is an
+ * open world, so the analysis over-approximates to "candidate" for every undecidable construct (open objects,
+ * remote {@code $ref}s, {@code not}) and logs nothing; schemaless members carry no schema document and are
+ * never analysed; an analysis failure is swallowed to debug and the member is masked regardless.</p>
+ *
  * <p>Configuration:</p>
  * <pre>{@code
  * - plugin: ApplyTo
@@ -139,6 +153,9 @@ public final class JsonRedaction implements PayloadTransformService<JsonRedactio
 
     /** Bound on a path before it is truncated with an ellipsis. */
     private static final int PATH_LIMIT = 256;
+
+    /** Bound on the distinct schema ids whose dead-mask verdicts are computed once per plugin instance. */
+    private static final int DEAD_WARN_CACHE_ENTRIES = 256;
 
     /** The shell for an unframed member — tag-equal to what ReadJson produces, so no downstream step re-parses. */
     private static final PayloadCodec<JsonNode> BARE_JSON = new JsonCodec();
@@ -210,6 +227,8 @@ public final class JsonRedaction implements PayloadTransformService<JsonRedactio
     private static final class JsonRedactionTransform implements PayloadTransform {
 
         private final List<BoundMask> masks;
+        /** LRU of the schema ids whose dead-mask verdicts were computed once for this plugin instance. */
+        private final DeadWarnLru deadWarned = new DeadWarnLru();
 
         private JsonRedactionTransform(List<BoundMask> masks) {
             this.masks = List.copyOf(masks);
@@ -267,7 +286,10 @@ public final class JsonRedaction implements PayloadTransformService<JsonRedactio
             // the carried entry is optional — a schemaless pipeline is masked the same way; when present it is
             // coherence-checked (identity vs entry vs raw type) and must be JSON. Nothing else of it is needed:
             // conformance is the previous step's job, and a verbatim splice has no per-position type to consult.
-            CarriedJson.carriedEntry(member, "this plugin masks JSON members only");
+            SchemaEntry entry = CarriedJson.carriedEntry(member, "this plugin masks JSON members only");
+            if (entry != null) {
+                warnDeadMasksOnce(entry);
+            }
 
             JsonNode current = jsonTree;
             boolean matched = false;
@@ -300,6 +322,67 @@ public final class JsonRedaction implements PayloadTransformService<JsonRedactio
             // rides the rewritten tree verbatim.
             return Result.value(Payload.Tree.of(JsonFramedShells.retagShell(member, BARE_JSON), current, null,
                     member.schemaId(), member.rawSchemaType(), member.resolvedSchema()));
+        }
+
+        /**
+         * Best-effort dead-mask detection, computed once per schema id per plugin instance — the JSON instance
+         * of the warning idiom the domain-validation plugin applies to pins. A selector that enumerates zero
+         * candidate positions against the schema document can never match a record under it: the mask exists
+         * to destroy a value it will never see. One WARN per dead entry, per schema id; never an error, never
+         * poisoning, never per-record. The analysis is best-effort — any failure is swallowed to debug and the
+         * member is masked as if no findings existed, and a schemaless member (no entry) is never analysed.
+         */
+        private void warnDeadMasksOnce(SchemaEntry entry) {
+            String key = entry.schemaId().toString();
+            synchronized (deadWarned) {
+                if (deadWarned.containsKey(key)) {
+                    return;
+                }
+                try {
+                    JsonSchemaParser artifact = CarriedJson.singleJsonArtifact(entry);
+                    if (artifact != null) {
+                        JsonNode document = artifact.schemaDocument();
+                        for (int i = 0; i < masks.size(); i++) {
+                            BoundMask mask = masks.get(i);
+                            final boolean hasCandidates;
+                            try {
+                                hasCandidates = JsonSchemaEnumeration.hasCandidates(document, mask.program());
+                            }
+                            catch (RuntimeException | StackOverflowError e) {
+                                LOG.debug("dead-mask analysis failed for schema id {} masks[{}]; skipping",
+                                        entry.schemaId(), i, e);
+                                continue;
+                            }
+                            if (!hasCandidates) {
+                                LOG.warn("schema id {}: masks[{}] (path '{}'): no position in the schema can "
+                                        + "ever match this path — records under this schema pass through unmasked",
+                                        entry.schemaId(), i, boundedPath(mask.path()));
+                            }
+                        }
+                    }
+                }
+                catch (RuntimeException | StackOverflowError e) {
+                    LOG.debug("dead-mask analysis failed for schema id {}; skipping the best-effort warning",
+                            entry.schemaId(), e);
+                }
+                // record the attempt regardless of outcome — one analysis pass per artifact, however it went
+                deadWarned.put(key, Boolean.TRUE);
+            }
+        }
+
+        /** Bounded access-order LRU holding the schema ids the dead-mask verdicts were computed for. */
+        private static final class DeadWarnLru extends java.util.LinkedHashMap<String, Boolean> {
+
+            private static final long serialVersionUID = 1L;
+
+            private DeadWarnLru() {
+                super(16, 0.75f, true);
+            }
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                return size() > DEAD_WARN_CACHE_ENTRIES;
+            }
         }
     }
 

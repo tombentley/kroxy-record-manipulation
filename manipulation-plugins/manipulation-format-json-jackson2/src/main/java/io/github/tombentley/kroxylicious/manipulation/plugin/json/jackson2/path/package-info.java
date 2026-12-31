@@ -44,6 +44,15 @@
  *
  * <p>Unspecified on purpose: everything about delivery order beyond document order, the match object's identity,
  * and anything not stated here — see {@code JsonPathBinding}'s javadoc for the walk contract.</p>
+ *
+ * <h2>Schema-document analyses</h2>
+ * <p>This package also owns the best-effort analyses that read the raw schema <em>document</em> the compiled
+ * artifact compiled ({@code JsonSchemaParser#schemaDocument()}): {@code SchemaDocuments} — the shared
+ * primitives (the {@code type}/{@code enum}/{@code const} pinning, local-{@code $ref} resolution, the
+ * {@code additionalProperties}/{@code unevaluatedProperties} rest-selection) — and
+ * {@code JsonSchemaEnumeration}, which decides whether a compiled program could select at least one position in
+ * <em>some</em> datum conforming to that document. Both over-approximate to "candidate" on every undecidable
+ * construct: a zero answer is exact, and is used only for warnings. Neither class sees record bytes.</p>
  */
 @ReturnValuesAreNonnullByDefault
 @DefaultAnnotationForParameters(NonNull.class)

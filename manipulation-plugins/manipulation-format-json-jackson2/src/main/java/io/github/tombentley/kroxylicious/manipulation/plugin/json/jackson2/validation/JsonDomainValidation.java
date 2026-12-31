@@ -43,7 +43,6 @@ import io.github.tombentley.kroxylicious.manipulation.spi.payload.PayloadTransfo
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.Result;
 import io.github.tombentley.kroxylicious.manipulation.spi.payload.ValidationProblem;
 import io.github.tombentley.kroxylicious.manipulation.spi.schema.SchemaEntry;
-import io.github.tombentley.kroxylicious.manipulation.spi.schema.TreeType;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CheckContext;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CheckOutcome;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.CheckValue;
@@ -51,8 +50,6 @@ import io.github.tombentley.kroxylicious.manipulation.validation.check.CompiledV
 import io.github.tombentley.kroxylicious.manipulation.validation.check.ProblemCollector;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.ValidationEntry;
 import io.github.tombentley.kroxylicious.manipulation.validation.check.ValidationSubCheck;
-
-import edu.umd.cs.findbugs.annotations.Nullable;
 
 /**
  * Enforces configured business-domain rules on JSON record members, as a payload-scope step: nest it in an
@@ -466,7 +463,7 @@ public final class JsonDomainValidation implements PayloadTransformService<JsonD
                     return;
                 }
                 try {
-                    JsonSchemaParser artifact = singleJsonArtifact(entry);
+                    JsonSchemaParser artifact = CarriedJson.singleJsonArtifact(entry);
                     if (artifact != null) {
                         List<String> findings = PinnedTypes.analyze(artifact.schemaDocument(), validations);
                         for (String finding : findings) {
@@ -481,28 +478,6 @@ public final class JsonDomainValidation implements PayloadTransformService<JsonD
                 // record the attempt regardless of outcome — one warning pass per artifact, however it went
                 pinWarned.put(key, Boolean.TRUE);
             }
-        }
-
-        /**
-         * The JSON artifact the entry carries when exactly one flavor yields one; null otherwise (skip the
-         * warning — the analysis is best-effort, and a poisoned or ambiguous artifact never fails the member).
-         */
-        private static @Nullable JsonSchemaParser singleJsonArtifact(SchemaEntry entry) {
-            JsonSchemaParser found = null;
-            for (TreeType flavor : entry.flavors()) {
-                final JsonSchemaParser artifact;
-                try {
-                    artifact = entry.compiledAs(JsonSchemaParser.class, flavor);
-                }
-                catch (RuntimeException | StackOverflowError e) {
-                    continue;
-                }
-                if (found != null) {
-                    return null; // more than one JSON artifact — ambiguous, no warning
-                }
-                found = artifact;
-            }
-            return found;
         }
 
         private static String boundedLocator(String locator) {
